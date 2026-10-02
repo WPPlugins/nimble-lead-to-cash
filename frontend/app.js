@@ -1,0 +1,10214 @@
+"use strict";
+
+const THEME_STORAGE_KEY = "nimble_ltc_theme_2026_v2";
+const LEGACY_THEME_STORAGE_KEY = "inhab_ltc_theme";
+
+function readThemePreference() {
+  try {
+    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (stored === "dark" || stored === "light") return stored;
+  } catch (_error) {}
+  return "dark";
+}
+
+function updateThemeToggle(theme) {
+  const button = document.getElementById("theme-toggle");
+  if (!button) return;
+  const isDark = theme === "dark";
+  const isDanish = document.documentElement.lang === "da";
+  const targetLabel = isDark
+    ? (isDanish ? "Skift til lyst tema" : "Switch to light mode")
+    : (isDanish ? "Skift til mørkt tema" : "Switch to dark mode");
+  button.setAttribute("aria-pressed", isDark ? "true" : "false");
+  button.setAttribute("aria-label", targetLabel);
+  button.setAttribute("title", targetLabel);
+}
+
+function applyTheme(theme, persist = false) {
+  const nextTheme = theme === "light" ? "light" : "dark";
+  document.documentElement.dataset.ltcTheme = nextTheme;
+  document.documentElement.style.colorScheme = nextTheme;
+  if (persist) {
+    try { window.localStorage.setItem(THEME_STORAGE_KEY, nextTheme); } catch (_error) {}
+  }
+  const themeColor = document.querySelector('meta[name="theme-color"]');
+  if (themeColor) themeColor.setAttribute("content", nextTheme === "dark" ? "#02060d" : "#eef5fb");
+  updateThemeToggle(nextTheme);
+}
+
+function initThemeToggle() {
+  applyTheme(readThemePreference());
+  const button = document.getElementById("theme-toggle");
+  if (!button || button.dataset.themeBound === "1") return;
+  button.dataset.themeBound = "1";
+  button.addEventListener("click", () => {
+    const current = document.documentElement.dataset.ltcTheme === "light" ? "light" : "dark";
+    applyTheme(current === "dark" ? "light" : "dark", true);
+  });
+}
+
+window.addEventListener("storage", (event) => {
+  if (event.key === THEME_STORAGE_KEY && (event.newValue === "dark" || event.newValue === "light")) applyTheme(event.newValue);
+});
+
+const isStandaloneApp =
+  window.matchMedia?.("(display-mode: standalone)").matches === true ||
+  window.navigator.standalone === true;
+document.documentElement.classList.toggle("is-standalone", isStandaloneApp);
+
+const config = window.NIMBLE_LTC_CONFIG || {};
+// Interface language = the user's personal frontend choice (uiLocale),
+// independent of the economic locale used for currency/VAT/documents.
+const uiLocale = String(config.uiLocale || config.economic?.locale || "en_US");
+const isDanishLocale = uiLocale === "da_DK";
+// Customer documents (invoices/quotes) follow the economic/document locale,
+// which is a separate company setting from the interface language.
+const businessIsDanish = String(config.economic?.locale || "en_US") === "da_DK";
+const localeText = (english, danish) => isDanishLocale ? danish : english;
+let invoicePreviewCollapsed = false;
+const uiDateLocale = isDanishLocale ? "da-DK" : "en-GB";
+const API = String(config.apiBase || "/wp-json/nimble-ltc/v1").replace(
+  /\/+$/,
+  "",
+);
+const DOCUMENT_BASE = String(
+  config.documentBase || "/nimble-ltc/invoices",
+).replace(/\/+$/, "");
+const UI_PRO_ACTIVE = Boolean(config.addon?.proActive);
+const CSRF_STORAGE_KEY = "nimble_ltc_csrf";
+const LEGACY_CSRF_STORAGE_KEY = "inhab_ltc_csrf";
+let csrf =
+  localStorage.getItem(CSRF_STORAGE_KEY) ||
+  sessionStorage.getItem(CSRF_STORAGE_KEY) ||
+  localStorage.getItem(LEGACY_CSRF_STORAGE_KEY) ||
+  sessionStorage.getItem(LEGACY_CSRF_STORAGE_KEY) ||
+  "";
+if (csrf) {
+  localStorage.setItem(CSRF_STORAGE_KEY, csrf);
+  sessionStorage.setItem(CSRF_STORAGE_KEY, csrf);
+  localStorage.removeItem(LEGACY_CSRF_STORAGE_KEY);
+  sessionStorage.removeItem(LEGACY_CSRF_STORAGE_KEY);
+}
+let leads = [];
+let invoices = [];
+let customers = [];
+let customerSort = { by: "last_activity", dir: "desc" };
+let priceCatalog = [];
+let quoteTemplateDefaults = null;
+let quotes = [];
+let activeQuote = null;
+let pendingQuoteDocuments = [];
+let leadStats = {};
+let invoiceStats = {};
+let dashboardData = {};
+let companySettings = {};
+let createLeadForCustomer = "";
+let dashboardLoadPromise = null;
+let activeLead = null;
+let activeCustomer = null;
+let activeInvoice = null;
+let activeInvoiceWasCreatedInSession = false;
+let invoiceCloseInProgress = false;
+let invoiceTransitionInProgress = false;
+let kpiOrderMode = false;
+let notifications = [];
+let notificationLoadPromise = null;
+let jobs = [];
+let jobUsers = [];
+let activeJob = null;
+let jobDialogSequence = 0;
+let navigationRefreshTimer = null;
+let dashboardRefreshTimer = null;
+const loadedViews = new Set();
+const viewLoadPromises = new Map();
+let completedItems = [];
+let completedStats = {};
+let reportData = null;
+let currentUser = null;
+let onboardingData = null;
+let onboardingStep = 1;
+let auditData = null;
+let auditPage = 1;
+let notificationKeysInitialized = false;
+let knownNotificationKeys = new Set();
+
+const $ = (selector) => document.querySelector(selector);
+const $$ = (selector) => Array.from(document.querySelectorAll(selector));
+const tr = (value) =>
+  window.nimbleLtcTranslate
+    ? window.nimbleLtcTranslate(value)
+    : String(value ?? "");
+
+let toastTimer = null;
+let toastRemovalTimer = null;
+const pendingMutationRequests = new Map();
+
+function setCsrfToken(token) {
+  csrf = String(token || "");
+  if (csrf) {
+    localStorage.setItem(CSRF_STORAGE_KEY, csrf);
+    sessionStorage.setItem(CSRF_STORAGE_KEY, csrf);
+  localStorage.removeItem(LEGACY_CSRF_STORAGE_KEY);
+  sessionStorage.removeItem(LEGACY_CSRF_STORAGE_KEY);
+  } else {
+    localStorage.removeItem(CSRF_STORAGE_KEY);
+    sessionStorage.removeItem(CSRF_STORAGE_KEY);
+    localStorage.removeItem(LEGACY_CSRF_STORAGE_KEY);
+    sessionStorage.removeItem(LEGACY_CSRF_STORAGE_KEY);
+  }
+}
+
+function getCsrfToken() {
+  const stored =
+    localStorage.getItem(CSRF_STORAGE_KEY) ||
+    sessionStorage.getItem(CSRF_STORAGE_KEY) ||
+    "";
+  if (stored && stored !== csrf) csrf = stored;
+  return csrf;
+}
+
+window.addEventListener("storage", (event) => {
+  if (event.key === CSRF_STORAGE_KEY) csrf = event.newValue || "";
+});
+
+function isCsrfFailure(response, data) {
+  return (
+    response.status === 403 &&
+    ["csrf", "nimble_ltc_csrf", "inhab_ltc_csrf"].includes(String(data?.code || ""))
+  );
+}
+
+async function refreshSecuritySession() {
+  const token = getCsrfToken();
+  const headers = token ? { "X-Nimble-LTC-CSRF": token } : {};
+  const response = await fetch(`${API}/auth/me`, {
+    method: "GET",
+    credentials: "include",
+    cache: "no-store",
+    headers,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data?.csrf) {
+    setCsrfToken("");
+    const message =
+      typeof data?.message === "string" && !/[<>]/.test(data.message)
+        ? data.message
+        : "The session could not be refreshed. Please sign in again.";
+    throw new Error(tr(message));
+  }
+  setCsrfToken(data.csrf);
+  return data;
+}
+
+/*
+ * Er tillægget kommet til eller forsvundet, mens siden lå åben?
+ *
+ * Så er halvdelen af skærmen bygget på en antagelse, der ikke længere holder,
+ * og en genindlæsning er det ærlige svar. Det er ikke en kontrol af noget -
+ * der er intet her, der kan slås fra; det er den samme slags opdagelse som at
+ * et plugin blev aktiveret i en anden fane.
+ */
+function ensureCurrentAddonUi(data) {
+  const serverProActive = data?.addon?.proActive;
+  if (typeof serverProActive !== "boolean" || serverProActive === UI_PRO_ACTIVE) {
+    return true;
+  }
+  window.location.reload();
+  return false;
+}
+
+let addonSyncPromise = null;
+async function syncAddonUi() {
+  if (!currentUser || addonSyncPromise) return addonSyncPromise;
+  addonSyncPromise = refreshSecuritySession()
+    .then((data) => {
+      ensureCurrentAddonUi(data);
+      return data;
+    })
+    .catch(() => null)
+    .finally(() => {
+      addonSyncPromise = null;
+    });
+  return addonSyncPromise;
+}
+
+window.addEventListener("focus", syncAddonUi);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") syncAddonUi();
+});
+
+function ensureToastRegion() {
+  let region = document.getElementById("ltc-toast-region");
+  if (region) return region;
+  region = document.createElement("div");
+  region.id = "ltc-toast-region";
+  region.className = "ltc-toast-region";
+  region.setAttribute("aria-live", "polite");
+  region.setAttribute("aria-atomic", "true");
+  region.setAttribute("popover", "manual");
+  document.body.appendChild(region);
+  return region;
+}
+
+function activateToastRegion(region) {
+  if (typeof region.showPopover === "function") {
+    try {
+      if (!region.matches(":popover-open")) region.showPopover();
+      return;
+    } catch {
+      // Fall back to the active dialog for browsers without usable popovers.
+    }
+  }
+  const host = document.querySelector("dialog[open]") || document.body;
+  if (region.parentElement !== host) host.appendChild(region);
+  window.setTimeout(() => {
+    if (!region.closest?.("dialog[open]") && region.parentElement !== document.body) {
+      document.body.appendChild(region);
+    }
+  }, 80);
+}
+
+function hideToastRegion(region) {
+  region.replaceChildren();
+  if (typeof region.hidePopover === "function") {
+    try {
+      if (region.matches(":popover-open")) region.hidePopover();
+    } catch {
+      // The fallback region can simply remain empty.
+    }
+  }
+}
+
+function showToast(message, type = "success") {
+  const text = tr(String(message || "").trim());
+  if (!text) return;
+  const region = ensureToastRegion();
+  window.clearTimeout(toastTimer);
+  window.clearTimeout(toastRemovalTimer);
+  region.replaceChildren();
+  activateToastRegion(region);
+  const toast = document.createElement("div");
+  toast.className = `ltc-toast ltc-toast-${type}`;
+  toast.setAttribute("role", type === "error" ? "alert" : "status");
+  const icon = document.createElement("span");
+  icon.className = "ltc-toast-icon";
+  icon.setAttribute("aria-hidden", "true");
+  icon.textContent = type === "error" ? "!" : "✓";
+  const label = document.createElement("span");
+  label.className = "ltc-toast-message";
+  label.textContent = text;
+  toast.append(icon, label);
+  region.appendChild(toast);
+  toastTimer = window.setTimeout(() => {
+    toast.classList.add("is-leaving");
+    toastRemovalTimer = window.setTimeout(() => hideToastRegion(region), 180);
+  }, type === "error" ? 7000 : 4200);
+}
+
+function parseRequestBody(body) {
+  if (!body || typeof body !== "string") return {};
+  try {
+    const parsed = JSON.parse(body);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function mutationSuccessMessage(path, method, body) {
+  const clean = String(path || "").split("?")[0];
+  const payload = parseRequestBody(body);
+  if (clean === "/dashboard/kpi-order") return method === "DELETE" ? "The dashboard layout has been reset." : "The dashboard layout has been saved.";
+  if (clean === "/settings") return "The settings have been saved.";
+  if (/^\/customers\/[^/]+$/.test(clean)) return "The customer has been saved.";
+
+  if (clean === "/quotes") return method === "POST" ? "The quote has been created." : "The quote has been saved.";
+  if (/^\/quotes\/[^/]+$/.test(clean)) return method === "DELETE" ? "The quote has been deleted." : "The quote has been saved.";
+  if (/^\/quotes\/[^/]+\/send$/.test(clean)) return "The quote has been sent.";
+  if (/^\/quotes\/[^/]+\/transition$/.test(clean)) {
+    if (payload.status === "sent") return "The quote has been sent.";
+    if (payload.status === "won") return "The quote has been marked as won.";
+    if (payload.status === "lost") return "The quote has been marked as lost.";
+    return "The quote status has been updated.";
+  }
+  if (/^\/quotes\/[^/]+\/duplicate$/.test(clean)) return "The quote has been copied to a new draft.";
+  if (/^\/quotes\/[^/]+\/revision$/.test(clean)) return "A new quote revision has been created.";
+  if (/^\/quotes\/[^/]+\/documents\/claim$/.test(clean)) return "The documents have been attached.";
+  if (/^\/quotes\/[^/]+\/documents\/[^/]+$/.test(clean)) return method === "DELETE" ? "The document has been removed." : "The document selection has been updated.";
+  if (/^\/quotes\/documents\/temporary\/[^/]+$/.test(clean)) return "The document has been removed.";
+
+  if (clean === "/leads") return "The enquiry has been created.";
+  if (/^\/leads\/[^/]+$/.test(clean)) return "The enquiry has been saved.";
+  if (/^\/leads\/[^/]+\/events$/.test(clean)) return payload.is_action ? "The action has been added." : "The note has been added.";
+  if (/^\/delete\/leads\//.test(clean)) return "The enquiry has been deleted.";
+
+  if (clean === "/invoices" || /^\/(?:leads|contacts|jobs)\/[^/]+\/invoices$/.test(clean)) return "The invoice draft has been created.";
+  if (/^\/invoices\/[^/]+$/.test(clean)) return method === "DELETE" ? "The invoice has been deleted." : "The invoice has been saved.";
+  if (/^\/invoices\/[^/]+\/transition$/.test(clean)) {
+    if (payload.status === "finalized") return "The invoice has been finalised.";
+    if (payload.status === "sent") return "The invoice has been marked as sent.";
+    if (payload.status === "paid") return "The invoice has been marked as paid.";
+  }
+  if (/^\/invoices\/[^/]+\/payments$/.test(clean)) return "The payment has been recorded.";
+  if (/^\/invoices\/[^/]+\/send$/.test(clean)) return "The invoice has been sent.";
+  if (/^\/invoices\/[^/]+\/duplicate$/.test(clean)) return "The invoice has been copied to a new draft.";
+  if (/^\/delete\/invoices\//.test(clean)) return "The invoice has been deleted.";
+
+  if (clean === "/jobs") return "The job has been created.";
+  if (/^\/jobs\/[^/]+$/.test(clean)) return method === "DELETE" ? "The job has been deleted." : "The job has been saved.";
+  if (/^\/jobs\/[^/]+\/notes$/.test(clean)) return "The note has been added.";
+  if (/^\/delete\/jobs\//.test(clean)) return "The job has been deleted.";
+
+  if (clean === "/calendar") return "The calendar event has been created.";
+  if (/^\/calendar\/[^/]+$/.test(clean)) return method === "DELETE" ? "The calendar event has been deleted." : "The calendar event has been saved.";
+  if (/^\/reviews\/[^/]+\/send$/.test(clean)) return "The review request has been sent.";
+  if (clean === "/reviews" || /^\/reviews\/[^/]+$/.test(clean)) return "The review request has been saved.";
+  if (clean === "/accounting/settings") return "The accounting settings have been saved.";
+  if (clean === "/accounting/test") return "The connection has been tested.";
+  if (/^\/accounting\/invoices\/[^/]+\/queue$/.test(clean)) return "The invoice has been prepared for export.";
+  if (/^\/receipts\/[^/]+\/dinero$/.test(clean)) return "The receipt has been sent to accounting.";
+  if (/^\/receipts\/[^/]+$/.test(clean)) return method === "DELETE" ? "The receipt has been deleted." : "The receipt has been updated.";
+  if (clean === "/notifications/read-all") return "All notifications have been marked as read.";
+  if (clean === "/notifications/read") return "The notification has been marked as read.";
+  if (/^\/delete\//.test(clean)) return "The record has been deleted.";
+  return "The action was completed.";
+}
+
+async function request(path, options = {}) {
+  const {
+    feedback = true,
+    successMessage = "",
+    errorMessage = "",
+    timeoutMs = 30000,
+    headers: optionHeaders = {},
+    onErrorData = null,
+    ...fetchOptions
+  } = options;
+  const method = (fetchOptions.method || "GET").toUpperCase();
+  const isMutation = ["POST", "PATCH", "PUT", "DELETE"].includes(method);
+  const isFormData =
+    typeof FormData !== "undefined" && fetchOptions.body instanceof FormData;
+  const cleanPath = String(path || "").split("?")[0];
+  const showMutationFeedback =
+    isMutation &&
+    feedback !== false &&
+    !/^\/auth\/(?:login|logout)$/.test(cleanPath);
+
+  const mutationKey = showMutationFeedback && !isFormData
+    ? `${method}|${path}|${String(fetchOptions.body || "")}`
+    : "";
+  if (mutationKey && pendingMutationRequests.has(mutationKey)) {
+    return pendingMutationRequests.get(mutationKey);
+  }
+
+  const operation = (async () => {
+    const perform = async (allowCsrfRetry = true) => {
+      const headers = { ...optionHeaders };
+      if (!isFormData && !Object.keys(headers).some((key) => key.toLowerCase() === "content-type")) {
+        headers["Content-Type"] = "application/json";
+      }
+      const currentToken = getCsrfToken();
+      if (currentToken && isMutation) headers["X-Nimble-LTC-CSRF"] = currentToken;
+
+      let response;
+      const controller = new AbortController();
+      const externalSignal = fetchOptions.signal;
+      const abortFromExternal = () => controller.abort(externalSignal?.reason);
+      if (externalSignal) {
+        if (externalSignal.aborted) abortFromExternal();
+        else externalSignal.addEventListener("abort", abortFromExternal, { once: true });
+      }
+      const timer = window.setTimeout(
+        () => controller.abort(new DOMException("Request timed out", "TimeoutError")),
+        Math.max(1000, Number(timeoutMs) || 30000),
+      );
+      try {
+        response = await fetch(`${API}${path}`, {
+          credentials: "include",
+          cache: method === "GET" ? "no-store" : "default",
+          ...fetchOptions,
+          headers,
+          signal: controller.signal,
+        });
+      } catch (exception) {
+        const timedOut = controller.signal.aborted && !externalSignal?.aborted;
+        const message = tr(
+          errorMessage ||
+            (timedOut
+              ? "The server took too long to respond. No further action was sent."
+              : exception?.message || "The request failed."),
+        );
+        if (showMutationFeedback) showToast(message, "error");
+        throw new Error(message);
+      } finally {
+        window.clearTimeout(timer);
+        externalSignal?.removeEventListener?.("abort", abortFromExternal);
+      }
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok && allowCsrfRetry && isMutation && isCsrfFailure(response, data)) {
+        try {
+          await refreshSecuritySession();
+          return perform(false);
+        } catch (exception) {
+          const message = tr(
+            errorMessage || exception?.message || "The request failed.",
+          );
+          if (showMutationFeedback) showToast(message, "error");
+          throw new Error(message);
+        }
+      }
+      if (!response.ok) {
+        if (typeof onErrorData === "function") {
+          try { onErrorData(data, response); } catch (_) { /* ignore */ }
+        }
+        const serverMessage =
+          typeof data?.message === "string" && !/[<>]/.test(data.message)
+            ? data.message
+            : "";
+        const message = tr(
+          errorMessage || serverMessage || "The request failed.",
+        );
+        if (showMutationFeedback) showToast(message, "error");
+        throw new Error(message);
+      }
+      if (showMutationFeedback) {
+        showToast(
+          successMessage || mutationSuccessMessage(path, method, fetchOptions.body),
+          "success",
+        );
+      }
+      if (isMutation && !/^\/auth\//.test(cleanPath)) {
+        scheduleNavigationCountsRefresh();
+        if (!/^\/(?:notifications|dashboard\/kpi-order)/.test(cleanPath)) {
+          scheduleDashboardRefresh();
+        }
+      }
+      return data;
+    };
+
+    return perform(true);
+  })();
+
+  if (mutationKey) pendingMutationRequests.set(mutationKey, operation);
+  try {
+    return await operation;
+  } finally {
+    if (mutationKey) pendingMutationRequests.delete(mutationKey);
+  }
+}
+
+function showLogin() {
+  $("#boot-view").hidden = true;
+  $("#login-view").hidden = false;
+  $("#dashboard-view").hidden = true;
+}
+
+function showDashboard(user) {
+  $("#boot-view").hidden = true;
+  $("#login-view").hidden = true;
+  $("#dashboard-view").hidden = false;
+  $("#current-user").textContent = user.name || user.username;
+  // The caption used to read "Administrator" for everyone, straight from the template.
+  const currentUserRole = $("#current-user-role");
+  if (currentUserRole) {
+    currentUserRole.textContent = Boolean(user.is_ltc_admin ?? user.is_admin)
+      ? localeText("Administrator", "Administrator")
+      : localeText("User", "Bruger");
+  }
+  currentUser = user;
+  $("#audit-nav-item").hidden = !Boolean(user.can_view_log ?? user.is_admin);
+  applyAccessRole(user);
+  void checkOverdueActions(true);
+}
+
+function configureLocalizedDateInput(input) {
+  if (!(input instanceof HTMLInputElement) || input.dataset.ltcDateConfigured === "1") return;
+  const nativeType = input.getAttribute("type");
+  if (!["date", "datetime-local"].includes(nativeType)) return;
+  input.dataset.ltcDateConfigured = "1";
+  input.dataset.ltcNativeType = nativeType;
+  input.lang = isDanishLocale ? "da-DK" : "en-CA";
+  input.placeholder = nativeType === "datetime-local"
+    ? localeText("yyyy-mm-dd, hh:mm", "dd-mm-åååå, tt:mm")
+    : localeText("yyyy-mm-dd", "dd-mm-åååå");
+
+  // Chromium uses the operating-system placeholder for native date fields,
+  // which can leak Danish text into an English UI. Keep English inputs as
+  // ISO text controls so the visible format is deterministic. The backend
+  // still validates the submitted value.
+  if (!isDanishLocale) {
+    input.type = "text";
+    input.inputMode = "numeric";
+    input.autocomplete = "off";
+    input.pattern = nativeType === "datetime-local"
+      ? "\\d{4}-\\d{2}-\\d{2}[T ,]\\d{2}:\\d{2}"
+      : "\\d{4}-\\d{2}-\\d{2}";
+    input.addEventListener("blur", () => {
+      const raw = String(input.value || "").trim();
+      if (nativeType === "datetime-local") {
+        const match = raw.match(/^(\d{4}-\d{2}-\d{2})[T ,](\d{2}:\d{2})$/);
+        if (match) input.value = `${match[1]}T${match[2]}`;
+      }
+    });
+  }
+}
+
+function configureLocalizedDateInputs(root = document) {
+  if (root instanceof HTMLInputElement) configureLocalizedDateInput(root);
+  root.querySelectorAll?.('input[type="date"], input[type="datetime-local"], input[data-ltc-native-type]').forEach(configureLocalizedDateInput);
+}
+
+const dateInputObserver = new MutationObserver((mutations) => {
+  for (const mutation of mutations) {
+    mutation.addedNodes.forEach((node) => {
+      if (node instanceof Element) configureLocalizedDateInputs(node);
+    });
+  }
+});
+dateInputObserver.observe(document.documentElement, { childList: true, subtree: true });
+
+const navigationBadgeDefinitions = {
+  enquiries: ["#lead-nav-count", localeText("New enquiries", "Nye henvendelser")],
+  customers: ["#customer-nav-count", localeText("New customers from won enquiries", "Nye kunder fra vundne henvendelser")],
+  jobs: ["#job-nav-count", localeText("Jobs past their deadline", "Opgaver over deadline")],
+  invoices: ["#invoice-nav-count", localeText("Invoices due", "Fakturaer til forfald")],
+  completed: ["#completed-nav-count", localeText("Newly completed jobs", "Nye afsluttede opgaver")],
+};
+
+function renderNavigationCounts(counts = {}) {
+  Object.entries(navigationBadgeDefinitions).forEach(([key, [selector, label]]) => {
+    const badge = $(selector);
+    if (!badge) return;
+    const count = Math.max(0, Number(counts[key] || 0));
+    badge.textContent = String(count);
+    badge.title = label;
+    badge.setAttribute("aria-label", `${label}: ${count}`);
+    badge.hidden = count === 0;
+  });
+}
+
+async function loadNavigationCounts() {
+  try {
+    renderNavigationCounts(await request("/navigation-counts"));
+  } catch {
+    // Navigation indicators are supplementary and must never block the app.
+  }
+}
+
+function scheduleNavigationCountsRefresh() {
+  window.clearTimeout(navigationRefreshTimer);
+  navigationRefreshTimer = window.setTimeout(loadNavigationCounts, 80);
+}
+
+async function markNavigationSectionSeen(section) {
+  if (!["customers", "completed"].includes(section)) return;
+  const key = section === "customers" ? "customers" : "completed";
+  const definition = navigationBadgeDefinitions[key];
+  const badge = definition ? $(definition[0]) : null;
+  if (badge) badge.hidden = true;
+  try {
+    renderNavigationCounts(await request("/navigation-counts/seen", {
+      method: "PATCH",
+      body: JSON.stringify({ section }),
+      feedback: false,
+    }));
+  } catch {
+    scheduleNavigationCountsRefresh();
+  }
+}
+
+
+function onboardingStatusLabel(status) {
+  return (
+    {
+      pending: localeText("In progress", "I gang"),
+      completed: localeText("Completed", "Gennemført"),
+      skipped: localeText("Skipped", "Sprunget over"),
+      not_started: localeText("Not run yet", "Ikke kørt endnu"),
+    }[String(status || "not_started")] || localeText("Not run yet", "Ikke kørt endnu")
+  );
+}
+
+function updateEasySetupSettingsState() {
+  const label = $("#easy-setup-state");
+  if (label && onboardingData?.state) {
+    label.textContent = onboardingStatusLabel(onboardingData.state.status);
+  }
+  const button = $("#run-easy-setup");
+  if (button) button.hidden = onboardingData ? !Boolean(onboardingData.can_manage) : true;
+}
+
+async function loadOnboarding(autoOpen = false) {
+  try {
+    onboardingData = await request("/onboarding", { feedback: false });
+    updateEasySetupSettingsState();
+    if (autoOpen && onboardingData?.should_auto_open) {
+      onboardingStep = Math.max(1, Math.min(4, Number(onboardingData.state?.step || 1)));
+      openEasySetup(false);
+    }
+    return onboardingData;
+  } catch {
+    return null;
+  }
+}
+
+function easySetupResponsibleOptions() {
+  const users = Array.isArray(onboardingData?.available_users)
+    ? onboardingData.available_users
+    : [];
+  const current = Number(onboardingData?.settings?.default_responsible_user_id || 0);
+  const preferred = current || Number(onboardingData?.current_user_id || currentUser?.id || 0);
+  return users
+    .map(
+      (user) =>
+        `<option value="${Number(user.id)}"${Number(user.id) === preferred ? " selected" : ""}>${escapeHtml(user.name || `User ${user.id}`)}</option>`,
+    )
+    .join("");
+}
+
+function renderEasySetup() {
+  const content = $("#easy-setup-content");
+  const data = onboardingData || {};
+  const settings = data.settings || {};
+  const companyName = settings.display_name || settings.legal_name || data.site_name || "";
+  const title = $("#easy-setup-title");
+  const next = $("#easy-setup-next");
+  const back = $("#easy-setup-back");
+  const stepLabel = $("#easy-setup-step-label");
+  const skip = $("#easy-setup-skip");
+  const error = $("#easy-setup-error");
+  error.hidden = true;
+  back.hidden = onboardingStep === 1;
+  stepLabel.textContent = `${onboardingStep} / 4`;
+  skip.textContent = localeText("Skip setup", "Spring opsætning over");
+  document.querySelectorAll("[data-setup-dot]").forEach((dot) => {
+    const step = Number(dot.dataset.setupDot || 0);
+    dot.classList.toggle("is-active", step === onboardingStep);
+    dot.classList.toggle("is-done", step < onboardingStep);
+  });
+
+  if (onboardingStep === 1) {
+    title.textContent = data.pro_active
+      ? localeText("Welcome to Lead to Cash Pro", "Velkommen til Lead to Cash Pro")
+      : localeText("Welcome to Lead to Cash", "Velkommen til Lead to Cash");
+    next.textContent = localeText("Set up the basics", "Opsæt det vigtigste");
+    // Maerket, ikke et bogstav i en kasse. Adressen tages fra favicon-linket,
+    // som skabelonen altid udskriver med det rigtige versionsnummer.
+    const heroIkon = document.querySelector('link[rel="icon"]')?.href || "";
+    content.innerHTML = `
+      ${heroIkon ? `<img class="easy-setup-hero-mark" src="${escapeHtml(heroIkon)}" alt="" width="62" height="62">` : ""}
+      <p class="easy-setup-kicker">${escapeHtml(localeText("A simple path from enquiry to payment", "En enkel vej fra henvendelse til betaling"))}</p>
+      <h3>${escapeHtml(localeText("You do not need to learn a CRM before you can use it.", "Du behøver ikke lære et CRM-system, før du kan bruge det."))}</h3>
+      <p class="easy-setup-copy">${escapeHtml(localeText("This takes about two minutes. We only ask for the choices Lead to Cash needs from day one; everything advanced can wait.", "Det tager cirka to minutter. Vi spørger kun om det, Lead to Cash har brug for fra dag ét; alt avanceret kan vente."))}</p>
+      <div class="easy-setup-flow" role="list">
+        <span role="listitem">${escapeHtml(localeText("Enquiry", "Henvendelse"))}</span><b>→</b>
+        <span role="listitem">${escapeHtml(localeText("Action / Quote", "Handling / Tilbud"))}</span><b>→</b>
+        <span role="listitem">${escapeHtml(localeText("Customer + Job", "Kunde + Opgave"))}</span><b>→</b>
+        <span role="listitem">${escapeHtml(localeText("Invoice", "Faktura"))}</span><b>→</b>
+        <span role="listitem">${escapeHtml(localeText("Completed", "Afsluttet"))}</span>
+      </div>`;
+    return;
+  }
+
+  if (onboardingStep === 2) {
+    title.textContent = localeText("Business basics", "Virksomhedens grunddata");
+    next.textContent = localeText("Continue", "Fortsæt");
+    content.innerHTML = `
+      <p class="easy-setup-kicker">${escapeHtml(localeText("Step 2 · Business", "Trin 2 · Virksomhed"))}</p>
+      <h3>${escapeHtml(localeText("Give documents and messages the right sender.", "Giv dokumenter og beskeder den rigtige afsender."))}</h3>
+      <p class="easy-setup-copy">${escapeHtml(localeText("You can add tax ID, payment details, logo and invoice colours later in Settings.", "Du kan tilføje CVR, betalingsoplysninger, logo og fakturafarver senere under Indstillinger."))}</p>
+      <div class="easy-setup-form grid">
+        <label>${escapeHtml(localeText("Business profile", "Virksomhedsprofil"))}<select id="setup-locale"><option value="en_US"${settings.locale !== "da_DK" ? " selected" : ""}>International</option><option value="da_DK"${settings.locale === "da_DK" ? " selected" : ""}>Danmark</option></select></label>
+        <label>${escapeHtml(localeText("Company name", "Virksomhedsnavn"))}<input id="setup-company-name" value="${escapeHtml(companyName)}" placeholder="${escapeHtml(localeText("Your company", "Din virksomhed"))}"></label>
+        <label>${escapeHtml(localeText("Company email", "Virksomhedens e-mail"))}<input id="setup-company-email" type="email" value="${escapeHtml(settings.email || "")}" placeholder="name@example.com"></label>
+        <label>${escapeHtml(localeText("Phone", "Telefon"))}<input id="setup-company-phone" value="${escapeHtml(settings.phone || "")}" placeholder="+45 …"></label>
+      </div>`;
+    return;
+  }
+
+  if (onboardingStep === 3) {
+    title.textContent = localeText("Who owns new enquiries?", "Hvem har ansvaret for nye henvendelser?");
+    next.textContent = localeText("Continue", "Fortsæt");
+    content.innerHTML = `
+      <p class="easy-setup-kicker">${escapeHtml(localeText("Step 3 · Responsibility", "Trin 3 · Ansvar"))}</p>
+      <h3>${escapeHtml(localeText("Every enquiry should have someone responsible from the start.", "Alle henvendelser bør have en ansvarlig fra starten."))}</h3>
+      <p class="easy-setup-copy">${escapeHtml(localeText("Choose the default person for enquiries arriving automatically from website forms. You can add more responsible users on each enquiry and job later.", "Vælg standardpersonen for henvendelser, der kommer automatisk fra webformularer. Du kan senere tilføje flere ansvarlige på den enkelte henvendelse og opgave."))}</p>
+      <div class="easy-setup-responsibility-card">
+        <label>${escapeHtml(localeText("Default responsible", "Standardansvarlig"))}<select id="setup-responsible" required>${easySetupResponsibleOptions()}</select></label>
+        <small>${escapeHtml(localeText("Manual enquiries default to the user creating them.", "Manuelle henvendelser foreslår som udgangspunkt brugeren, der opretter dem."))}</small>
+      </div>`;
+    return;
+  }
+
+  title.textContent = localeText("You are ready", "Du er klar");
+  next.textContent = localeText("Start using Lead to Cash", "Start med Lead to Cash");
+
+  /*
+   * The last step has two faces, and which one is shown is decided by whether
+   * the add-on is actually active, not by which package happens
+   * to be installed.
+   *
+   * On Free it names what Pro adds, once, as a plain list. On Pro it names the
+   * two things that have to be set up before Pro pays for itself, with a link
+   * to each: without a sending account a quote cannot be e-mailed, and without
+   * a form integration nothing arrives on its own. Telling somebody who has
+   * just bought Pro that a feature is "available with Pro" is the version of
+   * this screen that was here before.
+   */
+  const manualCard = `<div class="easy-setup-source is-ready"><strong>${escapeHtml(localeText("Manual enquiry", "Manuel henvendelse"))}</strong><span>${escapeHtml(localeText("Ready now", "Klar nu"))}</span><p>${escapeHtml(localeText("Create an enquiry from the Enquiries page or the dashboard quick action.", "Opret en henvendelse fra Henvendelser eller hurtigknappen på dashboardet."))}</p></div>`;
+
+  const link = (url, label) =>
+    url ? `<a class="button-link" href="${escapeHtml(url)}" target="_blank" rel="noopener">${escapeHtml(label)}</a>` : "";
+
+  const proCards = `
+      <div class="easy-setup-source is-ready"><strong>${escapeHtml(localeText("Website forms", "Webformularer"))}</strong><span>${escapeHtml(localeText("Set up now", "Sæt op nu"))}</span><p>${escapeHtml(localeText("Enquiries from Contact Form 7, Elementor, WPForms and six others land here by themselves once the form is connected.", "Henvendelser fra Contact Form 7, Elementor, WPForms og seks andre lander her af sig selv, når formularen er forbundet."))}</p>${link(data.form_integrations_url, localeText("Connect a form", "Forbind en formular"))}</div>
+      <div class="easy-setup-source is-ready"><strong>${escapeHtml(localeText("Sending by e-mail", "Afsendelse pr. e-mail"))}</strong><span>${escapeHtml(localeText("Set up now", "Sæt op nu"))}</span><p>${escapeHtml(localeText("A sending account is what lets a quote or an invoice leave the system with its PDF attached.", "En afsendelseskonto er det, der får et tilbud eller en faktura ud af systemet med sin PDF vedhæftet."))}</p>${link(data.sending_url, localeText("Add a sending account", "Tilføj en afsendelseskonto"))}</div>`;
+
+  const freeCard = `
+      <div class="easy-setup-source"><strong>${escapeHtml(localeText("What Pro adds", "Det Pro lægger oveni"))}</strong><span>${escapeHtml(localeText("Optional", "Valgfrit"))}</span><p>${escapeHtml(localeText("Website forms that create enquiries by themselves, sending quotes and invoices by e-mail, a calendar, and export to Dinero, Billy or e-conomic. None of it is needed to start.", "Webformularer der selv opretter henvendelser, afsendelse af tilbud og fakturaer pr. e-mail, en kalender, og eksport til Dinero, Billy eller e-conomic. Intet af det er nødvendigt for at komme i gang."))}</p></div>`;
+
+  const accountingLine = data.pro_active
+    ? `<p class="easy-setup-copy">${escapeHtml(localeText("Export to Dinero, Billy or e-conomic lives under Settings in the app, when you want it.", "Eksport til Dinero, Billy eller e-conomic ligger under Indstillinger inde i appen, når du får brug for det."))} ${link(data.accounting_url, localeText("Open accounting", "Åbn regnskab"))}</p>`
+    : "";
+
+  content.innerHTML = `
+    <p class="easy-setup-kicker">${escapeHtml(localeText("Step 4 · Start", "Trin 4 · Start"))}</p>
+    <h3>${escapeHtml(localeText("Start with one real enquiry. The workflow teaches itself from there.", "Start med én rigtig henvendelse. Derefter giver flowet sig selv."))}</h3>
+    <div class="easy-setup-sources">
+      ${manualCard}
+      ${data.pro_active ? proCards : freeCard}
+    </div>
+    ${accountingLine}
+    <div class="easy-setup-tip"><b>${escapeHtml(localeText("The simple rule:", "Den enkle regel:"))}</b> ${escapeHtml(localeText("Plan the next action, keep the responsible users correct, mark the enquiry Won when it becomes a customer, then work from the job until it is completed.", "Planlæg næste handling, hold de ansvarlige korrekte, markér henvendelsen Vundet når den bliver til en kunde, og arbejd derefter videre på opgaven indtil den er afsluttet."))}</div>`;
+}
+
+function openEasySetup(manual = true) {
+  const dialog = $("#easy-setup-dialog");
+  if (!dialog || !onboardingData?.can_manage) return;
+  if (manual) onboardingStep = 1;
+  renderEasySetup();
+  if (!dialog.open) dialog.showModal();
+}
+
+async function startEasySetup() {
+  try {
+    onboardingData = await request("/onboarding", {
+      method: "PATCH",
+      body: JSON.stringify({ action: "start" }),
+      feedback: false,
+    });
+    onboardingStep = 1;
+    updateEasySetupSettingsState();
+    openEasySetup(false);
+  } catch (error) {
+    showToast(error?.message || localeText("Easy Setup could not be started.", "Easy Setup kunne ikke startes."), "error");
+  }
+}
+
+async function skipEasySetup() {
+  try {
+    onboardingData = await request("/onboarding", {
+      method: "PATCH",
+      body: JSON.stringify({ action: "skip", step: onboardingStep }),
+      feedback: false,
+    });
+    $("#easy-setup-dialog")?.close();
+    updateEasySetupSettingsState();
+    showToast(localeText("Easy Setup skipped. You can run it again from Settings.", "Easy Setup er sprunget over. Du kan altid køre det igen fra Indstillinger."));
+  } catch (error) {
+    const target = $("#easy-setup-error");
+    target.textContent = error?.message || localeText("Setup could not be skipped.", "Opsætningen kunne ikke springes over.");
+    target.hidden = false;
+  }
+}
+
+async function saveEasySetupStep(nextStep) {
+  const payload = { action: "progress", step: nextStep, settings: {} };
+  if (onboardingStep === 2) {
+    const companyName = $("#setup-company-name").value.trim();
+    const email = $("#setup-company-email").value.trim();
+    if (!companyName) throw new Error(localeText("Enter your company name.", "Indtast virksomhedens navn."));
+    if (email && !$("#setup-company-email").checkValidity()) throw new Error(localeText("Enter a valid company email.", "Indtast en gyldig virksomheds-e-mail."));
+    payload.settings = {
+      locale: $("#setup-locale").value,
+      display_name: companyName,
+      legal_name: companyName,
+      email,
+      phone: $("#setup-company-phone").value.trim(),
+    };
+  }
+  if (onboardingStep === 3) {
+    const responsible = Number($("#setup-responsible").value || 0);
+    if (!responsible) throw new Error(localeText("Choose a default responsible user.", "Vælg en standardansvarlig."));
+    payload.settings = { default_responsible_user_id: responsible };
+  }
+  onboardingData = await request("/onboarding", {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+    feedback: false,
+  });
+  companySettings = { ...companySettings, ...(onboardingData.settings || {}) };
+}
+
+async function advanceEasySetup() {
+  const button = $("#easy-setup-next");
+  const error = $("#easy-setup-error");
+  error.hidden = true;
+  button.disabled = true;
+  try {
+    if (onboardingStep === 4) {
+      onboardingData = await request("/onboarding", {
+        method: "PATCH",
+        body: JSON.stringify({ action: "complete" }),
+        feedback: false,
+      });
+      $("#easy-setup-dialog").close();
+      updateEasySetupSettingsState();
+      await loadSettings().catch(() => null);
+      showToast(localeText("Easy Setup completed.", "Easy Setup er gennemført."));
+      return;
+    }
+    await saveEasySetupStep(onboardingStep + 1);
+    onboardingStep += 1;
+    renderEasySetup();
+  } catch (exception) {
+    error.textContent = exception?.message || localeText("The setup step could not be saved.", "Opsætningstrinnet kunne ikke gemmes.");
+    error.hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function bootstrap() {
+  document.documentElement.lang = isDanishLocale ? "da-DK" : "en";
+  configureLocalizedDateInputs();
+  if (config.locked) {
+    // The page was served without a session, so it holds nothing to show and
+    // the server would only answer 401. Straight to the sign-in screen.
+    showLogin();
+    return;
+  }
+  try {
+    const data = await refreshSecuritySession();
+    if (!ensureCurrentAddonUi(data)) return;
+    currentUser = data.user;
+
+    // Paint the application shell immediately. Large operational lists are
+    // loaded only when their module is opened, so Overview is never blocked by
+    // customers, quotes, jobs or invoice history.
+    showDashboard(data.user);
+    setView(storedView());
+    void loadOnboarding(true);
+    await Promise.allSettled([
+      loadDashboard(),
+      loadNavigationCounts(),
+      loadNotifications(),
+    ]);
+  } catch {
+    showLogin();
+  }
+}
+
+async function loadLeads() {
+  const archivedView =
+    String($("#lead-status-filter")?.value || "active") === "archived";
+  const data = await request(
+    `/leads?per_page=100${archivedView ? "&archived=1" : ""}`,
+  );
+  leads = data.items || [];
+  leadStats = data.stats || {};
+  renderStats(leadStats, Number(data.total || leads.length));
+  renderLeads();
+  renderDashboardTables();
+}
+
+async function loadInvoices() {
+  const data = await request("/invoices");
+  invoices = data.items || [];
+  invoiceStats = data.stats || {};
+  renderInvoiceStats(invoiceStats);
+  renderInvoices();
+  populateArchiveYears();
+  if (activeLead && $("#detail-dialog").open)
+    renderCustomerInvoices(activeLead);
+  renderDashboardTables();
+}
+
+async function loadCustomers() {
+  const data = await request("/customers?per_page=250");
+  customers = data.items || [];
+  renderCustomers();
+  renderCustomerStats();
+  return data;
+}
+
+function setViewLoading(view, loading) {
+  const target = document.getElementById(`${view}-view`);
+  if (!target) return;
+  target.classList.toggle("is-loading", Boolean(loading));
+  target.setAttribute("aria-busy", String(Boolean(loading)));
+}
+
+async function loadViewWithIndicator(view, loader) {
+  setViewLoading(view, true);
+  try {
+    return await loader();
+  } catch (error) {
+    showToast(error?.message || localeText("The data could not be loaded.", "Dataene kunne ikke indlæses."), "error");
+    return null;
+  } finally {
+    setViewLoading(view, false);
+  }
+}
+
+async function ensureViewLoaded(view, loader, force = false) {
+  if (!force && loadedViews.has(view)) return null;
+  if (viewLoadPromises.has(view)) return viewLoadPromises.get(view);
+  const promise = loadViewWithIndicator(view, loader)
+    .then((result) => {
+      if (result !== null) loadedViews.add(view);
+      return result;
+    })
+    .finally(() => viewLoadPromises.delete(view));
+  viewLoadPromises.set(view, promise);
+  return promise;
+}
+
+function scheduleDashboardRefresh() {
+  window.clearTimeout(dashboardRefreshTimer);
+  dashboardRefreshTimer = window.setTimeout(() => {
+    void loadDashboard(true);
+  }, 180);
+}
+
+const LTC_VIEW_STORAGE_KEY = "nimble_ltc_active_view";
+const LTC_SETTINGS_PANEL_STORAGE_KEY = "nimble_ltc_settings_panel";
+
+function storedView() {
+  try { return sessionStorage.getItem(LTC_VIEW_STORAGE_KEY) || "home"; } catch (_) { return "home"; }
+}
+function storedSettingsPanel() {
+  try { return sessionStorage.getItem(LTC_SETTINGS_PANEL_STORAGE_KEY) || "general"; } catch (_) { return "general"; }
+}
+
+function setView(view) {
+  const target = document.getElementById(`${view}-view`);
+  if (!target) return;
+  try { sessionStorage.setItem(LTC_VIEW_STORAGE_KEY, view); } catch (_) {}
+  document.querySelectorAll(".app-view").forEach((section) => {
+    section.hidden = section !== target;
+  });
+  document.querySelectorAll(".nav-item[data-view]").forEach((button) => {
+    button.classList.toggle("is-active", button.dataset.view === view);
+  });
+  const activeButton = document.querySelector(`.nav-item[data-view="${view}"]`);
+  $("#mobile-view-title").textContent =
+    activeButton?.dataset.label || "Lead to Cash";
+  closeSidebar();
+  window.scrollTo({ top: 0, behavior: "auto" });
+  if (view === "leads") void ensureViewLoaded("leads", loadLeads);
+  if (view === "invoices") void ensureViewLoaded("invoices", loadInvoices);
+  if (view === "settings") void ensureViewLoaded("settings", loadSettings);
+  if (view === "customers") {
+    void ensureViewLoaded("customers", loadCustomers);
+    void markNavigationSectionSeen("customers");
+  }
+  if (view === "quotes") void ensureViewLoaded("quotes", loadQuotes);
+  if (view === "jobs") void ensureViewLoaded("jobs", loadJobs);
+  if (view === "completed") {
+    void markNavigationSectionSeen("completed");
+    loadViewWithIndicator(view, loadCompleted);
+  }
+  if (view === "reports") loadViewWithIndicator(view, loadReports);
+
+  if (view === "audit" && currentUser?.is_admin) loadAudit();
+}
+
+function auditEntityLabel(value) {
+  return (
+    {
+      lead: "Enquiry",
+      customer: "Customer",
+      quote: "Quote",
+      job: "Job",
+      invoice: "Invoice",
+      calendar: "Calendar event",
+      review: "Review",
+      accounting: "Accounting",
+      settings: "Settings",
+      dashboard: "Dashboard",
+      notification: "Notification",
+    }[value] || "System"
+  );
+}
+function auditActionLabel(value) {
+  const [entity, verb] = String(value || "").split(".");
+  const entityLabel = tr(auditEntityLabel(entity)).toLowerCase();
+  const labels = {
+    created: `${tr("Created")} ${entityLabel}`,
+    updated: `${tr("Updated")} ${entityLabel}`,
+    deleted: `${tr("Deleted")} ${entityLabel}`,
+    send: `${tr("Sent")} ${entityLabel}`,
+    transition: `${tr("Changed status of")} ${entityLabel}`,
+    duplicate: `${tr("Copied")} ${entityLabel}`,
+    revision: `${tr("Created a new version of")} ${entityLabel}`,
+    queue: `${tr("Prepared")} ${entityLabel}`,
+    tested: `${tr("Tested")} ${entityLabel}`,
+    read: tr("Marked notification as read"),
+    "read-all": tr("Marked all notifications as read"),
+    smtp_updated: tr("Updated email settings"),
+    smtp_tested: tr("Tested email settings"),
+    intake_updated: tr("Updated modtagelse af henvendelser"),
+    intake_key_rotated: tr("Rotated intake key"),
+    contact_forms_updated: tr("Updated form settings"),
+    direct_flows_updated: tr("Updated direkte flows"),
+  };
+  return labels[verb] || tr("Performed an action");
+}
+function auditFieldLabel(value) {
+  const field = String(value || "").replace(/_protected$/, "");
+  return (
+    {
+      contact: "Contact details",
+      source: "Source",
+      subject: "Subject",
+      description: "Description",
+      next_action_at: "Next action",
+      assigned_user_id: "Owner",
+      responsible_user_ids: "Responsible",
+      status: "Status",
+      name: "Name",
+      email: "Email",
+      phone: "Phone",
+      address: "Address",
+      work_address: "Work address",
+      billing_address: "Billing address",
+      title: "Title",
+      priority: "Priority",
+      due_at: "Deadline",
+      valid_until: "Valid until",
+      quote_number: "Quote number",
+      invoice_number: "Invoice number",
+      subtotal_minor: "Amount before VAT",
+      vat_minor: "VAT",
+      total_minor: "Total amount",
+      sent_at: "Sent at",
+      paid_at: "Paid at",
+      completed_at: "Completed at",
+      event_type: "Event type",
+      starts_at: "Start time",
+      ends_at: "End time",
+      rating: "Rating",
+    }[field] || field.replaceAll("_", " ")
+  );
+}
+function auditValueLabel(value) {
+  const raw = String(value ?? "").trim();
+  if (raw === "") return "Not provided";
+  return (
+    {
+      0: "No",
+      1: "Yes",
+      new: "New",
+      contacted: "Contacted",
+      awaiting_customer: "Awaiting customer",
+      meeting_scheduled: "Meeting aftalt",
+      quote_drafting: "Quote drafting",
+      quote_sent: "Quote sent",
+      won: "Won",
+      lost: "Lost",
+      draft: "Draft",
+      sent: "Sent",
+      accepted: "Accepted",
+      rejected: "Rejected",
+      expired: "Expired",
+      planned: "Planned",
+      in_progress: "In progress",
+      waiting: "Waiting",
+      completed: "Completed",
+      cancelled: "Cancelled",
+      finalized: "Finalised",
+      paid: "Paid",
+      Manual: "Manual",
+      Phone: "Phone",
+      Website: "Website",
+      meta: "Meta",
+      google: "Google",
+      Referral: "Referral",
+    }[raw] || raw
+  );
+}
+function auditAffectedItem(item) {
+  const entity = tr(auditEntityLabel(item.entity_type));
+  const verb = String(item.action || "")
+    .split(".")
+    .pop();
+  return verb === "created" ? `${tr("New")} ${entity.toLowerCase()}` : entity;
+}
+function auditFieldChange(item, field) {
+  const label = tr(auditFieldLabel(field));
+  const change = item.changes?.[field];
+  if (!change) return `${label} ${tr("was provided")}`;
+  return `${label}: ${tr(auditValueLabel(change.before))} → ${tr(auditValueLabel(change.after))}`;
+}
+async function loadAudit(page = auditPage) {
+  if (!currentUser?.is_admin) return;
+  auditPage = Math.max(1, page);
+  const error = $("#audit-error");
+  error.hidden = true;
+  const params = new URLSearchParams({
+    page: String(auditPage),
+    per_page: "50",
+  });
+  [
+    ["user_id", "#audit-user"],
+    ["entity_type", "#audit-entity"],
+    ["action", "#audit-action"],
+    ["result", "#audit-result"],
+    ["from", "#audit-from"],
+    ["to", "#audit-to"],
+  ].forEach(([key, selector]) => {
+    const value = $(selector).value;
+    if (value) params.set(key, value);
+  });
+  try {
+    auditData = await request(`/audit-log?${params}`);
+    renderAudit();
+  } catch (e) {
+    error.textContent = e.message;
+    error.hidden = false;
+  }
+}
+function renderAudit() {
+  const data = auditData || {},
+    items = data.items || [];
+  const userSelect = $("#audit-user"),
+    selected = userSelect.value;
+  userSelect.innerHTML =
+    '<option value="">All users</option>' +
+    (data.users || [])
+      .map((u) => `<option value="${u.id}">${escapeHtml(u.name)}</option>`)
+      .join("");
+  userSelect.value = selected;
+  const actionSelect = $("#audit-action"),
+    selectedAction = actionSelect.value;
+  actionSelect.innerHTML =
+    '<option value="">All actions</option>' +
+    (data.actions || [])
+      .map(
+        (action) =>
+          `<option value="${escapeHtml(action)}">${escapeHtml(auditEntityLabel(String(action).split(".")[0]) + " · " + auditActionLabel(action))}</option>`,
+      )
+      .join("");
+  actionSelect.value = selectedAction;
+  $("#audit-rows").innerHTML = items
+    .map(
+      (item) =>
+        `<tr><td>${escapeHtml(formatDateTime(item.created_at))}</td><td>${escapeHtml(item.actor)}</td><td>${escapeHtml(auditEntityLabel(item.entity_type))}</td><td><strong>${escapeHtml(auditActionLabel(item.action))}</strong></td><td>${escapeHtml(auditAffectedItem(item))}</td><td><div class="audit-fields">${(item.changed_fields || []).map((field) => `<span>${escapeHtml(auditFieldChange(item, field))}</span>`).join("") || "—"}</div></td><td><span class="audit-result audit-result-${escapeHtml(item.result)}">${item.result === "success" ? "Completed" : "Failed"}</span></td></tr>`,
+    )
+    .join("");
+  $("#audit-empty").hidden = items.length > 0;
+  $("#audit-page-info").textContent =
+    `Side ${data.page || 1} af ${data.pages || 1} · ${data.total || 0} poster`;
+  $("#audit-prev").disabled = (data.page || 1) <= 1;
+  $("#audit-next").disabled = (data.page || 1) >= (data.pages || 1);
+}
+
+function localDateTime(date) {
+  const copy = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return copy.toISOString().slice(0, 19).replace("T", " ");
+}
+
+function parseUtcDateTime(value) {
+  if (!value) return null;
+  const normalized = String(value).trim().replace(" ", "T");
+  const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized);
+  const date = new Date(hasZone ? normalized : `${normalized}Z`);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function inputDateTime(value) {
+  const date = parseUtcDateTime(value);
+  if (!date) return "";
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 16);
+}
+function dateKey(date) {
+  return localDateTime(date).slice(0, 10);
+}
+function startOfWeek(date) {
+  const d = new Date(date);
+  const day = (d.getDay() + 6) % 7;
+  d.setDate(d.getDate() - day);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+function weekNumber(date) {
+  const d = new Date(
+    Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()),
+  );
+  d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+  return Math.ceil(
+    ((d - new Date(Date.UTC(d.getUTCFullYear(), 0, 1))) / 86400000 + 1) / 7,
+  );
+}
+
+async function loadJobs() {
+  const [data, users] = await Promise.all([
+    request("/jobs"),
+    jobUsers.length ? Promise.resolve(jobUsers) : request("/jobs/users"),
+  ]);
+  jobs = data.items || [];
+  jobUsers = users || [];
+  renderJobs();
+  const filter = $("#job-user-filter");
+  if (filter && filter.options.length === 1)
+    filter.insertAdjacentHTML(
+      "beforeend",
+      jobUsers
+        .map((u) => `<option value="${u.id}">${escapeHtml(u.name)}</option>`)
+        .join(""),
+    );
+}
+
+
+async function loadCompleted() {
+  try {
+    const data = await request("/completed");
+    completedItems = data.items || [];
+    completedStats = data.stats || {};
+    renderCompleted();
+  } catch (error) {
+    completedItems = [];
+    completedStats = {};
+    $("#completed-rows").innerHTML = "";
+    $("#completed-empty").hidden = false;
+    $("#completed-empty").textContent = error.message;
+  }
+}
+function renderCompleted() {
+  const search = ($("#completed-search")?.value || "").trim().toLowerCase();
+  const from = $("#completed-from")?.value || "";
+  const to = $("#completed-to")?.value || "";
+  const visible = completedItems.filter((item) => {
+    const day = String(item.completed_at || "").slice(0, 10);
+    const haystack = `${item.number || ""} ${item.title || ""} ${item.customer_name || ""}`.toLowerCase();
+    return (!search || haystack.includes(search)) && (!from || day >= from) && (!to || day <= to);
+  });
+  const linkedInvoices = completedItems.reduce((sum, item) => sum + Number(item.invoice_count || 0), 0);
+  const jobsWithInvoices = completedItems.filter((item) => Number(item.invoice_count || 0) > 0).length;
+  $("#completed-stats").innerHTML = [
+    ["Completed jobs", Number(completedStats.all || visible.length)],
+    ["Jobs with invoices", jobsWithInvoices],
+    ["Linked invoices", linkedInvoices],
+  ].map(([label, value]) => `<article class="card stat"><span>${escapeHtml(label)}</span><strong>${escapeHtml(String(value))}</strong></article>`).join("");
+  $("#completed-result-count").textContent = String(visible.length);
+  $("#completed-rows").innerHTML = visible.map((item) =>
+    `<tr class="completed-row" tabindex="0" data-completed-type="job" data-completed-id="${escapeHtml(item.public_id)}"><td>${escapeHtml(formatDateTime(item.completed_at))}</td><td><strong>${escapeHtml(item.number || "—")}</strong><span class="completed-title">${escapeHtml(item.title || "")}</span></td><td>${escapeHtml(item.customer_name || "—")}</td><td><span class="badge status-completed">${escapeHtml(jobStatus.completed)}</span></td><td class="num">${Number(item.invoice_count || 0)}</td></tr>`
+  ).join("");
+  $("#completed-empty").hidden = visible.length > 0;
+}
+
+const reviewStatusLabels = {
+  draft: "Draft",
+  sent: "Sent",
+  completed: "Completed",
+  skipped: "Skipped",
+};
+
+async function loadReports() {
+  const from = $("#report-from"),
+    to = $("#report-to");
+  if (!from.value) {
+    const d = new Date();
+    d.setMonth(d.getMonth() - 11, 1);
+    from.value = dateKey(d);
+  }
+  if (!to.value) to.value = dateKey(new Date());
+  $("#report-error").hidden = true;
+  try {
+    reportData = await request(
+      `/reports?from=${encodeURIComponent(from.value)}&to=${encodeURIComponent(to.value)}`,
+    );
+    renderReports();
+  } catch (e) {
+    $("#report-error").textContent = e.message;
+    $("#report-error").hidden = false;
+  }
+}
+function renderReports() {
+  const d = reportData || {},
+    k = d.kpis || {};
+  const paymentDays = Number(k.average_payment_days || 0).toLocaleString(
+    isDanishLocale ? "da-DK" : "en-GB",
+    { minimumFractionDigits: 0, maximumFractionDigits: 1 },
+  );
+  $("#report-kpis").innerHTML = [
+    [localeText("Enquiries", "Henvendelser"), k.leads || 0],
+    [localeText("Won", "Vundet"), k.won || 0],
+    [localeText("Lost", "Tabt"), k.lost || 0],
+    [localeText("Open", "Åbne"), k.open || 0],
+    [localeText("Win rate", "Vundet blandt afgjorte henvendelser"), `${k.win_rate ?? k.lead_conversion ?? 0} %`],
+    [localeText("Lead → customer", "Vundet blandt alle henvendelser"), `${k.lead_to_customer || 0} %`],
+    [localeText("Quote value (excl. VAT)", "Tilbudsværdi (ekskl. moms)"), formatMoney(k.quote_value_ex_vat_minor ?? k.quote_value_minor ?? 0)],
+    [
+      localeText("Estimated won value", "Estimeret samlet vundet værdi"),
+      amountWithVat(k.won_value_minor ?? 0, k.won_value_ex_vat_minor ?? 0),
+      wonValueSourceNote(d?.won_lead_value || {}, k.won_value_ex_vat_minor ?? 0),
+    ],
+    [localeText("Invoiced (excl. VAT)", "Faktureret (ekskl. moms)"), formatMoney(k.invoiced_ex_vat_minor ?? k.invoiced_minor ?? 0)],
+    [localeText("Paid (excl. VAT)", "Betalt (ekskl. moms)"), formatMoney(k.paid_ex_vat_minor ?? k.paid_minor ?? 0)],
+    [localeText("Outstanding (excl. VAT)", "Udestående (ekskl. moms)"), formatMoney(k.outstanding_ex_vat_minor ?? k.outstanding_minor ?? 0)],
+    [localeText("Payment time", "Gns. betalingstid"), `${paymentDays} ${localeText("days", "dage")}`],
+  ]
+    .map((x) => {
+      // Index 1 may already be markup (amountWithVat), so it is escaped at the
+      // point it is built rather than here. Index 2 is an optional footnote.
+      const value = typeof x[1] === "string" && x[1].startsWith("<") ? x[1] : `<strong>${escapeHtml(String(x[1]))}</strong>`;
+      // The note may carry more than one line; each becomes its own small row.
+      const note = x[2]
+        ? String(x[2])
+            .split("\n")
+            .map((line) => `<small class="muted stat-note">${escapeHtml(line)}</small>`)
+            .join("")
+        : "";
+      return `<article class="card stat"><span>${escapeHtml(String(x[0]))}</span>${value}${note}</article>`;
+    })
+    .join("");
+  renderPaymentIntelligence(d);
+  renderReportInsights(d);
+  renderReportBars(
+    "#report-sources",
+    Object.entries(d.sources || {}).map(([label, value]) => ({
+      label: reportEnquirySourceLabel(label),
+      value: Number(value),
+      display: String(value),
+    })),
+  );
+  /*
+   * Excl. VAT, like every other figure on this page: VAT is money collected on
+   * the state's behalf, not turnover. The inclusive fields remain as a fallback
+   * so a mismatched install shows a number rather than zero.
+   */
+  const exVat = (item, exKey, incKey) =>
+    Number(item?.[exKey] ?? item?.[incKey] ?? 0);
+  renderReportBars(
+    "#report-months",
+    (d.months || []).map((m) => ({
+      label: m.month,
+      value: exVat(m, "invoiced_subtotal_minor", "invoiced_minor"),
+      display: `${formatMoney(exVat(m, "invoiced_subtotal_minor", "invoiced_minor"))} · ${localeText("paid", "betalt")} ${formatMoney(exVat(m, "paid_subtotal_minor", "paid_minor"))}`,
+    })),
+  );
+  $("#report-quotes").innerHTML = Object.entries(d.quotes || {})
+    .map(
+      ([s, v]) =>
+        `<tr><td>${escapeHtml(labelForQuoteStatus(s))}</td><td>${Number(v.count || 0)}</td><td class="num">${escapeHtml(formatMoney(exVat(v, "subtotal_minor", "total_minor")))}</td></tr>`,
+    )
+    .join("");
+  $("#report-invoices").innerHTML = Object.entries(d.invoices || {})
+    .map(
+      ([s, v]) =>
+        `<tr><td>${escapeHtml(labelForInvoiceStatus(s))}</td><td>${Number(v.count || 0)}</td><td class="num">${escapeHtml(formatMoney(exVat(v, "subtotal_minor", "total_minor")))}</td></tr>`,
+    )
+    .join("");
+}
+function reportEnquirySourceLabel(source) {
+  const raw = String(source || "").toLowerCase();
+  const labels = {
+    phone: localeText("Phone", "Telefon"),
+    website: localeText("Website", "Hjemmeside"),
+    meta: "Meta",
+    google: "Google",
+    contact_form: localeText("Contact form", "Kontaktformular"),
+    other_form: localeText("Other form", "Anden formular"),
+    referral: localeText("Referral", "Henvisning"),
+    manual: localeText("Created manually", "Manuelt oprettet"),
+  };
+  return labels[raw] || String(source || "");
+}
+
+function reportPaymentMethodLabel(method) {
+  const labels = {
+    mobilepay: localeText("MobilePay", "MobilePay"),
+    bank_transfer: localeText("Bank transfer", "Bankoverførsel"),
+    card: localeText("Card", "Kortbetaling"),
+    cash: localeText("Cash", "Kontant"),
+    other: localeText("Other", "Anden betalingsmåde"),
+    unknown: localeText("Not specified", "Betalingsmåde ikke registreret"),
+  };
+  return labels[String(method || "unknown")] || String(method || "unknown");
+}
+function reportProviderLabel(provider, source) {
+  const p = String(provider || "").toLowerCase();
+  const known = {
+    vipps_mobilepay: localeText("Via Vipps MobilePay", "Registreret via Vipps MobilePay"),
+    dinero: localeText("Via Dinero", "Registreret via Dinero"),
+    billy: localeText("Via Billy", "Registreret via Billy"),
+    economic: localeText("Via e-conomic", "Registreret via e-conomic"),
+  };
+  if (known[p]) return known[p];
+  if (p) return isDanishLocale ? `Registreret via ${p}` : p;
+  const s = String(source || "").toLowerCase();
+  if (s === "manual") return localeText("Registered manually", "Registreret manuelt");
+  if (s === "accounting_sync") return localeText("Registered via accounting sync", "Registreret via regnskabsintegration");
+  if (s === "system") return localeText("Registered automatically", "Registreret automatisk af Lead to Cash");
+  if (s === "webhook") return localeText("Registered by payment integration", "Registreret via betalingsintegration");
+  if (s === "legacy") return localeText("Older payment – integration source not recorded", "Ældre betaling – integrationskilde ikke registreret");
+  return localeText("Integration source not recorded", "Integrationskilde ikke registreret");
+}
+function reportTermsLabel(item) {
+  const days = Number(item?.days || 0);
+  return days === 0 ? localeText("Net cash", "Nettokontant") : localeText(`Net ${days} days`, `Netto ${days} dage`);
+}
+function renderPaymentIntelligence(d) {
+  const payments = d.payments || {};
+  const ps = payments.summary || {};
+  const feeCoverage = Number(ps.fee_coverage_pct || 0);
+  const feeLabel = feeCoverage >= 100
+    ? formatMoney(ps.fee_minor || 0)
+    : `${formatMoney(ps.fee_minor || 0)} · ${feeCoverage.toLocaleString(isDanishLocale ? "da-DK" : "en-GB", {maximumFractionDigits:1})}% ${localeText("of payments have fee data", "af betalingerne har gebyrdata")}`;
+  const mini = [
+    [localeText("Payments", "Registrerede betalinger"), ps.count || 0],
+    [localeText("Paid excl. VAT", "Betalt ekskl. moms"), formatMoney(ps.paid_ex_vat_minor || 0)],
+    [localeText("Recorded fees", "Gebyrer registreret direkte på betalinger"), feeLabel],
+    [localeText("Effective fee rate", "Gebyrandel for betalinger med registreret gebyr"), `${Number(ps.effective_fee_pct || 0).toLocaleString(isDanishLocale ? "da-DK" : "en-GB", {maximumFractionDigits:2})} %`],
+    [localeText("After fees excl. VAT", "Betalt ekskl. moms efter direkte registrerede gebyrer"), formatMoney(ps.net_after_fee_ex_vat_minor || 0)],
+  ];
+  $("#report-payment-summary").innerHTML = mini.map(([label,value]) => `<div class="report-mini-kpi"><span>${escapeHtml(String(label))}</span><strong>${escapeHtml(String(value))}</strong></div>`).join("");
+  const methods = payments.methods || [];
+  $("#report-payment-methods").innerHTML = methods.length ? methods.map((m) => {
+    const feeKnown = Number(m.fee_known_count || 0) >= Number(m.count || 0);
+    const fee = feeKnown ? formatMoney(m.fee_minor || 0) : `${formatMoney(m.fee_minor || 0)}*`;
+    return `<tr><td><strong>${escapeHtml(reportPaymentMethodLabel(m.method))}</strong><span class="report-payment-source">${escapeHtml(reportProviderLabel(m.provider,m.source))}</span></td><td class="num">${Number(m.count||0)}</td><td class="num">${escapeHtml(formatMoney(m.paid_ex_vat_minor||0))}</td><td class="num">${escapeHtml(fee)}</td><td class="num">${escapeHtml(Number(m.average_payment_days||0).toLocaleString(isDanishLocale?"da-DK":"en-GB",{maximumFractionDigits:1}))} ${localeText("days","dage")}</td></tr>`;
+  }).join("") : `<tr><td colspan="5" class="muted">${escapeHtml(localeText("No paid invoices in this period.","Ingen betalte fakturaer i perioden."))}</td></tr>`;
+
+  const terms = d.payment_terms || {};
+  const most = terms.most_used ? reportTermsLabel(terms.most_used) : "—";
+  $("#report-payment-terms-summary").innerHTML = [
+    [localeText("Invoices", "Færdiggjorte fakturaer"), terms.invoice_count || 0],
+    [localeText("Most used", "Mest anvendte betalingsfrist"), most],
+    [localeText("Average term", "Gns. betalingsfrist"), `${Number(terms.average_days||0).toLocaleString(isDanishLocale?"da-DK":"en-GB",{maximumFractionDigits:1})} ${localeText("days","dage")}`],
+  ].map(([label,value]) => `<div class="report-mini-kpi"><span>${escapeHtml(String(label))}</span><strong>${escapeHtml(String(value))}</strong></div>`).join("");
+  renderReportBars("#report-payment-terms", (terms.items || []).map((item) => ({label: reportTermsLabel(item), value:Number(item.count||0), display:`${Number(item.count||0)} · ${Number(item.count||0) && Number(terms.invoice_count||0) ? Math.round(Number(item.count)*100/Number(terms.invoice_count)) : 0}%`})));
+}
+
+function reportMiniKpis(selector, rows) {
+  const node = $(selector);
+  if (!node) return;
+  node.innerHTML = rows
+    .map(([label, value]) => `<div class="report-mini-kpi"><span>${escapeHtml(String(label))}</span><strong>${escapeHtml(String(value))}</strong></div>`)
+    .join("");
+}
+
+function reportNote(selector, lines) {
+  const node = $(selector);
+  if (!node) return;
+  node.textContent = lines.join(" ");
+  node.hidden = lines.length === 0;
+}
+
+/*
+ * Two questions the report could not answer before: what a win is worth, and
+ * how often work comes in. Both are averages, so both are shown with the
+ * spread beside them - one large job among twenty moves a mean further than
+ * people expect, and the median is usually the number worth acting on.
+ */
+function renderReportInsights(d) {
+  const decimals = (value) =>
+    Number(value || 0).toLocaleString(isDanishLocale ? "da-DK" : "en-GB", { maximumFractionDigits: 1 });
+  // Written out rather than "1 faktura(er)".
+  const invoiceWord = (n) => (n === 1 ? localeText("invoice", "faktura") : localeText("invoices", "fakturaer"));
+  const enquiryWord = (n) => (n === 1 ? localeText("enquiry", "henvendelse") : localeText("enquiries", "henvendelser"));
+  const monthName = (iso) => {
+    const parsed = new Date(`${String(iso || "").slice(0, 10)}T00:00:00`);
+    return Number.isNaN(parsed.getTime())
+      ? String(iso || "")
+      : parsed.toLocaleDateString(isDanishLocale ? "da-DK" : "en-GB", { month: "long", year: "numeric" });
+  };
+
+  const v = d.won_lead_value || {};
+  const invoicedLeads = Number(v.invoiced_count || 0);
+  const noValue = localeText("No invoiced enquiries yet", "Ingen fakturerede endnu");
+  reportMiniKpis("#report-won-value", [
+    [localeText("Won in the period", "Vundet i perioden"), Number(v.won_count || 0)],
+    /*
+     * De tre grupper udelukker hinanden og summer til vundet i perioden.
+     * Før stod "heraf faktureret", "vundet endnu ikke faktureret" og "uden
+     * faktura og uden tilbud" side om side, og de summede til mere end der var
+     * vundet: den midterste talte enhver sag med noget til gode, også de
+     * fakturerede, der kun var faktureret delvist.
+     */
+    [localeText("Of those, invoiced", "Heraf faktureret"), Number(v.group_invoiced_count || 0)],
+    [
+      localeText("Not invoiced, but priced", "Ikke faktureret, men prissat"),
+      Number(v.group_priced_not_invoiced_count || 0),
+    ],
+    [
+      localeText("No invoice, quote or budget", "Hverken faktura, tilbud eller budget"),
+      Number(v.group_unpriced_count || 0),
+    ],
+    [localeText("Invoiced in total", "Faktureret i alt"), invoicedLeads ? formatMoney(v.total_ex_vat_minor || 0) : "—"],
+    [
+      localeText("Average per invoiced won enquiry", "Gns. pr. faktureret vundet henvendelse"),
+      invoicedLeads ? formatMoney(v.average_ex_vat_minor || 0) : noValue,
+    ],
+    [
+      localeText("Average where the value is known", "Gns. hvor værdien er kendt"),
+      Number(v.known_value_count || 0)
+        ? `${formatMoney(v.known_value_average_ex_vat_minor || 0)} · ${Number(v.known_value_count)} ${enquiryWord(Number(v.known_value_count))}`
+        : "—",
+    ],
+    [
+      // Et beløb, ikke en gruppe: en delvist faktureret sag hører også til her.
+      localeText("Agreed, not yet invoiced", "Aftalt, endnu ikke faktureret"),
+      Number(v.backlog_lead_count || 0)
+        ? `${formatMoney(v.backlog_ex_vat_minor || 0)} · ${Number(v.backlog_lead_count)} ${enquiryWord(Number(v.backlog_lead_count))}`
+        : "—",
+    ],
+    [localeText("Median", "Median"), invoicedLeads ? formatMoney(v.median_ex_vat_minor || 0) : "—"],
+    [localeText("Lowest", "Laveste"), invoicedLeads ? formatMoney(v.lowest_ex_vat_minor || 0) : "—"],
+    [localeText("Highest", "Højeste"), invoicedLeads ? formatMoney(v.highest_ex_vat_minor || 0) : "—"],
+    [localeText("Average per issued invoice", "Gns. pr. udstedt faktura"), Number(v.invoice_count || 0) ? formatMoney(v.average_per_invoice_ex_vat_minor || 0) : "—"],
+  ]);
+
+  /*
+   * An invoice with no enquiry of its own is placed on the customer's most
+   * recent win. That is an assumption, so it is counted out loud rather than
+   * folded silently into the average.
+   */
+  const viaContact = Number(v.via_contact_count || 0);
+  const unattributed = Number(v.unattributed_count || 0);
+  const unpriced = Number(v.unpriced_count || 0);
+  const valueNotes = [];
+  if (Number(v.estimated_count || 0)) {
+    valueNotes.push(
+      localeText(
+        "The estimate values work that is won but not yet billed at its accepted quote, or the job's budget where there is no quote. Without it the average is built on the enquiries that finished first, which are the small ones.",
+        "Det anslåede gennemsnit værdisætter vundet arbejde der endnu ikke er faktureret ud fra det accepterede tilbud, eller opgavens budget hvor der ikke er et tilbud. Uden det er gennemsnittet bygget på de henvendelser der blev færdige først, og det er de små.",
+      ),
+    );
+  }
+  if (unpriced > 0) {
+    valueNotes.push(
+      localeText(
+        `${unpriced} won ${enquiryWord(unpriced)} ${unpriced === 1 ? "has" : "have"} neither an invoice nor an accepted quote, so ${unpriced === 1 ? "it is" : "they are"} left out of the estimate.`,
+        `${unpriced} vundet ${enquiryWord(unpriced)} har hverken faktura eller accepteret tilbud og indgår derfor ikke i det anslåede gennemsnit.`,
+      ),
+    );
+  }
+  if (viaContact > 0) {
+    valueNotes.push(
+      localeText(
+        `${viaContact} ${invoiceWord(viaContact)} placed on the customer's most recent win, having no enquiry of their own.`,
+        `${viaContact} ${invoiceWord(viaContact)} er henført til kundens senest vundne henvendelse, fordi de ikke selv har en.`,
+      ),
+    );
+  }
+  if (unattributed > 0) {
+    valueNotes.push(
+      localeText(
+        `${unattributed} ${invoiceWord(unattributed)} issued in the period trace to no won enquiry at all and are not included.`,
+        `${unattributed} ${invoiceWord(unattributed)} udstedt i perioden kan ikke spores til nogen vundet henvendelse og er ikke regnet med.`,
+      ),
+    );
+  }
+  reportNote("#report-won-value-note", valueNotes);
+
+  const r = d.enquiry_rate || {};
+  const tooShort = r.reliable !== true;
+  const completeMonths = Number(r.complete_months || 0);
+  reportMiniKpis("#report-enquiry-rate", [
+    [localeText("Enquiries in the period", "Henvendelser i perioden"), Number(r.leads || 0)],
+    [localeText("Average per month", "Gns. pr. måned"), tooShort ? "—" : decimals(r.per_month)],
+    [localeText("Average per week", "Gns. pr. uge"), tooShort ? "—" : decimals(r.per_week)],
+    [localeText("Median month", "Median-måned"), completeMonths ? decimals(r.median) : "—"],
+    [localeText("Busiest month", "Travleste måned"), r.busiest ? `${r.busiest.month} · ${Number(r.busiest.count || 0)}` : "—"],
+    [localeText("Quietest month", "Stilleste måned"), r.quietest ? `${r.quietest.month} · ${Number(r.quietest.count || 0)}` : "—"],
+  ]);
+
+  const rateNotes = [];
+  if (r.clamped) {
+    rateNotes.push(
+      localeText(
+        `Counted from the first enquiry, ${monthName(r.from)}. Earlier months are left out — they are not quiet months, they are months before there was anything to record.`,
+        `Regnet fra den første henvendelse i ${monthName(r.from)}. Tidligere måneder er udeladt — de er ikke stille måneder, de ligger før der var noget at registrere.`,
+      ),
+    );
+  }
+  if (tooShort) {
+    rateNotes.push(
+      localeText(
+        `The period is ${Number(r.days || 0)} days. That is too short to say anything about a month.`,
+        `Perioden er ${Number(r.days || 0)} dage. Det er for kort til at sige noget om en måned.`,
+      ),
+    );
+  }
+  if (!completeMonths) {
+    rateNotes.push(
+      localeText(
+        "Highest, lowest and median need at least one whole calendar month in the period.",
+        "Travleste, stilleste og median kræver mindst én hel kalendermåned i perioden.",
+      ),
+    );
+  }
+  reportNote("#report-enquiry-note", rateNotes);
+
+  renderReportBars(
+    "#report-enquiry-months",
+    (r.months || []).map((m) => ({
+      // A part-month is labelled as one: it is the shortest bar for a reason
+      // that has nothing to do with how busy that month was.
+      label: m.complete ? String(m.month) : `${m.month} (${localeText("partial", "delvis")})`,
+      value: Number(m.count || 0),
+      display: String(Number(m.count || 0)),
+    })),
+  );
+
+  renderEnquiryWeeks(d.enquiry_weeks || {});
+}
+
+/*
+ * Week by week, newest first, all the way back to the first enquiry.
+ *
+ * Not tied to the report's period: the months above answer how the period
+ * went, this answers how the weeks have been going. The rows carry their own
+ * explanation - a week number and the days it covers - so there is no prose
+ * under the heading.
+ *
+ * Every helper it uses is its own. The first version of this borrowed
+ * decimals() from renderReportInsights, where it is a local const, so the
+ * whole block threw a ReferenceError and rendered as an empty box under a
+ * heading - harder to notice than an error would have been.
+ */
+/** Weeks visible before the list is opened. */
+const ENQUIRY_WEEKS_SHOWN = 4;
+let enquiryWeeksExpanded = false;
+
+function renderEnquiryWeeks(w) {
+  /*
+   * Four weeks is what the question "how is it going" needs; the rest is
+   * history, and history that pushes the card off the screen every time the
+   * report is opened. The whole block is the control, so the list can be
+   * opened without aiming at anything.
+   */
+  const all = w.weeks || [];
+  const shown = enquiryWeeksExpanded ? all : all.slice(0, ENQUIRY_WEEKS_SHOWN);
+
+  const toggle = $("#report-weeks-toggle");
+  if (toggle) {
+    toggle.hidden = all.length <= ENQUIRY_WEEKS_SHOWN;
+    toggle.setAttribute("aria-expanded", enquiryWeeksExpanded ? "true" : "false");
+    toggle.textContent = enquiryWeeksExpanded
+      ? localeText("Show fewer", "Vis færre")
+      : localeText(`Show all ${all.length} weeks`, `Vis alle ${all.length} uger`);
+  }
+
+  renderReportBars(
+    "#report-weeks",
+    shown.map((x) => {
+      const count = Number(x.count || 0);
+      /*
+       * The week number, and nothing beside it. The rows are in order and
+       * newest first, so the dates only made each line wrap onto two.
+       */
+      // The ISO form pads to two digits; the first week of the year is week 1,
+      // not week 01, in every language anybody writes it in.
+      const padded = String(x.week || "").split("-W")[1];
+      const isoWeek = padded ? String(Number(padded)) : x.week;
+      const label = localeText(`Week ${isoWeek}`, `Uge ${isoWeek}`);
+      return {
+        label: x.current ? `${label} (${localeText("in progress", "i gang")})` : label,
+        value: count,
+        display: String(count),
+      };
+    }),
+  );
+}
+
+$("#report-weeks-section")?.addEventListener("click", (event) => {
+  // A bar is not a button: clicking one should open the list like anywhere
+  // else in the block, so nothing is excluded except selecting text.
+  if (window.getSelection()?.toString()) return;
+  event.preventDefault();
+  enquiryWeeksExpanded = !enquiryWeeksExpanded;
+  renderEnquiryWeeks(reportData?.enquiry_weeks || {});
+});
+
+function renderReportBars(selector, items) {
+  const max = Math.max(1, ...items.map((x) => x.value));
+  $(selector).innerHTML = items.length
+    ? items
+        .map(
+          (x) =>
+            `<div class="report-bar"><span>${escapeHtml(x.label)}</span><i><b style="width:${Math.max(2, (x.value * 100) / max)}%"></b></i><strong>${escapeHtml(x.display)}</strong></div>`,
+        )
+        .join("")
+    : `<p class="empty small">${escapeHtml(localeText("No data in this period.", "Ingen data i den valgte periode."))}</p>`;
+}
+function exportReport() {
+  if (!reportData) return;
+  const kpis = reportData.kpis || {};
+  const w = reportData.won_lead_value || {};
+  const r = reportData.enquiry_rate || {};
+  /*
+   * Ét sted, hvor øre bliver til kroner.
+   *
+   * Det stod før skrevet i hånden ved hver enkelt række, og fire rækker havde
+   * glemt det - betalingsmetoderne og de to gebyrrækker stod i øre midt i en
+   * fil, hvor alt andet stod i kroner. Hele API'et svarer i minor units; det
+   * er derfor ikke et spørgsmål om hvilke felter, men om at omregningen kun
+   * må skrives ét sted. tools/check/report-csv-kroner.js fejler, hvis en
+   * _minor-værdi når CSV'en udenom den her.
+   */
+  const kr = (minor) => (Number(minor || 0) / 100).toFixed(2);
+  const rateBasis =
+    (r.basis || "period") === "active"
+      ? localeText(`active period ${r.basis_from || "-"} - ${r.basis_to || "-"}, ${r.days ?? 0} days`, `aktiv periode ${r.basis_from || "-"} - ${r.basis_to || "-"}, ${r.days ?? 0} dage`)
+      : localeText(`the whole report period, ${r.days ?? 0} days`, `hele rapportperioden, ${r.days ?? 0} dage`);
+  const rows = [
+    [localeText("Report", "Rapport"), localeText("Status/period", "Status/periode"), localeText("Count", "Antal"), localeText("Amount", "Beløb")],
+    [localeText("Period", "Periode"), `${reportData.period.from} - ${reportData.period.to}`, "", ""],
+    [localeText("Enquiries", "Henvendelser"), localeText("All", "Alle"), kpis.leads || 0, ""],
+    // Gennemsnittene siger hvilken periode de er delt med. Den ene er
+    // rapportperioden, den anden løber fra den første henvendelse - uden den
+    // oplysning er de to tal umulige at skelne.
+    [localeText("Enquiries", "Henvendelser"), localeText(`Average per month (${rateBasis})`, `Gns. pr. måned (${rateBasis})`), r.reliable ? r.per_month ?? 0 : "", ""],
+    [localeText("Enquiries", "Henvendelser"), localeText(`Average per week (${rateBasis})`, `Gns. pr. uge (${rateBasis})`), r.reliable ? r.per_week ?? 0 : "", ""],
+    [localeText("Enquiries", "Henvendelser"), localeText(`Average per month (the whole report period, ${r.period_days ?? 0} days)`, `Gns. pr. måned (hele rapportperioden, ${r.period_days ?? 0} dage)`), r.period_reliable ? r.period_per_month ?? 0 : "", ""],
+    [localeText("Enquiries", "Henvendelser"), localeText(`Average per week (the whole report period, ${r.period_days ?? 0} days)`, `Gns. pr. uge (hele rapportperioden, ${r.period_days ?? 0} dage)`), r.period_reliable ? r.period_per_week ?? 0 : "", ""],
+    [localeText("Enquiries per week", "Henvendelser pr. uge"), localeText(`Week window: ${reportData.enquiry_weeks?.from || "-"} - ${reportData.enquiry_weeks?.to || "-"}`, `Ugevindue: ${reportData.enquiry_weeks?.from || "-"} - ${reportData.enquiry_weeks?.to || "-"}`), "", ""],
+    ...(reportData.enquiry_weeks?.weeks || []).map((wk) => [
+      localeText("Enquiries per week", "Henvendelser pr. uge"),
+      localeText(`Week ${Number(String(wk.week || "").split("-W")[1]) || wk.week} (${wk.start} - ${wk.end})${wk.current ? " in progress, not counted in the average" : ""}`, `Uge ${Number(String(wk.week || "").split("-W")[1]) || wk.week} (${wk.start} - ${wk.end})${wk.current ? " i gang, ikke talt med i gennemsnit" : ""}`),
+      Number(wk.count || 0),
+      "",
+    ]),
+    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Won in the period (by won date)", "Vundet i perioden (efter vinde-dato)"), w.won_count ?? 0, ""],
+    // De tre grupper udelukker hinanden og summer til vundet i perioden. Intet
+    // andet i dette afsnit er en gruppe.
+    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Group 1: invoiced", "Gruppe 1: faktureret"), w.group_invoiced_count ?? 0, ""],
+    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Group 2: not invoiced, but priced (quote or budget)", "Gruppe 2: ikke faktureret, men prissat (tilbud eller budget)"), w.group_priced_not_invoiced_count ?? 0, ""],
+    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Group 3: no invoice, quote or budget", "Gruppe 3: hverken faktura, tilbud eller budget"), w.group_unpriced_count ?? 0, ""],
+    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Groups in total (must equal won in the period)", "Grupper i alt (skal svare til vundet i perioden)"), (w.group_invoiced_count ?? 0) + (w.group_priced_not_invoiced_count ?? 0) + (w.group_unpriced_count ?? 0), ""],
+    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Invoiced in total (excl. VAT)", "Faktureret i alt (ekskl. moms)"), "", kr(w.total_ex_vat_minor)],
+    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Average per invoiced won enquiry (excl. VAT)", "Gns. pr. faktureret vundet henvendelse (ekskl. moms)"), w.invoiced_count ?? 0, kr(w.average_ex_vat_minor)],
+    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Average per issued invoice (excl. VAT)", "Gns. pr. udstedt faktura (ekskl. moms)"), w.invoice_count ?? 0, kr(w.average_per_invoice_ex_vat_minor)],
+    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Median per invoiced won enquiry (excl. VAT)", "Median pr. faktureret vundet henvendelse (ekskl. moms)"), "", kr(w.median_ex_vat_minor)],
+    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Lowest invoiced won enquiry (excl. VAT)", "Laveste faktureret vundet henvendelse (ekskl. moms)"), "", kr(w.lowest_ex_vat_minor)],
+    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Highest invoiced won enquiry (excl. VAT)", "Højeste faktureret vundet henvendelse (ekskl. moms)"), "", kr(w.highest_ex_vat_minor)],
+    // Kendt værdi: faktureret eller aftalt, det største af de to. Der gættes
+    // ikke for sager uden nogen af delene - de tælles.
+    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Won with a known value", "Vundne med kendt værdi"), w.known_value_count ?? 0, ""],
+    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Won without a known value", "Vundne uden kendt værdi"), w.unknown_value_count ?? 0, ""],
+    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Total known value (excl. VAT)", "Samlet kendt værdi (ekskl. moms)"), "", kr(w.known_value_total_ex_vat_minor)],
+    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Average value per won enquiry with a known value (excl. VAT)", "Gns. værdi pr. vundet henvendelse med kendt værdi (ekskl. moms)"), w.known_value_count ?? 0, kr(w.known_value_average_ex_vat_minor)],
+    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Median among won with a known value (excl. VAT)", "Median blandt vundne med kendt værdi (ekskl. moms)"), "", kr(w.known_value_median_ex_vat_minor)],
+    // Beløb, ikke gruppe: en faktureret sag kan også have noget til gode.
+    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Agreed but not yet invoiced (amount, excl. VAT)", "Aftalt men endnu ikke faktureret (beløb, ekskl. moms)"), "", kr(w.backlog_ex_vat_minor)],
+    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Enquiries affected (subset, can be in any group)", "Heraf berørte henvendelser (delmængde, kan ligge i alle grupper)"), w.backlog_lead_count ?? 0, ""],
+    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Attributed via the customer (subset, not a group)", "Henført via kunde (delmængde, ikke en gruppe)"), w.via_contact_count ?? 0, ""],
+    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Invoices issued in the period with no won enquiry", "Fakturaer udstedt i perioden uden vundet henvendelse"), reportData.won_lead_value?.unattributed_count ?? 0, ""],
+    [localeText("Enquiries", "Henvendelser"), localeText("Won", "Vundet"), kpis.won || 0, ""],
+    [localeText("Enquiries", "Henvendelser"), localeText("Lost", "Tabt"), kpis.lost || 0, ""],
+    [localeText("Enquiries", "Henvendelser"), localeText("Open", "Åbne"), kpis.open || 0, ""],
+    [localeText("Enquiries", "Henvendelser"), localeText("Won among decided enquiries (%)", "Vundet blandt afgjorte henvendelser (%)"), kpis.win_rate ?? kpis.lead_conversion ?? 0, ""],
+    [localeText("Enquiries", "Henvendelser"), localeText("Won among all enquiries (%)", "Vundet blandt alle henvendelser (%)"), kpis.lead_to_customer || 0, ""],
+    [localeText("Payment time", "Betalingstid"), localeText("Average days from finalised to paid", "Gns. dage fra færdiggjort til betalt"), kpis.average_payment_days || 0, ""],
+    [localeText("Payment terms", "Betalingsbetingelser"), localeText("Most used payment term", "Mest anvendte betalingsfrist"), reportData.payment_terms?.most_used ? reportTermsLabel(reportData.payment_terms.most_used) : "", ""],
+    [localeText("Payment terms", "Betalingsbetingelser"), localeText("Average payment term in days", "Gennemsnitlig betalingsfrist i dage"), reportData.payment_terms?.average_days || 0, ""],
+    ...(reportData.payment_terms?.items || []).map((t) => [localeText("Payment terms", "Betalingsbetingelser"), reportTermsLabel(t), t.count || 0, ""]),
+    ...(reportData.payments?.methods || []).map((p) => [localeText("Payment", "Betaling"), `${reportPaymentMethodLabel(p.method)} / ${reportProviderLabel(p.provider,p.source)}`, p.count || 0, kr(p.paid_ex_vat_minor)]),
+    [localeText("Payment fees", "Betalingsgebyrer"), localeText("Recorded fee", "Registreret gebyr"), reportData.payments?.summary?.fee_known_count || 0, kr(reportData.payments?.summary?.fee_minor)],
+    [localeText("Payment fees", "Betalingsgebyrer"), localeText("Share of payments with fee data (%)", "Andel betalinger med gebyrdata (%)"), reportData.payments?.summary?.fee_coverage_pct || 0, ""],
+    ...Object.entries(reportData.quotes || {}).map(([s, v]) => [
+      "Quote",
+      labelForQuoteStatus(s),
+      v.count,
+      kr(v.subtotal_minor ?? v.total_minor),
+    ]),
+    ...Object.entries(reportData.invoices || {}).map(([s, v]) => [
+      "Invoice",
+      labelForInvoiceStatus(s),
+      v.count,
+      kr(v.subtotal_minor ?? v.total_minor),
+    ]),
+  ];
+  const csv =
+    "\ufeff" +
+    rows
+      .map((r) =>
+        r.map((v) => `"${String(v ?? "").replaceAll('"', '""')}"`).join(";"),
+      )
+      .join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(
+    new Blob([csv], { type: "text/csv;charset=utf-8" }),
+  );
+  a.download = `nimble-ltc-report-${reportData.period.from}-${reportData.period.to}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+async function openCompletedItem(type, id) {
+  if (type === "job") {
+    const cached = jobs.find((item) => item.public_id === id);
+    await openJob(cached || { public_id: id });
+    return;
+  }
+  if (type === "lead") {
+    await openLead(id);
+    return;
+  }
+  if (type === "quote") {
+    await openQuote(id);
+    return;
+  }
+  if (type === "invoice") await openInvoice(id);
+}
+
+// Global search: searches across enquiries, quotes, customers, jobs,
+// invoices and completed jobs already held in memory, grouped into one
+// section per record type, and opens the picked record in its own dialog.
+const GLOBAL_SEARCH_SECTIONS = [
+  { type: "leads", labelEn: "Enquiries", labelDa: "Henvendelser", icon: "i-leads" },
+  { type: "quotes", labelEn: "Quotes", labelDa: "Tilbud", icon: "i-quotes" },
+  { type: "customers", labelEn: "Customers", labelDa: "Kunder", icon: "i-customers" },
+  { type: "jobs", labelEn: "Jobs", labelDa: "Opgaver", icon: "i-jobs" },
+  { type: "invoices", labelEn: "Invoices", labelDa: "Fakturaer", icon: "i-invoices" },
+  { type: "completed", labelEn: "Completed", labelDa: "Afsluttede", icon: "i-done" },
+];
+const GLOBAL_SEARCH_RESULT_LIMIT = 8;
+let globalSearchDataLoaded = false;
+
+function globalSearchHaystack(parts) {
+  return parts.filter(Boolean).join(" ").toLowerCase();
+}
+
+function collectGlobalSearchResults(query) {
+  const needle = String(query || "").trim().toLowerCase();
+  const byType = { leads: [], quotes: [], customers: [], jobs: [], invoices: [], completed: [] };
+  if (!needle) return byType;
+
+  leads.forEach((lead) => {
+    if (!globalSearchHaystack([lead.subject, lead.contact?.name, lead.contact?.email, lead.contact?.phone, lead.contact?.work_address]).includes(needle)) return;
+    byType.leads.push({
+      id: lead.public_id,
+      title: lead.subject || localeText("Untitled enquiry", "Unavngivet henvendelse"),
+      subtitle: [lead.contact?.name, labelForStatus(lead.status)].filter(Boolean).join(" · "),
+    });
+  });
+
+  quotes.forEach((quote) => {
+    if (!globalSearchHaystack([quote.quote_number, quote.title, quote.customer?.name]).includes(needle)) return;
+    byType.quotes.push({
+      id: quote.public_id,
+      title: quote.quote_number || quote.title || localeText("Untitled quote", "Unavngivet tilbud"),
+      subtitle: [quote.customer?.name, labelForQuoteStatus(quote.status)].filter(Boolean).join(" · "),
+    });
+  });
+
+  customers.forEach((customer) => {
+    if (!globalSearchHaystack([customer.name, customer.company_name, customer.contact_person, customer.cvr, customer.email, customer.phone, customer.work_address, customer.billing_address]).includes(needle)) return;
+    byType.customers.push({
+      id: customer.public_id,
+      title: customer.name || localeText("Unnamed customer", "Unavngiven kunde"),
+      subtitle: customer.email || customer.phone || "",
+    });
+  });
+
+  jobs.forEach((job) => {
+    if (!globalSearchHaystack([job.job_number, job.title, job.customer_name]).includes(needle)) return;
+    byType.jobs.push({
+      id: job.public_id,
+      title: job.title || job.job_number || localeText("Untitled job", "Unavngiven opgave"),
+      subtitle: [job.customer_name, jobStatus[job.status] || job.status].filter(Boolean).join(" · "),
+    });
+  });
+
+  invoices.forEach((invoice) => {
+    if (!globalSearchHaystack([invoice.invoice_number, invoice.customer?.name]).includes(needle)) return;
+    byType.invoices.push({
+      id: invoice.public_id,
+      title: invoice.invoice_number || localeText("Draft invoice", "Fakturakladde"),
+      subtitle: [invoice.customer?.name, invoiceDisplayStatusLabel(invoice)].filter(Boolean).join(" · "),
+    });
+  });
+
+  completedItems.forEach((item) => {
+    if (!globalSearchHaystack([item.number, item.title, item.customer_name]).includes(needle)) return;
+    byType.completed.push({
+      id: item.public_id,
+      title: item.title || item.number || localeText("Completed job", "Afsluttet opgave"),
+      subtitle: [item.customer_name, formatDateTime(item.completed_at)].filter(Boolean).join(" · "),
+    });
+  });
+
+  return byType;
+}
+
+function renderGlobalSearchResults(query) {
+  const container = $("#global-search-results");
+  const empty = $("#global-search-empty");
+  if (!container || !empty) return;
+  const needle = String(query || "").trim();
+  if (!needle) {
+    container.innerHTML = "";
+    empty.hidden = true;
+    return;
+  }
+  const results = collectGlobalSearchResults(needle);
+  const totalCount = Object.values(results).reduce((sum, items) => sum + items.length, 0);
+  empty.hidden = totalCount !== 0;
+  container.innerHTML = GLOBAL_SEARCH_SECTIONS.map((section) => {
+    const items = results[section.type];
+    if (!items.length) return "";
+    const rows = items
+      .slice(0, GLOBAL_SEARCH_RESULT_LIMIT)
+      .map(
+        (item) => `<button type="button" class="global-search-result" data-search-type="${section.type}" data-search-id="${escapeHtml(item.id)}">
+          <svg class="global-search-result-icon" aria-hidden="true"><use href="#${section.icon}"></use></svg>
+          <span class="global-search-result-text"><strong>${escapeHtml(item.title)}</strong>${item.subtitle ? `<small>${escapeHtml(item.subtitle)}</small>` : ""}</span>
+        </button>`,
+      )
+      .join("");
+    const moreCount = items.length - Math.min(items.length, GLOBAL_SEARCH_RESULT_LIMIT);
+    return `<section class="global-search-section">
+      <h3>${escapeHtml(localeText(section.labelEn, section.labelDa))}<span class="muted small">${items.length}</span></h3>
+      <div class="global-search-result-list">${rows}</div>
+      ${moreCount > 0 ? `<p class="muted small">${escapeHtml(localeText(`+${moreCount} more`, `+${moreCount} mere`))}</p>` : ""}
+    </section>`;
+  }).join("");
+}
+
+async function openGlobalSearchResult(type, id) {
+  $("#global-search-dialog").close();
+  if (type === "leads") return openLead(id);
+  if (type === "quotes") return openQuote(id);
+  if (type === "customers") return openCustomer(id);
+  if (type === "jobs") {
+    const cached = jobs.find((item) => item.public_id === id);
+    return openJob(cached || { public_id: id });
+  }
+  if (type === "invoices") return openInvoice(id);
+  if (type === "completed") return openCompletedItem("job", id);
+}
+
+async function ensureGlobalSearchData() {
+  if (globalSearchDataLoaded) return;
+  const loading = $("#global-search-loading");
+  if (loading) loading.hidden = false;
+  try {
+    await Promise.all([
+      ensureViewLoaded("leads", loadLeads),
+      ensureViewLoaded("quotes", loadQuotes),
+      ensureViewLoaded("customers", loadCustomers),
+      ensureViewLoaded("jobs", loadJobs),
+      ensureViewLoaded("invoices", loadInvoices),
+      ensureViewLoaded("completed", loadCompleted),
+    ]);
+    globalSearchDataLoaded = true;
+  } catch (error) {
+    showToast(error?.message || localeText("Search data could not be loaded.", "Søgedata kunne ikke indlæses."), "error");
+  } finally {
+    if (loading) loading.hidden = true;
+  }
+}
+
+async function openGlobalSearch() {
+  const dialog = $("#global-search-dialog");
+  const input = $("#global-search-input");
+  if (!dialog || !input) return;
+  input.value = "";
+  renderGlobalSearchResults("");
+  if (!dialog.open) dialog.showModal();
+  input.focus();
+  await ensureGlobalSearchData();
+  renderGlobalSearchResults(input.value);
+}
+
+const jobStatus = {
+  planned: "Planned",
+  in_progress: "In progress",
+  waiting: "Waiting",
+  completed: "Completed",
+  cancelled: "Cancelled",
+};
+const jobPriority = {
+  low: "Low",
+  normal: "Normal",
+  high: "High",
+  urgent: "Urgent",
+};
+function renderJobs() {
+  const q = ($("#job-search")?.value || "").toLowerCase(),
+    status = $("#job-status-filter")?.value || "all",
+    user = $("#job-user-filter")?.value || "all";
+  const list = jobs.filter(
+    (j) =>
+      (status === "all" ? j.status !== "completed" : j.status === status) &&
+      (user === "all" || (j.responsible_user_ids || [j.assigned_user_id]).map(String).includes(user)) &&
+      `${j.job_number} ${j.customer_name} ${j.title}`.toLowerCase().includes(q),
+  );
+  $("#job-stats").innerHTML = [
+    [
+      "Open",
+      jobs.filter((j) => !["completed", "cancelled"].includes(j.status)).length,
+    ],
+    ["In progress", jobs.filter((j) => j.status === "in_progress").length],
+    [
+      "Overdue",
+      jobs.filter(
+        (j) =>
+          j.due_at &&
+          new Date(j.due_at.replace(" ", "T")) < new Date() &&
+          !["completed", "cancelled"].includes(j.status),
+      ).length,
+    ],
+    ["Completed", jobs.filter((j) => j.status === "completed").length],
+    [localeText("Total economy (excl. VAT)", "Samlet økonomi (ekskl. moms)"), formatMoney(jobs.reduce((sum, j) => sum + Number(j.economy_ex_vat_minor ?? j.budget_minor ?? 0), 0))],
+  ]
+    .map(
+      (x) =>
+        `<article class="card stat"><span>${x[0]}</span><strong>${x[1]}</strong></article>`,
+    )
+    .join("");
+  $("#job-rows").innerHTML = list
+    .map(
+      (j) =>
+        `<tr data-job="${j.public_id}"><td><strong>${escapeHtml(j.job_number || "Draft")}</strong><small>${escapeHtml(j.title || "")}</small></td><td>${escapeHtml(j.customer_name || "—")}</td><td><span class="badge status-${escapeHtml(j.status)}">${jobStatus[j.status] || j.status}</span></td><td><span class="job-priority priority-${j.priority}">${jobPriority[j.priority] || j.priority}</span></td><td>${escapeHtml((j.responsible_user_names || []).join(", ") || j.assigned_user_name || "—")}</td><td>${j.due_at ? escapeHtml(formatDateTime(j.due_at)) : "—"}</td><td class="num">${Number(j.economy_minor ?? j.budget_minor ?? 0) > 0 ? escapeHtml(formatMoney(j.economy_minor ?? j.budget_minor ?? 0)) : "—"}</td><td title="Logged time / estimated time">${Number(j.actual_minutes || 0)} / ${Number(j.estimated_minutes || 0)} min.</td></tr>`,
+    )
+    .join("");
+  $("#job-empty").hidden = list.length > 0;
+}
+async function openJob(job = null, presetCustomerId = "") {
+  const dialogSequence = ++jobDialogSequence;
+  const requestedJobId = String(job?.public_id || "");
+  const isExistingJob = Boolean(requestedJobId);
+  if (!isExistingJob) activeJob = null;
+  if (customers.length === 0) await loadCustomers();
+  if (leads.length === 0) await loadLeads();
+  if (quotes.length === 0) await loadQuotes();
+  if (invoices.length === 0) await loadInvoices();
+  if (dialogSequence !== jobDialogSequence) return;
+  if (isExistingJob) job = await request(`/jobs/${requestedJobId}`);
+  if (dialogSequence !== jobDialogSequence) return;
+  activeJob = isExistingJob ? job : null;
+  const f = $("#job-form");
+  f.reset();
+  f.dataset.mode = isExistingJob ? "edit" : "create";
+  f.dataset.jobId = isExistingJob ? String(job.public_id || "") : "";
+  f.dataset.jobUpdatedAt = isExistingJob ? String(job.updated_at || "") : "";
+  f.elements.public_id.value = isExistingJob ? String(job.public_id || "") : "";
+  f.elements.customer_id.innerHTML =
+    '<option value="">Select customer</option>' +
+    customers
+      .map(
+        (c) =>
+          `<option value="${c.public_id}">${escapeHtml(c.name || "Customer")}</option>`,
+      )
+      .join("");
+  fillResponsibleUserSelect(
+    f.elements.responsible_user_ids,
+    job?.responsible_user_ids || [],
+    0,
+  );
+
+  [
+    "title",
+    "customer_id",
+    "status",
+    "priority",
+    "estimated_minutes",
+    "actual_minutes",
+    "budget",
+    "work_address",
+    "description",
+  ].forEach((name) => {
+    if (job?.[name] !== undefined && job[name] !== null) f.elements[name].value = job[name];
+  });
+  const selectedCustomerId = job?.customer_id || presetCustomerId;
+  if (selectedCustomerId) f.elements.customer_id.value = selectedCustomerId;
+  f.elements.due_at.value = inputDateTime(job?.due_at || "");
+
+  const refreshRelations = (preferredLead = "", preferredQuote = "") => {
+    const customerId = f.elements.customer_id.value;
+    const customerLeads = customerId
+      ? leads.filter((lead) => lead?.contact?.public_id === customerId)
+      : [];
+    const customerQuotes = customerId
+      ? quotes.filter((quote) => quote.customer_id === customerId)
+      : [];
+    f.elements.lead_id.innerHTML =
+      '<option value="">None</option>' +
+      customerLeads
+        .map(
+          (lead) =>
+            `<option value="${lead.public_id}">${escapeHtml(lead.subject || lead.contact?.name || "Enquiry")}</option>`,
+        )
+        .join("");
+    f.elements.quote_id.innerHTML =
+      '<option value="">None</option>' +
+      customerQuotes
+        .map(
+          (quote) =>
+            `<option value="${quote.public_id}">${escapeHtml(quote.quote_number || quote.title || "Quote")}</option>`,
+        )
+        .join("");
+    f.elements.lead_id.value = customerLeads.some((lead) => lead.public_id === preferredLead)
+      ? preferredLead
+      : "";
+    f.elements.quote_id.value = customerQuotes.some((quote) => quote.public_id === preferredQuote)
+      ? preferredQuote
+      : "";
+  };
+  refreshRelations(job?.lead_id || "", job?.quote_id || "");
+
+  const updateCreateInvoiceState = () => {
+    const ready = Boolean(f.elements.title.value.trim() && f.elements.customer_id.value);
+    const button = $("#job-create-invoice");
+    button.disabled = !ready;
+    button.title = ready ? "" : "Enter a title and customer. The job will be saved automatically before the invoice is created.";
+  };
+  f.elements.customer_id.onchange = () => {
+    refreshRelations();
+    updateCreateInvoiceState();
+  };
+  f.elements.title.oninput = updateCreateInvoiceState;
+
+  $("#job-dialog-title").textContent = isExistingJob
+    ? `${job.job_number} · ${job.title}`
+    : "New job";
+  $("#delete-job").hidden = !isExistingJob;
+  $("#job-error").hidden = true;
+  $("#job-save-status").textContent = "";
+  renderJobInvoices(Array.isArray(job?.invoices) ? job.invoices : []);
+  updateCreateInvoiceState();
+  renderJobTimeline(job?.timeline || []);
+  $("#job-dialog").showModal();
+}
+function renderJobInvoices(items = []) {
+  const target = $("#job-invoice-list");
+  if (!target) return;
+  target.innerHTML = items.length
+    ? items
+        .map(
+          (invoice) =>
+            `<button type="button" class="customer-invoice-item job-invoice-item" data-invoice-id="${escapeHtml(invoice.public_id)}"><span><strong>${escapeHtml(invoice.invoice_number || "Invoice draft")}</strong><small>${escapeHtml(invoiceDisplayStatusLabel(invoice))}${invoice.due_date ? ` · Due ${escapeHtml(invoice.due_date)}` : ""}</small></span><span class="customer-invoice-total">${escapeHtml(formatMoney(invoice.total_minor || 0))}</span></button>`,
+        )
+        .join("")
+    : '<p class="muted small">There are no invoices on this job yet.</p>';
+}
+function renderJobTimeline(items) {
+  $("#job-timeline").innerHTML = items.length
+    ? items
+        .map(
+          (e) =>
+            `<article class="timeline-item"><strong>${e.event_type === "job.note" ? "Internal note" : "Job updated"}</strong>${e.payload?.note ? `<p>${escapeHtml(e.payload.note)}</p>` : ""}<div class="timeline-meta">${escapeHtml(e.actor_name || "System")} · ${escapeHtml(formatDateTime(e.created_at))}</div></article>`,
+        )
+        .join("")
+    : '<p class="muted small">No activity yet.</p>';
+  $("#add-job-note").disabled = !activeJob;
+}
+function jobPayload(f) {
+  return {
+    expected_updated_at: f.dataset.mode === "edit" ? String(f.dataset.jobUpdatedAt || "") : "",
+    title: f.elements.title.value,
+    customer_id: f.elements.customer_id.value,
+    status: f.elements.status.value,
+    priority: f.elements.priority.value,
+    responsible_user_ids: selectedResponsibleUserIds(f.elements.responsible_user_ids),
+    due_at: f.elements.due_at.value,
+    estimated_minutes: f.elements.estimated_minutes.value,
+    actual_minutes: f.elements.actual_minutes.value,
+    budget: f.elements.budget.value,
+    work_address: f.elements.work_address.value,
+    description: f.elements.description.value,
+    lead_id: f.elements.lead_id.value,
+    quote_id: f.elements.quote_id.value,
+  };
+}
+
+async function showSystemNotification(item) {
+  const options = {
+    body: item.due_at ? formatDateTime(item.due_at) : "",
+    tag: item.key,
+    data: { view: item.view || "home" },
+  };
+  // The service worker is the reliable route on mobile, but Free ships without
+  // one, so fall back to a plain notification rather than throwing — an
+  // exception here used to abort the whole notification poll.
+  try {
+    if ("serviceWorker" in navigator && navigator.serviceWorker.controller) {
+      const registration = await navigator.serviceWorker.ready;
+      await registration.showNotification(item.title, options);
+      return;
+    }
+    if (typeof Notification === "function") new Notification(item.title, options);
+  } catch (error) {
+    /* A blocked or unsupported notification must never break polling. */
+  }
+}
+async function loadNotifications(force = false) {
+  if (!currentUser || document.hidden) return;
+  if (notificationLoadPromise && !force) return notificationLoadPromise;
+
+  notificationLoadPromise = (async () => {
+    try {
+      const data = await request("/notifications");
+      const next = data.items || [];
+      if (
+        notificationKeysInitialized &&
+        "Notification" in window &&
+        Notification.permission === "granted"
+      ) {
+        for (const item of next) {
+          if (
+            !item.read &&
+            !knownNotificationKeys.has(item.key)
+          ) {
+            await showSystemNotification(item);
+          }
+        }
+      }
+      notifications = next;
+      knownNotificationKeys = new Set(next.map((item) => item.key));
+      notificationKeysInitialized = true;
+      renderNotifications(Number(data.unread || 0));
+      return data;
+    } finally {
+      notificationLoadPromise = null;
+    }
+  })();
+
+  return notificationLoadPromise;
+}
+
+function renderNotifications(unread) {
+  const count = $("#notification-count");
+  count.textContent = String(unread);
+  count.hidden = unread === 0;
+  $("#notification-summary").textContent = unread
+    ? `${unread} ${tr(unread === 1 ? "unread" : "unread plural")}`
+    : "";
+  $("#notification-list").innerHTML = notifications
+    .map(
+      (n) =>
+        `<div class="notification-row"><button type="button" class="notification-item${n.read ? " is-read" : ""}" data-key="${n.key}" data-view="${n.view}"><span class="notification-dot"></span><span><strong>${escapeHtml(tr(n.title))}</strong><small>${escapeHtml(formatDateTime(n.due_at))}</small></span></button><button type="button" class="notification-dismiss" data-key="${n.key}" aria-label="${escapeHtml(tr("Clear notification"))}" title="${escapeHtml(tr("Clear notification"))}">×</button></div>`,
+    )
+    .join("");
+  $("#notification-empty").hidden = notifications.length > 0;
+}
+
+function labelForQuoteStatus(status) {
+  return (
+    {
+      draft: "Draft",
+      sent: "Sent",
+      won: "Won",
+      lost: "Lost",
+      accepted: "Won",
+      rejected: "Lost",
+      expired: "Expired",
+    }[status] || status
+  );
+}
+
+async function loadQuotes() {
+  quotes = await request("/quotes");
+  renderQuotes();
+}
+
+function renderQuotes() {
+  const search = String($("#quote-search")?.value || "").toLowerCase();
+  const filter = $("#quote-status-filter")?.value || "all";
+  const visible = quotes.filter(
+    (q) =>
+      (filter === "all" || q.status === filter) &&
+      [q.quote_number, q.title, q.customer?.name]
+        .join(" ")
+        .toLowerCase()
+        .includes(search),
+  );
+  $("#quote-rows").innerHTML = visible
+    .map(
+      (q) =>
+        `<tr data-quote-id="${escapeHtml(q.public_id)}"><td><strong>${escapeHtml(q.quote_number || "Draft")}</strong><br><span class="muted small">${escapeHtml(q.title || "Untitled")}</span></td><td>${escapeHtml(q.customer?.name || "")}</td><td><span class="status status-${escapeHtml(q.status)}">${escapeHtml(labelForQuoteStatus(q.status))}</span></td><td>${escapeHtml(formatDateTime(q.created_at))}</td><td>${escapeHtml(q.valid_until || "—")}</td><td>${escapeHtml(q.responsible || "—")}</td><td class="num">${escapeHtml(formatMoney(q.total_minor))}</td></tr>`,
+    )
+    .join("");
+  $("#quote-empty").hidden = visible.length > 0;
+  const counts = Object.fromEntries(
+    ["draft", "sent", "won", "lost"].map((status) => [
+      status,
+      quotes.filter((quote) => quote.status === status).length,
+    ]),
+  );
+  $("#quote-stats").innerHTML =
+    `<div><strong>${counts.draft}</strong><span>Drafts</span></div><div><strong>${counts.sent}</strong><span>Sent</span></div><div><strong>${counts.won}</strong><span>Won</span></div><div><strong>${formatMoney(quotes.reduce((n, quote) => n + Number(quote.subtotal_minor || 0), 0))}</strong><span>${escapeHtml(localeText("Total value (excl. VAT)", "Samlet værdi (ekskl. moms)"))}</span></div>`;
+  $("#quote-rows")
+    .querySelectorAll("tr")
+    .forEach((tr) =>
+      tr.addEventListener("click", () => openQuote(tr.dataset.quoteId)),
+    );
+}
+
+function normalizeStatus(status) {
+  const value = String(status || "")
+    .trim()
+    .toLowerCase();
+  return (
+    {
+      ny: "new",
+      nye: "new",
+      "afventer kunde": "awaiting_customer",
+      opfølgning: "followup",
+      opfolgning: "followup",
+      møde: "meeting",
+      mode: "meeting",
+      telefon: "phone",
+      "e-mail": "email",
+      email: "email",
+      "anden handling": "other_action",
+      besigtigelse: "inspection_scheduled",
+      "besigtigelse aftalt": "inspection_scheduled",
+      "tilbud sendt": "quote_sent",
+      vundet: "won",
+    }[value] || value
+  );
+}
+
+function labelForStatus(status) {
+  return (
+    {
+      new: localeText("New", "Ny"),
+      contacted: localeText("Contacted", "Kontaktet"),
+      awaiting_customer: localeText("Awaiting customer", "Afventer kunde"),
+      followup: localeText("Follow-up", "Opfølgning"),
+      meeting: localeText("Meeting", "Møde"),
+      phone: localeText("Phone", "Telefon"),
+      email: localeText("Email", "E-mail"),
+      other_action: localeText("Other action", "Anden handling"),
+      inspection_scheduled: localeText("Inspection scheduled", "Besigtigelse aftalt"),
+      quote_drafting: localeText("Quote drafting", "Tilbud udarbejdes"),
+      quote_sent: localeText("Quote sent", "Tilbud sendt"),
+      won: localeText("Won", "Vundet"),
+      lost: localeText("Lost", "Tabt"),
+    }[normalizeStatus(status)] ||
+    status ||
+    localeText("New", "Ny")
+  );
+}
+
+function labelForInvoiceStatus(status) {
+  return (
+    {
+      draft: "Draft",
+      finalized: "Finalised",
+      booked: "Finalised",
+      sent: "Sent",
+      paid: "Paid",
+    }[status] ||
+    status ||
+    "Draft"
+  );
+}
+
+function openSidebar() {
+  $("#app-sidebar").classList.add("is-open");
+  $("#sidebar-backdrop").hidden = false;
+}
+
+function closeSidebar() {
+  $("#app-sidebar").classList.remove("is-open");
+  $("#sidebar-backdrop").hidden = true;
+}
+
+function currentKpiOrder() {
+  return Array.from(
+    document.querySelectorAll("#dashboard-kpis .kpi-card[data-kpi-id]"),
+  ).map((card) => card.dataset.kpiId);
+}
+
+async function persistKpiOrder() {
+  const order = currentKpiOrder();
+  dashboardData.kpi_order = order;
+  try {
+    await request("/dashboard/kpi-order", {
+      method: "PATCH",
+      body: JSON.stringify({ order }),
+    });
+  } catch (exception) {
+    const help = $("#kpi-order-help");
+    help.textContent = exception.message || "The order could not be saved.";
+    help.hidden = false;
+  }
+}
+
+function bindKpiDragAndDrop() {
+  const grid = $("#dashboard-kpis");
+  if (!grid) return;
+  grid.classList.toggle("is-ordering", kpiOrderMode);
+  grid.querySelectorAll(".kpi-card").forEach((card) => {
+    const handle = card.querySelector(".kpi-drag-handle");
+    if (!handle) return;
+    handle.disabled = !kpiOrderMode;
+    handle.addEventListener("pointerdown", (event) => {
+      if (!kpiOrderMode) return;
+      event.preventDefault();
+      const dragged = card;
+      dragged.classList.add("is-dragging");
+      handle.setPointerCapture?.(event.pointerId);
+      const move = (moveEvent) => {
+        moveEvent.preventDefault();
+        const target = document
+          .elementFromPoint(moveEvent.clientX, moveEvent.clientY)
+          ?.closest(".kpi-card");
+        grid
+          .querySelectorAll(".kpi-card")
+          .forEach((item) => item.classList.remove("is-drop-target"));
+        if (!target || target === dragged || target.parentElement !== grid)
+          return;
+        target.classList.add("is-drop-target");
+        const rect = target.getBoundingClientRect();
+        const before =
+          moveEvent.clientY < rect.top + rect.height / 2 ||
+          moveEvent.clientX < rect.left + rect.width / 2;
+        grid.insertBefore(dragged, before ? target : target.nextSibling);
+      };
+      const finish = async () => {
+        dragged.classList.remove("is-dragging");
+        grid
+          .querySelectorAll(".kpi-card")
+          .forEach((item) => item.classList.remove("is-drop-target"));
+        document.removeEventListener("pointermove", move);
+        document.removeEventListener("pointerup", finish);
+        document.removeEventListener("pointercancel", finish);
+        await persistKpiOrder();
+      };
+      document.addEventListener("pointermove", move, { passive: false });
+      document.addEventListener("pointerup", finish, { once: true });
+      document.addEventListener("pointercancel", finish, { once: true });
+    });
+    handle.addEventListener("keydown", async (event) => {
+      if (
+        !kpiOrderMode ||
+        !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)
+      )
+        return;
+      event.preventDefault();
+      const cards = Array.from(grid.querySelectorAll(".kpi-card"));
+      const index = cards.indexOf(card);
+      const columns =
+        window.innerWidth <= 520
+          ? 1
+          : window.innerWidth <= 900
+            ? 2
+            : window.innerWidth <= 1180
+              ? 3
+              : 4;
+      const delta = {
+        ArrowLeft: -1,
+        ArrowRight: 1,
+        ArrowUp: -columns,
+        ArrowDown: columns,
+      }[event.key];
+      const targetIndex = Math.max(
+        0,
+        Math.min(cards.length - 1, index + delta),
+      );
+      if (targetIndex === index) return;
+      const target = cards[targetIndex];
+      grid.insertBefore(
+        card,
+        targetIndex > index ? target.nextSibling : target,
+      );
+      handle.focus();
+      await persistKpiOrder();
+    });
+  });
+}
+
+function toggleKpiOrderMode() {
+  kpiOrderMode = !kpiOrderMode;
+  $("#toggle-kpi-order").textContent = kpiOrderMode ? "Done" : "Customize KPIs";
+  $("#kpi-order-help").hidden = !kpiOrderMode;
+  renderHomeDashboard();
+}
+
+async function loadDashboard(force = false) {
+  if (dashboardLoadPromise) return dashboardLoadPromise;
+  if (force) dashboardData = {};
+  dashboardLoadPromise = request("/dashboard")
+    .then((data) => {
+      dashboardData = data || {};
+      renderHomeDashboard();
+      renderDashboardTables();
+      return dashboardData;
+    })
+    .catch(() => {
+      dashboardData = {
+        lead_statuses: leadStats,
+        invoice_statuses: invoiceStats,
+        open_leads: leads.filter(
+          (lead) => !["won", "lost"].includes(normalizeStatus(lead.status)),
+        ).length,
+        counts: {
+          contacts: new Set(
+            leads.map((lead) => lead.contact?.public_id).filter(Boolean),
+          ).size,
+          completed: Number(leadStats.won || 0) + Number(leadStats.lost || 0),
+        },
+      };
+      renderHomeDashboard();
+      return dashboardData;
+    })
+    .finally(() => {
+      dashboardLoadPromise = null;
+    });
+  return dashboardLoadPromise;
+}
+
+function renderHomeDashboard() {
+  const lead = dashboardData.lead_statuses || leadStats || {};
+  const invoice = dashboardData.invoice_statuses || invoiceStats || {};
+  const dueSoon = dashboardData.due_soon_invoices || {};
+  const overdueInvoices = dashboardData.overdue_invoices || {};
+  const paidMonth = dashboardData.paid_this_month || {};
+  const bookedMonth = dashboardData.booked_this_month || {};
+  const counts = dashboardData.counts || {};
+
+  const kpiDefinitions = {
+    new_leads: {
+      label: "New enquiries",
+      value: Number(lead.new || 0),
+      detail: "Not processed yet",
+    },
+    awaiting_customer: {
+      label: "Awaiting customer",
+      value: Number(lead.awaiting_customer || 0),
+      detail: "Requires follow-up later",
+    },
+    quote_sent: {
+      label: "Quote sent",
+      value: Number(lead.quote_sent || 0),
+      detail: "Awaiting acceptance",
+    },
+    won: {
+      label: "Won",
+      value: Number(lead.won || 0),
+      detail: `${Number(dashboardData.won_this_month || 0)} this month`,
+    },
+    open_leads: {
+      label: "Open enquiries",
+      value: Number(dashboardData.open_leads || 0),
+      detail: "Not won or lost",
+    },
+    overdue_followups: {
+      label: "Overdue follow-ups",
+      value: Number(dashboardData.overdue_followups || 0),
+      detail: `${Number(dashboardData.upcoming_followups || 0)} in the next 7 days`,
+      alert: Number(dashboardData.overdue_followups || 0) > 0,
+    },
+    due_soon_invoices: {
+      label: "Due within 14 days",
+      value: Number(dueSoon.count || 0),
+      detail: `${formatMoney(dueSoon.subtotal_minor ?? dueSoon.total_minor ?? 0)} · ${localeText("excl. VAT", "ekskl. moms")} · not overdue`,
+      className: "is-upcoming",
+    },
+    overdue_invoices: {
+      label: "Overdue invoices",
+      value: Number(overdueInvoices.count || 0),
+      detail: `${formatMoney(overdueInvoices.subtotal_minor ?? overdueInvoices.total_minor ?? 0)} · ${localeText("excl. VAT", "ekskl. moms")} · overdue`,
+      alert: Number(overdueInvoices.count || 0) > 0,
+      className: "is-overdue",
+    },
+    outstanding: {
+      label: localeText("Outstanding (excl. VAT)", "Udestående (ekskl. moms)"),
+      value: formatMoney(dashboardData.outstanding_subtotal_minor ?? dashboardData.outstanding_total_minor ?? 0),
+      detail: "Finalised and sent",
+    },
+    paid_month: {
+      label: localeText("Paid this month (excl. VAT)", "Betalt denne måned (ekskl. moms)"),
+      value: formatMoney(paidMonth.subtotal_minor ?? paidMonth.total_minor ?? 0),
+      detail: `${Number(paidMonth.count || 0)} ${Number(paidMonth.count || 0) === 1 ? localeText("invoice", "faktura") : localeText("invoices", "fakturaer")}`,
+    },
+    invoice_drafts: {
+      label: "Invoice drafts",
+      value: Number(invoice.draft || 0),
+      detail: "Not finalised",
+    },
+    booked_month: {
+      label: localeText("Invoiced this month (excl. VAT)", "Faktureret denne måned (ekskl. moms)"),
+      value: formatMoney(bookedMonth.subtotal_minor ?? bookedMonth.total_minor ?? 0),
+      detail: `${Number(bookedMonth.count || 0)} ${Number(bookedMonth.count || 0) === 1 ? localeText("invoice", "faktura") : localeText("invoices", "fakturaer")}`,
+    },
+  };
+  const defaultOrder = Object.keys(kpiDefinitions);
+  const storedOrder = Array.isArray(dashboardData.kpi_order)
+    ? dashboardData.kpi_order
+    : [];
+  const order = [
+    ...storedOrder.filter((id) => kpiDefinitions[id]),
+    ...defaultOrder.filter((id) => !storedOrder.includes(id)),
+  ];
+  const kpiGrid = $("#dashboard-kpis");
+  kpiGrid.classList.toggle("is-ordering", kpiOrderMode);
+  kpiGrid.innerHTML = order
+    .map((id) => {
+      const item = kpiDefinitions[id];
+      return `<article class="kpi-card${item.alert ? " is-alert" : ""}${item.className ? ` ${item.className}` : ""}" data-kpi-id="${escapeHtml(id)}">
+      <button type="button" class="kpi-drag-handle" aria-label="Flyt ${escapeHtml(item.label)}" title="Drag to move">⋮⋮</button>
+      <span class="kpi-label">${escapeHtml(item.label)}</span>
+      <strong class="kpi-value">${escapeHtml(String(item.value))}</strong>
+      <span class="kpi-detail">${escapeHtml(item.detail)}</span>
+    </article>`;
+    })
+    .join("");
+  bindKpiDragAndDrop();
+
+  const stages = [
+    ["new", labelForStatus("new")],
+    ["contacted", labelForStatus("contacted")],
+    ["awaiting_customer", labelForStatus("awaiting_customer")],
+    ["followup", labelForStatus("followup")],
+    ["meeting", labelForStatus("meeting")],
+    ["inspection_scheduled", labelForStatus("inspection_scheduled")],
+    ["phone", labelForStatus("phone")],
+    ["email", labelForStatus("email")],
+    ["quote_drafting", labelForStatus("quote_drafting")],
+    ["quote_sent", labelForStatus("quote_sent")],
+    ["won", labelForStatus("won")],
+  ];
+  const maxStage = Math.max(
+    1,
+    ...stages.map(([key]) => Number(lead[key] || 0)),
+  );
+  $("#pipeline-stages").innerHTML = stages
+    .map(([key, label]) => {
+      const value = Number(lead[key] || 0);
+      return `<div class="pipeline-row"><span>${escapeHtml(label)}</span><div class="pipeline-track"><div class="pipeline-fill" style="width:${Math.max(value ? 5 : 0, (value / maxStage) * 100)}%"></div></div><strong>${value}</strong></div>`;
+    })
+    .join("");
+
+  const attention = [
+    {
+      count: Number(dashboardData.overdue_followups || 0),
+      title: "Overdue follow-ups",
+      detail: "Enquiries with an overdue next action",
+      type: "danger",
+    },
+    {
+      count: Number(overdueInvoices.count || 0),
+      title: "Overdue invoices",
+      detail: `${formatMoney(overdueInvoices.subtotal_minor ?? overdueInvoices.total_minor ?? 0)} · ${localeText("excl. VAT", "ekskl. moms")}`,
+      type: "danger",
+    },
+    {
+      count: Number(dueSoon.count || 0),
+      title: "Invoices due soon",
+      detail: `${formatMoney(dueSoon.subtotal_minor ?? dueSoon.total_minor ?? 0)} ${localeText("excl. VAT", "ekskl. moms")} · within 14 days`,
+      type: "warning",
+    },
+    {
+      count: Number(dashboardData.upcoming_followups || 0),
+      title: "Upcoming follow-ups",
+      detail: "Next 7 days",
+      type: "",
+    },
+  ];
+  $("#dashboard-attention").innerHTML = attention
+    .map(
+      (item) =>
+        `<article class="attention-item${item.type ? ` is-${item.type}` : ""}"><div class="attention-number">${item.count}</div><div><strong>${escapeHtml(item.title)}</strong><span>${escapeHtml(item.detail)}</span></div></article>`,
+    )
+    .join("");
+
+}
+
+function renderDashboardTables() {
+  const recent = leads.length ? leads.slice(0, 5) : (dashboardData.recent_leads || []);
+  $("#recent-leads-empty").hidden = recent.length !== 0;
+  $("#recent-lead-rows").innerHTML = recent
+    .map(
+      (lead) => `
+    <tr class="lead-row" data-id="${escapeHtml(lead.public_id)}" tabindex="0">
+      <td><strong>${escapeHtml(lead.contact?.name || "Unknown")}</strong></td>
+      <td>${escapeHtml(lead.subject || "")}</td>
+      <td><span class="badge">${escapeHtml(labelForStatus(lead.status))}</span></td>
+    </tr>`,
+    )
+    .join("");
+
+  const dueSource = invoices.length ? invoices : (dashboardData.due_invoices || []);
+  const due = dueSource
+    .filter(
+      (invoice) =>
+        ["finalized", "sent"].includes(invoice.status) && invoice.due_date
+        && !invoice.is_credit_note && Number(invoice.outstanding_minor ?? invoice.total_minor ?? 0) > 0,
+    )
+    .sort((a, b) => String(a.due_date).localeCompare(String(b.due_date)))
+    .slice(0, 5);
+  $("#due-invoices-empty").hidden = due.length !== 0;
+  $("#due-invoice-rows").innerHTML = due
+    .map(
+      (invoice) => `
+    <tr class="invoice-row" data-id="${escapeHtml(invoice.public_id)}" tabindex="0">
+      <td><strong>${escapeHtml(invoice.customer?.name || "Unknown")}</strong></td>
+      <td>${escapeHtml(invoice.due_date || "—")}</td>
+      <td class="num"><strong>${escapeHtml(formatMoney(invoice.outstanding_minor ?? invoice.total_minor ?? 0))}</strong></td>
+    </tr>`,
+    )
+    .join("");
+}
+
+// --- Terms of trade -------------------------------------------------------
+// An uploaded PDF is what the customer gets; the textarea is the simple option
+// for a company that has no finished document. The file input carries no name
+// attribute on purpose, so saveSettings()'s Object.fromEntries(new FormData())
+// never tries to send a File in the settings JSON.
+const TERMS_PREVIEW_URL = DOCUMENT_BASE.replace(/\/invoices$/, "/terms");
+
+const INVOICE_ARCHIVE_BASE = DOCUMENT_BASE.replace(/\/invoices$/, "/invoices/archive");
+function invoiceArchiveUrl(year) { return `${INVOICE_ARCHIVE_BASE}/${encodeURIComponent(String(year))}`; }
+function archiveYears() {
+  const years = new Set();
+  (invoices || []).forEach((invoice) => {
+    const m = String(invoice?.invoice_date || "").match(/^(20\d{2})-/);
+    if (m && invoice?.status !== "draft") years.add(Number(m[1]));
+  });
+  years.add(new Date().getFullYear());
+  return [...years].sort((a,b)=>b-a);
+}
+function populateArchiveYears() {
+  const years = archiveYears();
+  [$("#invoice-archive-year"), $("#archive-year")].forEach((select) => {
+    if (!select) return;
+    const current = Number(select.value || years[0]);
+    select.innerHTML = years.map((year) => `<option value="${year}">${year}</option>`).join("");
+    if (years.includes(current)) select.value = String(current);
+  });
+}
+function downloadInvoiceArchive(year) {
+  const selected = Number(year || $("#invoice-archive-year")?.value || $("#archive-year")?.value || new Date().getFullYear());
+  window.location.assign(invoiceArchiveUrl(selected));
+}
+function activateSettingsPanel(name) {
+  // 'access' is the users-and-access screen; applyAccessRole decides whether its
+  // tab is offered at all, but the panel has to be selectable once it is.
+  const allowed = ['general', 'documents', 'backup', 'system', 'access'];
+  const panel = allowed.includes(name) ? name : 'general';
+  try { sessionStorage.setItem(LTC_SETTINGS_PANEL_STORAGE_KEY, panel); } catch (_) {}
+  $$('[data-settings-panel]').forEach((el) => { el.hidden = el.dataset.settingsPanel !== panel; });
+  $$('[data-settings-target]').forEach((button) => button.classList.toggle('active', button.dataset.settingsTarget === panel));
+  if (panel === 'backup') void loadBackup().catch(() => null);
+  // The backup panel saves itself; the company "Save settings" button has nothing to do there.
+  const globalSaveActions = $('#settings-save-actions');
+  if (globalSaveActions) globalSaveActions.hidden = ['backup', 'access'].includes(panel);
+  const layout = $('#settings-form');
+  if (layout) layout.classList.toggle('settings-layout--documents', panel === 'documents');
+}
+
+function renderTermsDocument() {
+  const name = String(companySettings?.terms_pdf_name || "");
+  const hasText = String(companySettings?.terms_text || "").trim() !== "";
+  const label = $("#terms-file-name");
+  const remove = $("#terms-remove");
+  const preview = $("#preview-terms");
+  if (label) {
+    label.textContent = name
+      ? localeText(`Uploaded: ${name}`, `Uploadet: ${name}`)
+      : localeText(
+          "No PDF uploaded - the text above is used.",
+          "Ingen PDF uploadet - teksten ovenfor bruges.",
+        );
+  }
+  if (remove) remove.hidden = name === "";
+  if (preview) preview.hidden = name === "" && !hasText;
+}
+
+/*
+ * The upload endpoint and the settings PATCH both rewrite the whole settings
+ * option server-side, so one in flight while the other lands would revert it.
+ * They are held apart here rather than merged: the file cannot travel in the
+ * settings JSON, and the settings form may be holding unsaved edits that a
+ * reload after an upload would throw away.
+ */
+let termsBusy = false;
+
+function setTermsBusy(busy) {
+  termsBusy = busy;
+  const upload = $("#terms-upload");
+  const remove = $("#terms-remove");
+  if (upload) upload.disabled = busy;
+  if (remove) remove.disabled = busy;
+  $("#settings-form")
+    ?.querySelectorAll('button[type="submit"]')
+    .forEach((button) => {
+      button.disabled = busy;
+    });
+}
+
+// Only the one field is updated afterwards, never reloaded from the server:
+// the settings form around it may be holding unsaved edits, and reloading would
+// throw them away - including the terms text the user just typed.
+async function uploadTermsDocument(file) {
+  if (!file || termsBusy) return;
+  const body = new FormData();
+  body.append("file", file);
+  setTermsBusy(true);
+  try {
+    const data = await request("/settings/terms-document", {
+      method: "POST",
+      body,
+      successMessage: localeText(
+        "The terms of trade were uploaded.",
+        "Handelsbetingelserne blev uploadet.",
+      ),
+    });
+    // Only on a name we actually got back: a 2xx without one would otherwise
+    // blank a file that is in fact stored.
+    const name = String(data?.terms_document?.name || "");
+    if (name !== "") {
+      companySettings.terms_pdf_name = name;
+      renderTermsDocument();
+    }
+  } finally {
+    setTermsBusy(false);
+  }
+}
+
+async function removeTermsDocument() {
+  if (termsBusy) return;
+  setTermsBusy(true);
+  try {
+    await request("/settings/terms-document", {
+      method: "DELETE",
+      successMessage: localeText("The PDF was removed.", "PDF'en blev fjernet."),
+    });
+    companySettings.terms_pdf_name = "";
+    renderTermsDocument();
+  } finally {
+    setTermsBusy(false);
+  }
+}
+
+function initTermsDocument() {
+  $("#terms-upload")?.addEventListener("click", () => {
+    if (termsBusy) return;
+    $("#terms-file")?.click();
+  });
+  $("#terms-file")?.addEventListener("change", (event) => {
+    const input = event.target;
+    const file = input.files?.[0];
+    // Cleared first: picking the same file twice must fire change again.
+    input.value = "";
+    void uploadTermsDocument(file).catch(() => {
+      /* request() already showed the failure. */
+    });
+  });
+  $("#terms-remove")?.addEventListener("click", () => {
+    void removeTermsDocument().catch(() => {
+      /* request() already showed the failure. */
+    });
+  });
+  $("#preview-terms")?.addEventListener("click", () => {
+    window.open(TERMS_PREVIEW_URL, "_blank", "noopener");
+  });
+}
+
+async function loadSettings() {
+  try {
+    const data = await request("/settings");
+    companySettings = data.settings || {};
+    if (Array.isArray(data.available_responsible_users)) {
+      jobUsers = data.available_responsible_users;
+    }
+    fillSettingsForm(companySettings);
+    renderTermsDocument();
+    renderSettingsStatus(data);
+    renderSettingsPreview();
+    populateArchiveYears();
+    activateSettingsPanel(storedSettingsPanel());
+    void loadPriceCatalogAdmin().catch(() => null);
+    void loadQuoteTemplateAdmin().catch(() => null);
+    return data;
+  } catch (exception) {
+    const error = $("#settings-error");
+    if (error) {
+      error.textContent =
+        exception.message || "The settings could not be loaded.";
+      error.hidden = false;
+    }
+    return {};
+  }
+}
+
+function fillSettingsForm(settings) {
+  const form = $("#settings-form");
+  if (!form) return;
+  fillCountrySelects(form);
+  const defaultResponsible = form.elements.namedItem("default_responsible_user_id");
+  if (defaultResponsible) {
+    const selected = Number(settings?.default_responsible_user_id || 0);
+    defaultResponsible.innerHTML =
+      `<option value="0">${escapeHtml(localeText("Automatic fallback", "Automatisk fallback"))}</option>` +
+      jobUsers
+        .map(
+          (user) =>
+            `<option value="${Number(user.id)}">${escapeHtml(user.name || `User ${user.id}`)}</option>`,
+        )
+        .join("");
+    defaultResponsible.value = String(selected);
+  }
+  Object.entries(settings || {}).forEach(([name, value]) => {
+    const field = form.elements.namedItem(name);
+    if (!field) return;
+    if (field.type === "checkbox") field.checked = String(value) === "1";
+    else if (field.type === "color") {
+      /*
+       * A colour input rejects anything that is not a six-digit hex and falls
+       * back to black, so an empty or malformed setting would show as a black
+       * swatch - indistinguishable from someone having chosen black.
+       */
+      const hex = String(value ?? "").trim();
+      if (/^#[0-9a-fA-F]{6}$/.test(hex)) field.value = hex;
+    } else field.value = value ?? "";
+  });
+  bindBrandColorLink();
+  syncBrandColorLink();
+}
+
+function renderSettingsStatus(data = {}) {
+  $("#settings-plugin-version").textContent = data.plugin_version || "—";
+  $("#settings-db-version").textContent = data.database_version || "—";
+  const invoiceMissing = Array.isArray(data.missing_for_invoice)
+    ? data.missing_for_invoice
+    : [];
+  const sendingMissing = Array.isArray(data.missing_for_sending)
+    ? data.missing_for_sending
+    : [];
+  const invoiceStatus = $("#settings-invoice-readiness");
+  const sendStatus = $("#settings-send-readiness");
+  invoiceStatus.textContent = invoiceMissing.length
+    ? `Missing ${invoiceMissing.join(", ")}`
+    : "Ready";
+  sendStatus.textContent = sendingMissing.length
+    ? `Missing ${sendingMissing.join(", ")}`
+    : "Ready";
+  invoiceStatus.className = invoiceMissing.length
+    ? "readiness-bad"
+    : "readiness-good";
+  sendStatus.className = sendingMissing.length
+    ? "readiness-bad"
+    : "readiness-good";
+}
+
+/* ---- Document preview (settings sample + live invoice) ------------------
+ * One renderer, two callers: the Settings side panel shows a sample invoice
+ * with the saved branding, and the invoice dialog shows the invoice being
+ * edited. The markup mirrors InvoicePdfService so what you see here is what
+ * the PDF prints.
+ */
+
+// The document preview must speak the same language as the PDF, which follows
+// the company's economic/document locale - not the user's interface language.
+const documentText = (english, danish) => (businessIsDanish ? danish : english);
+const documentDateLocale = () =>
+  businessIsDanish ? "da-DK" : String(config.economic?.dateLocale || "en-GB");
+
+function previewColor(value, fallback) {
+  return /^#[0-9a-f]{6}$/i.test(String(value || "")) ? String(value) : fallback;
+}
+
+function previewDate(value) {
+  const raw = String(value || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  const date = new Date(`${raw}T00:00:00`);
+  return Number.isNaN(date.getTime())
+    ? raw
+    : new Intl.DateTimeFormat(documentDateLocale(), {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      }).format(date);
+}
+
+function previewDateOffset(days) {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+/** Branding and sender details, optionally including unsaved settings edits. */
+function previewCompany(useSettingsForm = false) {
+  const saved = companySettings || {};
+  let values = saved;
+  if (useSettingsForm) {
+    const form = $("#settings-form");
+    if (form) values = { ...saved, ...Object.fromEntries(new FormData(form)) };
+  }
+  const legalName = String(values.legal_name || "").trim();
+  const displayName = String(values.display_name || "").trim();
+  return {
+    displayName: displayName || legalName,
+    legalName: legalName || displayName,
+    logoUrl: String(values.logo_url || "").trim(),
+    address: String(values.address || "").trim(),
+    email: String(values.email || "").trim(),
+    phone: String(values.phone || values.Phone || "").trim(),
+    taxId: String(values.cvr || "").trim(),
+    taxLabel: String(config.economic?.taxIdLabel || "Tax ID"),
+    paymentText: String(values.payment_text || "").trim(),
+    // Supplied by a payment add-on through the server config, not by this form.
+    paymentQrUrl: String(config.paymentQr?.url || "").trim(),
+    paymentQrLabel: String(config.paymentQr?.label || "").trim(),
+    paymentTerms: String(values.payment_terms || "8"),
+    primary: previewColor(values.primary_color, "#14243a"),
+    accent: previewColor(values.accent_color, "#d99b45"),
+  };
+}
+
+/** Same wording as the PDF's payment-terms row; empty when set by hand. */
+function paymentTermsLabel(terms) {
+  const value = String(terms || "");
+  if (value === "" || value === "custom") return "";
+  if (value === "cash") return documentText("Net cash", "Nettokontant");
+  const days = Number(value);
+  if (!Number.isFinite(days) || days <= 0) return "";
+  return documentText(`Net ${days} days`, `Netto ${days} dage`);
+}
+
+function documentPreviewMarkup(doc) {
+  const company = doc.company;
+  const block = (text) =>
+    String(text || "")
+      .split(/\r?\n/)
+      .filter((part) => part.trim() !== "")
+      .map((part) => `<span>${escapeHtml(part)}</span>`)
+      .join("");
+  const details = [
+    [doc.numberLabel, doc.number],
+    [documentText("Invoice date", "Fakturadato"), previewDate(doc.invoiceDate)],
+    [documentText("Due date", "Forfaldsdato"), previewDate(doc.dueDate)],
+    [documentText("Currency", "Valuta"), doc.currency],
+  ];
+  const termsLabel = paymentTermsLabel(doc.paymentTerms);
+  if (termsLabel !== "") {
+    details.push([documentText("Terms", "Betalingsbetingelser"), termsLabel]);
+  }
+  const eInvoice = doc.eInvoice || {};
+  if (eInvoice.enabled) {
+    if (eInvoice.ean) details.push(["EAN/GLN", eInvoice.ean]);
+    details.push([documentText("Customer reference", "Kundereference"), eInvoice.attPerson || doc.customerName || ""]);
+    if (eInvoice.orderReference) {
+      details.push([documentText("Buyer order no.", "Købers ordrenr."), eInvoice.orderReference]);
+    }
+  }
+  const lines = doc.lines.length
+    ? doc.lines
+    : [
+        {
+          description: documentText("No lines yet", "Ingen linjer endnu"),
+          quantity: "",
+          unit: "",
+          unitPriceMinor: null,
+          vatRate: null,
+          totalMinor: null,
+        },
+      ];
+  const footer = [
+    company.legalName,
+    company.taxId ? `${company.taxLabel} ${company.taxId}` : "",
+    company.email,
+    company.phone,
+  ].filter(Boolean);
+  return `
+    <div class="doc-bar" style="background:${company.primary}"></div>
+    <div class="doc-head">
+      <div class="doc-issuer">${
+        company.logoUrl
+          ? '<img class="doc-logo" alt="">'
+          : `<strong>${escapeHtml(company.displayName || documentText("Your company", "Din virksomhed"))}</strong>`
+      }</div>
+      <div class="doc-title"><b style="color:${company.primary}">${escapeHtml(doc.title)}</b><span>${escapeHtml(doc.number)}</span></div>
+    </div>
+    ${doc.draft ? `<div class="doc-draft" style="background:${company.accent}">${escapeHtml(documentText("DRAFT", "KLADDE"))}</div>` : ""}
+    <div class="doc-rule" style="background:${company.primary}"></div>
+    <div class="doc-columns">
+      <div class="doc-party">
+        <small>${escapeHtml(doc.billToLabel)}</small>
+        <strong>${escapeHtml(doc.customerName || "—")}</strong>
+        ${block(doc.customerAddress)}
+        ${doc.customerEmail ? `<span>${escapeHtml(doc.customerEmail)}</span>` : ""}
+      </div>
+      <div class="doc-party">
+        <small>${escapeHtml(doc.detailsLabel)}</small>
+        <dl class="doc-details">${details
+          .map(
+            ([label, value]) =>
+              `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value || "—")}</dd></div>`,
+          )
+          .join("")}</dl>
+        ${
+          company.address
+            ? `<small class="doc-from">${escapeHtml(documentText("FROM", "FRA"))}</small><strong>${escapeHtml(company.legalName)}</strong>${block(company.address)}`
+            : ""
+        }
+      </div>
+    </div>
+    <table class="doc-lines">
+      <thead><tr>
+        <th>${escapeHtml(documentText("Description", "Beskrivelse"))}</th>
+        <th class="num">${escapeHtml(documentText("Quantity", "Antal"))}</th>
+        <th class="num col-price">${escapeHtml(documentText("Unit price", "Enhedspris"))}</th>
+        <th class="num col-vat">${escapeHtml(documentText("VAT", "Moms"))}</th>
+        <th class="num">${escapeHtml(documentText("Amount", "Beløb"))}</th>
+      </tr></thead>
+      <tbody>${lines
+        .map((line) =>
+          String(line.type || "item") === "text"
+            ? `<tr class="doc-text-line"><td colspan="5">${escapeHtml(line.description || "")}</td></tr>`
+            : `<tr>
+        <td>${escapeHtml(line.description || "—")}</td>
+        <td class="num">${escapeHtml(`${line.quantity || ""} ${documentUnitLabel(line.unit)}`.trim())}</td>
+        <td class="num col-price">${line.unitPriceMinor === null ? "" : escapeHtml(formatMoney(line.unitPriceMinor))}</td>
+        <td class="num col-vat">${line.vatRate === null ? "" : escapeHtml(`${line.vatRate} %`)}</td>
+        <td class="num strong">${line.totalMinor === null ? "" : escapeHtml(formatMoney(line.totalMinor))}</td>
+      </tr>`,
+        )
+        .join("")}</tbody>
+    </table>
+    <dl class="doc-totals">
+      <div><dt>${escapeHtml(documentText("Subtotal", "Ekskl. moms"))}</dt><dd>${escapeHtml(formatMoney(doc.subtotalMinor))}</dd></div>
+      <div><dt>${escapeHtml(documentText("VAT", "Moms"))}</dt><dd>${escapeHtml(formatMoney(doc.vatMinor))}</dd></div>
+      <div class="doc-grand"><dt>${escapeHtml(documentText("Total", "I alt"))}</dt><dd>${escapeHtml(formatMoney(doc.totalMinor))}</dd></div>
+    </dl>
+    ${doc.note ? `<div class="doc-note"><small>${escapeHtml(documentText("NOTE", "BEMÆRKNING"))}</small>${block(doc.note)}</div>` : ""}
+    ${
+      company.paymentText || company.paymentQrUrl
+        ? `<div class="doc-payment doc-payment-footer${company.paymentQrUrl ? " has-qr" : ""}" style="border-left-color:${company.accent}">` +
+          `<div class="doc-payment-text"><strong>${escapeHtml(documentText("Payment", "Betaling"))}</strong>${block(company.paymentText)}` +
+          (company.paymentQrUrl
+            ? `<span>${escapeHtml(
+                doc.paymentNumber
+                  ? documentText("Scan the code and state invoice no. ", "Scan koden og angiv fakturanr. ") + doc.paymentNumber
+                  : documentText("Scan the code to pay.", "Scan koden for at betale."),
+              )}</span>`
+            : "") +
+          `</div>` +
+          (company.paymentQrUrl
+            ? `<figure class="doc-payment-qr"><img src="${escapeHtml(company.paymentQrUrl)}" alt=""><figcaption>${escapeHtml(company.paymentQrLabel)}</figcaption></figure>`
+            : "") +
+          `</div>`
+        : ""
+    }
+    ${footer.length ? `<div class="doc-foot">${escapeHtml(footer.join(" · "))}</div>` : ""}`;
+}
+
+/**
+ * The preview draws its branding from the company settings, which are only
+ * fetched when the Settings view is opened. Pull them in once on demand so an
+ * invoice opened straight after a page reload is not previewed unbranded.
+ */
+let previewSettingsRequested = false;
+function ensurePreviewSettings(afterLoad) {
+  if (previewSettingsRequested || Object.keys(companySettings || {}).length) {
+    return;
+  }
+  previewSettingsRequested = true;
+  void ensureViewLoaded("settings", loadSettings)
+    .then(() => afterLoad())
+    .catch(() => {});
+}
+
+function paintDocumentPreview(target, doc) {
+  if (!target) return;
+  target.innerHTML = documentPreviewMarkup(doc);
+  const qr = target.querySelector(".doc-payment-qr img");
+  if (qr) {
+    // A wrong or SVG address would otherwise show a broken-image icon here while
+    // the PDF simply leaves the code out - the preview has to tell the truth.
+    qr.addEventListener("error", () => qr.closest(".doc-payment-qr")?.remove());
+  }
+  const logo = target.querySelector(".doc-logo");
+  if (!logo) return;
+  logo.addEventListener("error", () => {
+    const fallback = document.createElement("strong");
+    fallback.textContent =
+      doc.company.displayName || documentText("Your company", "Din virksomhed");
+    logo.replaceWith(fallback);
+  });
+  logo.src = doc.company.logoUrl;
+}
+
+/** Sample invoice on the Settings page, live against the branding fields. */
+function renderSettingsPreview() {
+  const target = $("#settings-preview-paper");
+  if (!target) return;
+  const company = previewCompany(true);
+  const vatRate = Number(config.economic?.defaultVatRate ?? 0);
+  const lines = [
+    {
+      description: documentText(
+        "Advice and preparation of the application",
+        "Rådgivning og udarbejdelse af ansøgning",
+      ),
+      quantity: "6",
+      unit: documentText("hours", "timer"),
+      unitPriceMinor: 95000,
+      vatRate,
+    },
+    {
+      description: documentText(
+        "Drawings and documentation",
+        "Tegninger og dokumentation",
+      ),
+      quantity: "1",
+      unit: documentText("pcs", "stk"),
+      unitPriceMinor: 240000,
+      vatRate,
+    },
+  ].map((line) => {
+    const subtotalMinor = Math.round(
+      parseQuantity(line.quantity) * line.unitPriceMinor,
+    );
+    const vatMinor = Math.round((subtotalMinor * line.vatRate) / 100);
+    return { ...line, subtotalMinor, totalMinor: subtotalMinor + vatMinor };
+  });
+  const subtotalMinor = lines.reduce((sum, line) => sum + line.subtotalMinor, 0);
+  const totalMinor = lines.reduce((sum, line) => sum + line.totalMinor, 0);
+  paintDocumentPreview(target, {
+    company,
+    title: documentText("INVOICE", "FAKTURA"),
+    number: documentText("Draft", "Kladde"),
+    paymentNumber: "",
+    numberLabel: documentText("Invoice no.", "Fakturanr."),
+    billToLabel: documentText("BILL TO", "FAKTURERES TIL"),
+    detailsLabel: documentText("INVOICE DETAILS", "FAKTURADETALJER"),
+    draft: true,
+    customerName: documentText("Sample Customer Ltd.", "Eksempel Kunde ApS"),
+    customerAddress: documentText(
+      "Sample Street 1\n1000 Sample City",
+      "Eksempelvej 1\n1000 Eksempelby",
+    ),
+    customerEmail: "",
+    invoiceDate: previewDateOffset(0),
+    dueDate: previewDateOffset(14),
+    currency: String(config.economic?.currency || "EUR"),
+    paymentTerms: company.paymentTerms,
+    lines,
+    subtotalMinor,
+    vatMinor: totalMinor - subtotalMinor,
+    totalMinor,
+    note: "",
+  });
+}
+
+/** Reads the invoice line rows once, for both the totals and the preview. */
+function invoiceLineFigures() {
+  const lines = [...document.querySelectorAll("#invoice-lines .invoice-line")].map(
+    (row) => {
+      const description = row.querySelector('[data-field="description"]').value.trim();
+      if (row.dataset.lineType === "text") {
+        return {
+          row,
+          type: "text",
+          description,
+          quantity: "",
+          unit: "",
+          unitPriceMinor: null,
+          vatRate: null,
+          subtotalMinor: 0,
+          totalMinor: 0,
+        };
+      }
+      const quantity = row.querySelector('[data-field="quantity"]').value.trim();
+      const unitSelect = row.querySelector('[data-field="unit"]');
+      const parsedQuantity = parseQuantity(quantity);
+      const unitPriceMinor = parseMoneyToMinor(row.querySelector('[data-field="unit_price"]').value);
+      const vatRate = Number(row.querySelector('[data-field="vat_rate"]').value || 0);
+      const subtotalMinor =
+        Number.isFinite(parsedQuantity) && Number.isFinite(unitPriceMinor)
+          ? Math.round(parsedQuantity * unitPriceMinor)
+          : 0;
+      return {
+        row,
+        type: "item",
+        description,
+        quantity,
+        unit: unitSelect?.value || "",
+        unitPriceMinor: Number.isFinite(unitPriceMinor) ? unitPriceMinor : 0,
+        vatRate,
+        subtotalMinor,
+        totalMinor: subtotalMinor + Math.round((subtotalMinor * vatRate) / 100),
+      };
+    },
+  );
+  const subtotalMinor = lines.reduce((sum, line) => sum + line.subtotalMinor, 0);
+  const totalMinor = lines.reduce((sum, line) => sum + line.totalMinor, 0);
+  return {
+    lines,
+    subtotalMinor,
+    vatMinor: totalMinor - subtotalMinor,
+    totalMinor,
+  };
+}
+
+function recalculateInvoiceTotals() {
+  const figures = invoiceLineFigures();
+  figures.lines.forEach((line) => {
+    const total = line.row.querySelector(".line-total");
+    if (total) total.textContent = formatMoney(line.totalMinor);
+  });
+  $("#invoice-subtotal").textContent = formatMoney(figures.subtotalMinor);
+  $("#invoice-vat").textContent = formatMoney(figures.vatMinor);
+  $("#invoice-total").textContent = formatMoney(figures.totalMinor);
+  renderInvoicePreview(figures);
+}
+
+/** Live preview of the invoice in the dialog, including unsaved edits. */
+function renderInvoicePreview(figures = null) {
+  const target = $("#invoice-preview-paper");
+  const form = $("#invoice-form");
+  if (!target || !form || form.hidden || invoicePreviewCollapsed) return;
+  ensurePreviewSettings(() => renderInvoicePreview());
+  const data = figures || invoiceLineFigures();
+  // FormData skips disabled controls, and the whole form is disabled once an
+  // invoice leaves draft - read the elements directly instead.
+  const field = (name) => String(form.elements[name]?.value ?? "");
+  const number = String(activeInvoice?.invoice_number || "").trim();
+  paintDocumentPreview(target, {
+    company: previewCompany(false),
+    title: documentText("INVOICE", "FAKTURA"),
+    number: number || documentText("Draft", "Kladde"),
+    // The real number, empty on a draft - the PDF words the payment line
+    // differently when there is nothing to quote back.
+    paymentNumber: number,
+    numberLabel: documentText("Invoice no.", "Fakturanr."),
+    billToLabel: documentText("BILL TO", "FAKTURERES TIL"),
+    detailsLabel: documentText("INVOICE DETAILS", "FAKTURADETALJER"),
+    draft: String(activeInvoice?.status || "draft") === "draft",
+    customerName: field("customer_name"),
+    // Mirrors the PDF: attention line, address, then the customer's VAT number.
+    customerAddress: [
+      activeInvoice?.customer?.contact_person
+        ? `${documentText("Att.", "Att.")} ${activeInvoice.customer.contact_person}`
+        : "",
+      composeAddressPreview(form),
+      activeInvoice?.customer?.cvr
+        ? `${config.taxIdLabel || documentText("VAT", "CVR")} ${activeInvoice.customer.cvr}`
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+    customerEmail: field("customer_email"),
+    invoiceDate: field("invoice_date"),
+    dueDate: field("due_date"),
+    currency: String(
+      activeInvoice?.currency || config.economic?.currency || "EUR",
+    ),
+    paymentTerms: String(form.elements.payment_terms?.value || ""),
+    eInvoice: {
+      enabled: Boolean(form.elements.e_invoice_enabled?.checked),
+      ean: String(form.elements.e_invoice_ean?.value || "").replace(/\D+/g, ""),
+      attPerson: field("customer_name"),
+      orderReference: String(form.elements.e_invoice_order_reference?.value || "").trim(),
+    },
+    lines: data.lines,
+    subtotalMinor: data.subtotalMinor,
+    vatMinor: data.vatMinor,
+    totalMinor: data.totalMinor,
+    note: field("note"),
+  });
+  fitDocumentPreview($("#invoice-preview-frame"));
+  // A repaint while the full-size copy is open must reach the copy too.
+  if ($("#doc-preview-dialog")?.open) paintDocumentPreviewCopy(target);
+}
+
+/**
+ * Fits the invoice preview without deforming it.
+ *
+ * The paper keeps its natural 760px width - the width the columns and the line
+ * table are designed for - and the whole thing is scaled down to the space that
+ * is actually available. Letting the paper itself shrink squeezes the layout;
+ * scaling makes it a smaller page, exactly like a PDF thumbnail.
+ */
+const DOC_PREVIEW_WIDTH = 760;
+let documentPreviewObserver = null;
+
+function observeDocumentPreview(frame, paper) {
+  if (documentPreviewObserver || typeof ResizeObserver !== "function") return;
+  // Setting the frame's height never resizes the paper, so this cannot loop.
+  documentPreviewObserver = new ResizeObserver(() => fitDocumentPreview(frame));
+  documentPreviewObserver.observe(paper);
+}
+
+function fitDocumentPreview(frame) {
+  const paper = frame?.querySelector(".doc-preview");
+  if (!paper) return;
+  // The logo has no intrinsic size until it decodes, and the error fallback
+  // swaps it for text later still, so the paper can grow after the first fit.
+  // Watching it keeps the frame's height honest instead of clipping the footer.
+  observeDocumentPreview(frame, paper);
+  const available = frame.clientWidth;
+  if (!available) return;
+  const scale = Math.min(1, available / DOC_PREVIEW_WIDTH);
+  if (scale >= 1) {
+    paper.style.transform = "";
+    frame.style.height = "";
+    return;
+  }
+  paper.style.transform = `scale(${scale})`;
+  // offsetHeight is the untransformed height, so the frame has to be told how
+  // tall the scaled paper actually is or it keeps the full-size gap.
+  frame.style.height = `${Math.ceil(paper.offsetHeight * scale)}px`;
+}
+
+// The preview is already painted with the brand colours inline, so a copy of the
+// markup is the whole document at full size.
+function paintDocumentPreviewCopy(source) {
+  const target = $("#doc-preview-dialog-paper");
+  if (!target || !source) return;
+  target.innerHTML = source.innerHTML;
+}
+
+function openDocumentPreviewDialog(source) {
+  const dialog = $("#doc-preview-dialog");
+  if (!dialog || !source || !source.innerHTML.trim()) return;
+  paintDocumentPreviewCopy(source);
+  if (!dialog.open) dialog.showModal();
+}
+
+const invoicePreviewFrame = $("#invoice-preview-frame");
+invoicePreviewFrame?.addEventListener("click", () =>
+  openDocumentPreviewDialog($("#invoice-preview-paper")),
+);
+// The frame is a div, so it needs the keyboard behaviour a button would have.
+invoicePreviewFrame?.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" && event.key !== " ") return;
+  event.preventDefault();
+  openDocumentPreviewDialog($("#invoice-preview-paper"));
+});
+$("#close-doc-preview")?.addEventListener("click", () => $("#doc-preview-dialog").close());
+$("#doc-preview-dialog")?.addEventListener("close", () => {
+  const target = $("#doc-preview-dialog-paper");
+  if (target) target.innerHTML = "";
+  // Without this the keyboard lands on <body>, outside the invoice form.
+  invoicePreviewFrame?.focus();
+});
+window.addEventListener("resize", () => fitDocumentPreview($("#invoice-preview-frame")));
+
+async function saveSettings(form) {
+  // A terms upload in flight is about to rewrite the same option; saving on top
+  // of it would revert whichever landed first.
+  if (termsBusy) return;
+  const raw = Object.fromEntries(new FormData(form));
+  const previousLocale = companySettings.locale || "en_US";
+  const status = $("#settings-save-status");
+  const error = $("#settings-error");
+  const submit = form.querySelector('button[type="submit"]');
+  error.hidden = true;
+  submit.disabled = true;
+  status.textContent = "Saving…";
+  try {
+    const data = await request("/settings", {
+      method: "PATCH",
+      body: JSON.stringify(raw),
+    });
+    companySettings = data.settings || {};
+    refreshCountrySelects();
+    fillSettingsForm(companySettings);
+    renderTermsDocument();
+    renderSettingsStatus(data);
+    renderSettingsPreview();
+    document.body.style.setProperty(
+      "--brand",
+      companySettings.primary_color || "#14243a",
+    );
+    document.body.style.setProperty(
+      "--accent",
+      companySettings.accent_color || "#d99b45",
+    );
+    status.textContent = "Settings gemt";
+    if ((companySettings.locale || "en_US") !== previousLocale) {
+      window.location.reload();
+      return;
+    }
+  } catch (exception) {
+    status.textContent = "";
+    error.textContent = exception.message;
+    error.hidden = false;
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+function renderStats(serverStats = {}, expectedTotal = leads.length) {
+  const fallbackCounts = {
+    new: 0,
+    awaiting_customer: 0,
+    quote_sent: 0,
+    won: 0,
+  };
+  leads.forEach((lead) => {
+    const status = normalizeStatus(lead.status) || "new";
+    if (Object.prototype.hasOwnProperty.call(fallbackCounts, status))
+      fallbackCounts[status] += 1;
+  });
+  const serverTotal = Object.entries(serverStats)
+    .filter(([key]) => key !== "open_total_minor")
+    .reduce((sum, [, value]) => sum + (Number(value) || 0), 0);
+  const useServerStats = serverTotal === expectedTotal;
+  const count = (status) =>
+    useServerStats
+      ? Number(serverStats[status] || 0)
+      : Number(fallbackCounts[status] || 0);
+  $("#stats").innerHTML = [
+    ["New", count("new")],
+    ["Awaiting customer", count("awaiting_customer")],
+    ["Quote sent", count("quote_sent")],
+    ["Won", count("won")],
+  ]
+    .map(
+      ([label, value]) =>
+        `<div class="stat"><span class="muted">${label}</span><strong>${value}</strong></div>`,
+    )
+    .join("");
+}
+
+function invoiceIsOverdue(invoice) {
+  // Cancelled in full: there is nothing left to collect, so it is not
+  // overdue either - and the counter must agree with the badge.
+  if (invoice?.credited) return false;
+  if (!invoice || invoice.is_credit_note || invoice.status !== "sent" || !invoice.due_date) return false;
+  const due = new Date(`${String(invoice.due_date).slice(0, 10)}T23:59:59`);
+  return !Number.isNaN(due.getTime()) && due.getTime() < Date.now();
+}
+
+function invoiceDisplayStatus(invoice) {
+  if (invoice?.credited && !invoice?.is_credit_note) return "credited";
+  return invoiceIsOverdue(invoice) ? "overdue" : String(invoice?.status || "draft");
+}
+
+function invoiceDisplayStatusLabel(invoice) {
+  if (invoice?.is_credit_note) {
+    return `${localeText("Credit note", "Kreditnota")} · ${labelForInvoiceStatus(invoice?.status)}`;
+  }
+  /*
+   * Cancelled in full by a credit note. It reads as paid in the database
+   * because nothing is outstanding on it - but nobody paid it, and calling it
+   * paid puts money in the figures that was never received.
+   */
+  if (invoice?.credited) return localeText("Credited", "Krediteret");
+  if (invoice?.partly_paid) {
+    return invoiceIsOverdue(invoice)
+      ? localeText("Partly paid · overdue", "Delvist betalt · over forfald")
+      : localeText("Partly paid", "Delvist betalt");
+  }
+  return invoiceIsOverdue(invoice) ? localeText("Overdue", "Over forfald") : labelForInvoiceStatus(invoice?.status);
+}
+
+/**
+ * What is still owed on an invoice, excluding VAT: part payments and credit
+ * notes are already taken off outstanding_minor, and the VAT goes in
+ * proportion. A credit note counts nothing here - its amount is already off
+ * the invoice it belongs to.
+ */
+function outstandingExVat(invoice) {
+  if (invoice?.is_credit_note) return 0;
+  const subtotal = Number(invoice?.subtotal_minor || 0);
+  const total = Number(invoice?.total_minor || 0);
+  if (invoice?.outstanding_minor === undefined || total <= 0) return subtotal;
+  return Math.round((Number(invoice.outstanding_minor) * subtotal) / total);
+}
+
+/** Whether the invoice is still owed: issued, and not yet paid. */
+function invoiceIsOutstanding(invoice) {
+  return ["finalized", "booked", "sent"].includes(String(invoice?.status || ""));
+}
+
+/**
+ * The public ids of every document that a full credit cancels: the invoice and
+ * the credit note that cancels it.
+ *
+ * Only the invoice carries the `credited` flag - a credit note keeps its own
+ * status so it can still be found under "Færdiggjort" while it waits to be
+ * sent. The amounts need the other half as well, though: leaving the invoice
+ * out while its credit note stays in subtracts the amount once instead of
+ * cancelling it, which is how a total that should not have moved fell by
+ * exactly the credited amount.
+ */
+function cancelledInvoiceIds(list) {
+  const credited = new Set(
+    (list || []).filter((invoice) => invoice?.credited).map((invoice) => String(invoice.public_id || "")),
+  );
+  const cancelled = new Set(credited);
+  for (const invoice of list || []) {
+    if (!invoice?.is_credit_note) continue;
+    if (credited.has(String(invoice.original_invoice_public_id || ""))) {
+      cancelled.add(String(invoice.public_id || ""));
+    }
+  }
+  return cancelled;
+}
+
+function renderInvoiceStats(stats = {}) {
+  const overdue = invoices.filter(invoiceIsOverdue).length;
+  const cancelled = cancelledInvoiceIds(invoices);
+  const counts = (invoice) => !cancelled.has(String(invoice?.public_id || ""));
+  $("#invoice-stats").innerHTML = [
+    [localeText("Drafts", "Kladder"), Number(stats.draft || 0)],
+    [localeText("Finalised", "Færdiggjort"), Number(stats.finalized || stats.booked || 0)],
+    [localeText("Sent", "Sendt"), Math.max(0, Number(stats.sent || 0) - overdue)],
+    [localeText("Paid", "Betalt"), Number(stats.paid || 0)],
+    [localeText("Overdue", "Over forfald"), overdue],
+    ...(Number(stats.credited || 0) ? [[localeText("Credited", "Krediteret"), Number(stats.credited)]] : []),
+    /*
+     * A credited invoice and the credit note that cancels it are a correction,
+     * not turnover, so the pair leaves every amount here together - the same
+     * rule the reports and the front page follow.
+     */
+    [localeText("Total invoice amount (excl. VAT)", "Samlet fakturabeløb (ekskl. moms)"), formatMoney(invoices.reduce((sum, invoice) => sum + (counts(invoice) ? Number(invoice.subtotal_minor || 0) : 0), 0))],
+    /*
+     * What is still owed: finalised and sent invoices, drafts and paid ones
+     * left out. Counted the same way as "Udestående" on the front page - a
+     * credit note's negative amount nets against the invoice - so the two
+     * screens cannot disagree about the same question.
+     */
+    [localeText("Total outstanding (excl. VAT)", "Samlet udestående (ekskl. moms)"), formatMoney(invoices.reduce((sum, invoice) => sum + (counts(invoice) && invoiceIsOutstanding(invoice) ? outstandingExVat(invoice) : 0), 0))],
+    [localeText("Total paid (excl. VAT)", "Samlet betalt (ekskl. moms)"), formatMoney(invoices.reduce((sum, invoice) => sum + (counts(invoice) && String(invoice?.status || "") === "paid" ? Number(invoice.subtotal_minor || 0) : 0), 0))],
+  ]
+    .map(([label, value]) => `<div class="stat"><span class="muted">${label}</span><strong>${escapeHtml(String(value))}</strong></div>`)
+    .join("");
+}
+
+function escapeHtml(value = "") {
+  return String(value).replace(
+    /[&<>'"]/g,
+    (char) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[
+        char
+      ],
+  );
+}
+
+function labelForSource(source) {
+  return (
+    {
+      contact_form: "Contact form",
+      other_form: "Other form",
+      manual: "Manual",
+      phone: "Phone",
+      website: "Website",
+      meta: "Meta",
+      google: "Google",
+      referral: "Referral",
+    }[String(source || "").toLowerCase()] ||
+    source ||
+    "Unknown"
+  );
+}
+
+function labelForActionType(type) {
+  return (
+    {
+      meeting: localeText("Meeting", "Møde"),
+      inspection: localeText("Inspection", "Besigtigelse"),
+      phone: localeText("Phone call", "Telefon"),
+      email: localeText("Email", "E-mail"),
+      followup: localeText("Follow-up", "Opfølgning"),
+      other: localeText("Other", "Anden handling"),
+    }[String(type || "").toLowerCase()] || localeText("Action", "Handling")
+  );
+}
+
+function actionTypeOptions(selected = "followup") {
+  return [
+    ["followup", localeText("Follow-up", "Opfølgning")],
+    ["meeting", localeText("Meeting", "Møde")],
+    ["inspection", localeText("Inspection", "Besigtigelse")],
+    ["phone", localeText("Phone", "Telefon")],
+    ["email", localeText("Email", "E-mail")],
+    ["other", localeText("Other", "Anden handling")],
+  ]
+    .map(
+      ([value, label]) =>
+        `<option value="${value}"${value === selected ? " selected" : ""}>${escapeHtml(label)}</option>`,
+    )
+    .join("");
+}
+
+function defaultActionDateTimeLocal() {
+  const date = new Date(Date.now() + 60 * 60 * 1000);
+  date.setSeconds(0, 0);
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 16);
+}
+
+function formatDateTime(value) {
+  if (!value) return "—";
+  const date = parseUtcDateTime(value);
+  if (!date) return String(value).replace(" ", " · ");
+  return new Intl.DateTimeFormat(uiDateLocale, {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
+/**
+ * The small lines under an invoice's status badge.
+ *
+ * "Over forfald" says the deadline passed; it says nothing about what has been
+ * done since. A reminder that went out last Tuesday, a handover to the debt
+ * collection portal, a phone call - those are what decide whether this row
+ * still needs anything, and having them here means the list answers "and then
+ * what?" without opening the invoice.
+ *
+ * The payment reminder is Lead to Cash's own, so it is built here. Everything
+ * else arrives on invoice.status_notes from whichever plugin owns it, already
+ * worded and already sanitised server-side; this function only prints it.
+ */
+function invoiceStatusNotes(invoice) {
+  const notes = [];
+
+  /*
+   * Hvor meget der er betalt, og hvor meget der mangler.
+   *
+   * Badgen kan kun sige "Delvist betalt". Tallene stod kun inde i fakturaen,
+   * og det er dem, rækken bliver læst for - den, der skimmer listen, vil vide
+   * hvor meget der udestår, ikke bare at noget gør.
+   */
+  if (invoice?.partly_paid || (invoice?.partly_credited && invoice?.status !== "paid")) {
+    const dele = [];
+    if (Number(invoice?.paid_minor || 0) > 0) {
+      dele.push(`${localeText("paid", "betalt")} ${formatMoney(invoice.paid_minor || 0)}`);
+    }
+    if (Number(invoice?.credited_minor || 0) > 0) {
+      dele.push(`${localeText("credited", "krediteret")} ${formatMoney(invoice.credited_minor || 0)}`);
+    }
+    dele.push(`${localeText("still owed", "mangler")} ${formatMoney(invoice?.outstanding_minor || 0)}`);
+    notes.push({ tone: "success", label: dele.join(" \u00b7 ") });
+  }
+
+  const reminder = invoice?.payment_reminder || {};
+  const remindedAt = String(reminder.last_sent_at || "");
+  if (remindedAt) {
+    const count = Number(reminder.count || 0);
+    const label = `${localeText("Reminder sent", "Påmindelse sendt")} ${formatNoteDate(remindedAt)}`;
+    notes.push({ tone: "warning", label: count > 1 ? `${label} (${count})` : label });
+  }
+
+  (Array.isArray(invoice?.status_notes) ? invoice.status_notes : []).forEach((note) => {
+    const label = String(note?.label || "").trim();
+    if (label) notes.push({ tone: String(note?.tone || "muted"), label });
+  });
+
+  if (!notes.length) return "";
+  return `<div class="status-notes">${notes
+    .map(
+      (note) =>
+        `<small class="status-note tone-${escapeHtml(note.tone)}">${escapeHtml(note.label)}</small>`,
+    )
+    .join("")}</div>`;
+}
+
+/** A date short enough to sit under a badge without widening the column. */
+function formatNoteDate(value) {
+  if (!value) return "";
+  const date = parseUtcDateTime(value);
+  if (!date) return String(value).slice(0, 10);
+  return new Intl.DateTimeFormat(uiDateLocale, {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(date);
+}
+
+function nextActionClass(value) {
+  if (!value) return "";
+  const date = parseUtcDateTime(value);
+  if (!date) return "";
+  const diff = date.getTime() - Date.now();
+  if (diff < 0) return " is-overdue";
+  if (diff < 7 * 86400000) return " is-upcoming";
+  return "";
+}
+
+function filteredLeads() {
+  const search = String($("#lead-search")?.value || "")
+    .trim()
+    .toLowerCase();
+  const statusFilter = String($("#lead-status-filter")?.value || "active");
+  const sourceFilter = String($("#lead-source-filter")?.value || "all");
+  return leads.filter((lead) => {
+    const status = normalizeStatus(lead.status);
+    // The server already returns only archived leads (any status) when
+    // statusFilter is "archived", and only non-archived leads otherwise -
+    // status matching below is skipped for the archived view accordingly.
+    if (statusFilter !== "archived") {
+      if (statusFilter === "active" && ["won", "lost"].includes(status))
+        return false;
+      if (
+        !["active", "all"].includes(statusFilter) &&
+        status !== statusFilter
+      )
+        return false;
+    }
+    if (sourceFilter !== "all" && String(lead.source || "") !== sourceFilter)
+      return false;
+    if (!search) return true;
+    const contact = lead.contact || {};
+    return [
+      contact.name,
+      contact.email,
+      contact.phone,
+      contact.work_address,
+      lead.subject,
+      lead.description,
+      labelForSource(lead.source),
+    ].some((value) =>
+      String(value || "")
+        .toLowerCase()
+        .includes(search),
+    );
+  });
+}
+
+function renderLeads() {
+  const visible = filteredLeads();
+  $("#empty-state").hidden = visible.length !== 0;
+  const count = $("#lead-result-count");
+  if (count) count.textContent = String(visible.length);
+  $("#lead-rows").innerHTML = visible
+    .map(
+      (lead) => `
+    <tr class="lead-row" data-id="${escapeHtml(lead.public_id)}" tabindex="0" aria-label="Open ${escapeHtml(lead.contact?.name || "enquiry")}">
+      <td><span class="received-at">${escapeHtml(formatDateTime(lead.intake_received_at || lead.created_at))}</span></td>
+      <td><span class="source-label">${escapeHtml(labelForSource(lead.source))}</span>${lead.campaign ? `<br><span class="muted small">${escapeHtml(lead.campaign)}</span>` : ""}</td>
+      <td><div class="lead-subject"><strong>${escapeHtml(lead.subject || "")}</strong><small>${escapeHtml(lead.form_name || lead.intent || "")}</small></div></td>
+      <td><div class="contact-stack"><strong>${escapeHtml(lead.contact?.name || "Unknown")}</strong>${leadFlagsExistingCustomer(lead) ? `<span class="badge existing-customer-badge" title="${escapeHtml(localeText("This contact already exists in your customer register.", "Denne kontakt findes allerede i kundekartoteket."))}">${escapeHtml(localeText("Existing customer", "Eksisterende kunde"))}</span>` : ""}<small>${escapeHtml(lead.contact?.phone || lead.contact?.email || "")}</small></div></td>
+      <td>${escapeHtml(lead.contact?.work_address || lead.contact?.billing_address || "")}</td>
+      <td><span class="badge">${escapeHtml(labelForStatus(lead.status))}</span>${lead.archived ? `<br><span class="badge existing-customer-badge">${escapeHtml(localeText("Archived", "Arkiveret"))}</span>` : ""}</td>
+      <td>${escapeHtml((lead.responsible_user_names || []).join(", ") || lead.assigned_user_name || "Unassigned")}</td>
+      <td><span class="next-action${nextActionClass(lead.next_action_at)}">${lead.next_action_at ? `${escapeHtml(labelForActionType(lead.next_action_type))}<br>${escapeHtml(formatDateTime(lead.next_action_at))}` : "—"}</span></td>
+    </tr>`,
+    )
+    .join("");
+}
+
+function renderInvoices() {
+  const filter = String($("#invoice-status-filter")?.value || "active");
+  const visible = invoices.filter((invoice) => {
+    const displayStatus = invoiceDisplayStatus(invoice);
+    /*
+     * A credit note that has been sent is finished: there is nothing to chase,
+     * nothing to collect, and no due date. Leaving it under "Active" puts a
+     * negative amount in a list that is meant to show outstanding work. One
+     * that is still a draft or not sent yet is work, and stays.
+     */
+    if (filter === "active") {
+      if (invoice.is_credit_note) return !["sent", "paid"].includes(invoice.status);
+      return invoice.status !== "paid" && !invoice.credited;
+    }
+    if (filter === "overdue") return displayStatus === "overdue";
+    // Credit notes only. The invoice a credit note cancels is not itself a
+    // credit note, and listing the pair together made the same job appear
+    // twice under a heading that promised one kind of document.
+    if (filter === "credit_notes") return Boolean(invoice.is_credit_note);
+    if (filter === "credited") return Boolean(invoice.credited);
+    if (filter === "reminders") return Number(invoice?.payment_reminder?.count || 0) > 0;
+    return invoice.status === filter && !invoice.credited;
+  });
+  $("#invoice-empty-state").hidden = visible.length !== 0;
+  $("#invoice-rows").innerHTML = visible
+    .map((invoice) => {
+      const displayStatus = invoiceDisplayStatus(invoice);
+      return `
+    <tr class="invoice-row" data-id="${escapeHtml(invoice.public_id)}" tabindex="0" aria-label="${escapeHtml(localeText("Open invoice for", "Åbn faktura for"))} ${escapeHtml(invoice.customer?.name || localeText("customer", "kunde"))}">
+      <td><strong>${escapeHtml(invoice.customer?.name || "Unknown")}</strong><br><span class="muted">${escapeHtml(invoice.customer?.email || "")}</span></td>
+      <td>${escapeHtml(invoice.invoice_number || "Draft")}</td>
+      <td>${escapeHtml(invoice.job_number || invoice.origin?.job_number || invoice.origin?.subject || "—")}</td>
+      <td><span class="badge status-${escapeHtml(displayStatus)}">${escapeHtml(invoiceDisplayStatusLabel(invoice))}</span>${invoiceStatusNotes(invoice)}</td>
+      <td>${escapeHtml(invoice.due_date || "—")}</td>
+      <td class="num">${amountWithVat(invoice.total_minor, invoice.subtotal_minor)}</td>
+    </tr>`;
+    }).join("");
+}
+
+/**
+ * The VAT-exclusive amount under an invoice total.
+ *
+ * The big figure stays what the document says, because that is what the
+ * customer pays and what turns up on the bank statement. The small one is the
+ * turnover figure every other total on the page is measured in, so the list can
+ * be read either way without anyone dividing by 1,25 in their head. Nothing is
+ * printed when there is no VAT - a repeated number is just noise.
+ */
+/**
+ * An amount as the app counts it, with the document's own figure underneath.
+ *
+ * The headline is excl. VAT, because that is turnover and it is what every
+ * other total in the app is measured in. The small line keeps the inclusive
+ * figure, which is what the customer pays and what turns up on the bank
+ * statement - so a row can still be matched against an invoice or a payment
+ * without anyone multiplying by 1,25 in their head. With no VAT there is only
+ * one number, and repeating it would be noise.
+ */
+/**
+ * Where the won value came from, in one line under the figure.
+ *
+ * The total alone cannot be judged. The same amount means one thing when every
+ * enquiry behind it has been invoiced and quite another when most of it is a
+ * number somebody typed into an enquiry form, so the card says which.
+ */
+function wonValueSourceNote(w, totalExVat) {
+  const parts = [];
+  const add = (count, en, da) => {
+    const n = Number(count || 0);
+    if (n > 0) parts.push(`${n} ${localeText(en, da)}`);
+  };
+  add(w.won_value_from_invoice_count, "invoiced", "faktureret");
+  add(w.won_value_from_quote_count, "quoted", "tilbud");
+  add(w.won_value_from_job_count, "projected", "projekteret");
+  add(w.won_value_from_estimate_count, "estimated", "estimat");
+  add(w.won_value_without_source_count, "without a figure", "uden beløb");
+
+  /*
+   * Averaged over the enquiries that carry a figure, not over every won
+   * enquiry. The ones without a figure are not worth nothing - nobody has put
+   * a number on them yet - and dividing by them would state a number the data
+   * does not support.
+   */
+  const priced =
+    Number(w.won_value_from_invoice_count || 0) +
+    Number(w.won_value_from_quote_count || 0) +
+    Number(w.won_value_from_job_count || 0) +
+    Number(w.won_value_from_estimate_count || 0);
+  const line = parts.join(" · ");
+  if (priced < 1) return line;
+  const average = formatMoney(Math.round(Number(totalExVat || 0) / priced));
+  const averageLine = `${localeText("Average", "Gns.")} ${average} ${localeText("per priced enquiry", "pr. prissat henvendelse")}`;
+  return line ? `${line}\n${averageLine}` : averageLine;
+}
+
+function amountWithVat(inclusiveMinor, exclusiveMinor) {
+  const inclusive = Number(inclusiveMinor || 0);
+  const exclusive = Number(exclusiveMinor ?? inclusive);
+  const headline = `<strong>${escapeHtml(formatMoney(exclusive))}</strong>`;
+  if (!inclusive || exclusive === inclusive) return headline;
+  return `${headline}<br><span class="muted amount-exvat">${escapeHtml(formatMoney(inclusive))} ${escapeHtml(localeText("incl. VAT", "inkl. moms"))}</span>`;
+}
+
+function renderCustomerStats() {
+  const totalOutstanding = customers.reduce(
+    (sum, customer) => sum + Number(customer.outstanding_ex_vat_minor ?? customer.outstanding_minor ?? 0),
+    0,
+  );
+  const activeRelationships = customers.reduce(
+    (sum, customer) => sum + Number(customer.open_lead_count || 0),
+    0,
+  );
+  const invoicedCustomers = customers.filter(
+    (customer) => Number(customer.invoice_count || 0) > 0,
+  ).length;
+  const target = $("#customer-stats");
+  if (!target) return;
+  target.innerHTML = [
+    ["Customers", customers.length],
+    ["Active enquiries", activeRelationships],
+    ["With invoice", invoicedCustomers],
+    [localeText("Outstanding (excl. VAT)", "Udestående (ekskl. moms)"), formatMoney(totalOutstanding)],
+  ]
+    .map(
+      ([label, value]) =>
+        `<div class="stat"><span class="muted">${escapeHtml(String(label))}</span><strong>${escapeHtml(String(value))}</strong></div>`,
+    )
+    .join("");
+}
+
+function filteredCustomers() {
+  const search = String($("#customer-search")?.value || "")
+    .trim()
+    .toLowerCase();
+  const statusFilter = String($("#customer-engagement-filter")?.value || "active");
+
+  return customers.filter((customer) => {
+    const engagementStatus =
+      String(customer.engagement_status || "active") === "completed"
+        ? "completed"
+        : "active";
+    if (statusFilter !== "all" && engagementStatus !== statusFilter) return false;
+    if (!search) return true;
+
+    return [
+      customer.name,
+      customer.email,
+      customer.phone,
+      customer.work_address,
+      customer.billing_address,
+    ].some((value) =>
+      String(value || "")
+        .toLowerCase()
+        .includes(search),
+    );
+  });
+}
+
+function labelForEngagementStatus(status) {
+  return status === "completed"
+    ? localeText("Completed", "Afsluttet")
+    : localeText("Active", "Aktiv");
+}
+
+function sortedCustomers(list) {
+  const { by, dir } = customerSort;
+  const factor = dir === "asc" ? 1 : -1;
+  const sorted = [...list].sort((a, b) => {
+    if (by === "name") {
+      return factor * String(a.name || "").localeCompare(String(b.name || ""), config.economic?.dateLocale || "en-GB");
+    }
+    if (by === "address") {
+      return (
+        factor *
+        String(a.work_address || a.billing_address || "").localeCompare(
+          String(b.work_address || b.billing_address || ""),
+          config.economic?.dateLocale || "en-GB",
+        )
+      );
+    }
+    if (by === "status") {
+      return factor * String(a.engagement_status || "active").localeCompare(String(b.engagement_status || "active"));
+    }
+    if (by === "outstanding") {
+      return factor * (Number(a.outstanding_minor || 0) - Number(b.outstanding_minor || 0));
+    }
+    return factor * (String(a.last_activity_at || "").localeCompare(String(b.last_activity_at || "")));
+  });
+  return sorted;
+}
+
+function updateCustomerSortIndicators() {
+  $$(".customer-table th[data-sort]").forEach((th) => {
+    th.classList.toggle("is-sorted", th.dataset.sort === customerSort.by);
+    th.classList.toggle("is-sorted-asc", th.dataset.sort === customerSort.by && customerSort.dir === "asc");
+    th.setAttribute("aria-sort", th.dataset.sort === customerSort.by ? (customerSort.dir === "asc" ? "ascending" : "descending") : "none");
+  });
+}
+
+function updateCustomerFilterCounts() {
+  const filter = $("#customer-engagement-filter");
+  if (!filter) return;
+  const activeCount = customers.filter(
+    (customer) => String(customer.engagement_status || "active") !== "completed",
+  ).length;
+  const completedCount = customers.length - activeCount;
+  const activeOption = filter.querySelector('option[value="active"]');
+  const completedOption = filter.querySelector('option[value="completed"]');
+  const allOption = filter.querySelector('option[value="all"]');
+  if (activeOption) activeOption.textContent = `${localeText("Active", "Aktive")} (${activeCount})`;
+  if (completedOption) completedOption.textContent = `${localeText("Completed", "Afsluttede")} (${completedCount})`;
+  if (allOption) allOption.textContent = `${localeText("All", "Alle")} (${customers.length})`;
+}
+
+function renderCustomers() {
+  const body = $("#customer-rows");
+  if (!body) return;
+  updateCustomerFilterCounts();
+  const visible = sortedCustomers(filteredCustomers());
+  const emptyState = $("#customer-empty-state");
+  const statusFilter = String($("#customer-engagement-filter")?.value || "active");
+  const hasSearch = String($("#customer-search")?.value || "").trim() !== "";
+  if (emptyState) {
+    emptyState.hidden = visible.length !== 0;
+    if (visible.length === 0) {
+      emptyState.textContent = hasSearch
+        ? localeText("No customers match the search and filter.", "Ingen kunder matcher søgningen og filteret.")
+        : statusFilter === "completed"
+          ? localeText("No completed customers.", "Ingen afsluttede kunder.")
+          : statusFilter === "active"
+            ? localeText("No active customers.", "Ingen aktive kunder.")
+            : localeText("No customers yet. A won enquiry appears here automatically.", "Ingen kunder endnu. En vundet henvendelse vises automatisk her.");
+    }
+  }
+  $("#customer-result-count").textContent = String(visible.length);
+  updateCustomerSortIndicators();
+  body.innerHTML = visible
+    .map(
+      (customer) => `
+    <tr class="customer-row" data-id="${escapeHtml(customer.public_id)}" tabindex="0" aria-label="Open ${escapeHtml(customer.name || "customer")}">
+      <td><div class="customer-name"><strong>${escapeHtml(customer.name || "Unknown")}</strong><small>${localeText("Contact created", "Kontakt oprettet")} ${escapeHtml(String(customer.created_at || "").slice(0, 10))}</small></div></td>
+      <td><div class="contact-stack"><span>${escapeHtml(customer.phone || "—")}</span><small>${escapeHtml(customer.email || "")}</small></div></td>
+      <td>${escapeHtml(customer.work_address || customer.billing_address || "—")}</td>
+      <td><select class="customer-status-select" data-status-select data-id="${escapeHtml(customer.public_id)}" aria-label="${escapeHtml(localeText("Customer status", "Kundestatus"))}"><option value="active"${customer.engagement_status !== "completed" ? " selected" : ""}>${escapeHtml(localeText("Active", "Aktiv"))}</option><option value="completed"${customer.engagement_status === "completed" ? " selected" : ""}>${escapeHtml(localeText("Completed", "Afsluttet"))}</option></select></td>
+      <td>${Number(customer.lead_count || 0) === 0 ? `<span class="badge existing-customer-badge" title="${escapeHtml(localeText("No enquiries are linked to this customer. This can happen to customers who became a customer before a data-integrity fix shipped.", "Ingen henvendelser er tilknyttet denne kunde. Dette kan ske for kunder, der blev kunde før en datarettelse blev udgivet."))}">0</span>` : Number(customer.lead_count || 0)}</td>
+      <td><strong>${Number(customer.invoice_count || 0)}</strong></td>
+      <td class="num">${amountWithVat(customer.outstanding_minor, customer.outstanding_ex_vat_minor)}</td>
+      <td>${escapeHtml(formatDateTime(customer.last_activity_at))}</td>
+    </tr>`,
+    )
+    .join("");
+}
+
+async function updateCustomerEngagementStatus(publicId, status) {
+  const customer = customers.find((item) => item.public_id === publicId);
+  const previous = customer?.engagement_status || "active";
+  if (customer) customer.engagement_status = status;
+  try {
+    await request(`/customers/${publicId}?compact=1`, {
+      method: "PATCH",
+      body: JSON.stringify({ engagement_status: status }),
+      successMessage: localeText("Customer status updated.", "Kundestatus opdateret."),
+    });
+    renderCustomers();
+  } catch (e) {
+    if (customer) customer.engagement_status = previous;
+    renderCustomers();
+    throw e;
+  }
+}
+
+function fillCustomer(customerPayload) {
+  activeCustomer = customerPayload;
+  const customer = customerPayload.customer || {};
+  const summary = customerPayload.summary || {};
+  const form = $("#customer-detail-form");
+  $("#customer-detail-title").textContent = customer.name || localeText("Customer", "Kunde");
+  $("#customer-detail-meta").textContent =
+    localeText(`Contact created ${formatDateTime(customer.created_at)} · last updated ${formatDateTime(customer.updated_at)}`, `Kontakt oprettet ${formatDateTime(customer.created_at)} · senest opdateret ${formatDateTime(customer.updated_at)}`);
+  formValue(form, "public_id", customer.public_id);
+  fillContactFields(form, customer);
+  const udeladt = form.elements.excluded_from_figures;
+  if (udeladt) udeladt.checked = Boolean(customer.excluded_from_figures);
+  const responsibleUsers = Array.isArray(customer.responsible_users)
+    ? customer.responsible_users
+    : [];
+  const responsibleContainer = $("#customer-responsible-users");
+  if (responsibleContainer) {
+    responsibleContainer.innerHTML = responsibleUsers.length
+      ? responsibleUsers
+          .map(
+            (user) =>
+              `<span class="responsible-chip">${escapeHtml(user.name || `User ${user.id}`)}</span>`,
+          )
+          .join("")
+      : `<span class="muted small">${escapeHtml(localeText("No responsible user found.", "Ingen ansvarlig fundet."))}</span>`;
+  }
+  $("#customer-summary").innerHTML = [
+    [localeText("Enquiries", "Henvendelser"), Number(summary.lead_count || 0)],
+    [localeText("Won", "Vundne"), Number(summary.won_lead_count || 0)],
+    [localeText("Invoices", "Fakturaer"), Number(summary.invoice_count || 0)],
+    [localeText("Outstanding (excl. VAT)", "Udestående (ekskl. moms)"), formatMoney(summary.outstanding_ex_vat_minor ?? summary.outstanding_minor ?? 0)],
+  ]
+    .map(
+      ([label, value]) =>
+        `<div class="stat"><span class="muted">${escapeHtml(String(label))}</span><strong>${escapeHtml(String(value))}</strong></div>`,
+    )
+    .join("");
+  const customerLeads = customerPayload.leads || [];
+  $("#customer-leads-empty").hidden = customerLeads.length !== 0;
+  $("#customer-lead-rows").innerHTML = customerLeads
+    .map(
+      (lead) =>
+        `<tr class="customer-related-row" data-lead-id="${escapeHtml(lead.public_id)}" tabindex="0"><td><strong>${escapeHtml(lead.subject || "")}</strong></td><td><span class="badge">${escapeHtml(labelForStatus(lead.status))}</span>${lead.archived ? ` <span class="badge existing-customer-badge">${escapeHtml(localeText("Archived", "Arkiveret"))}</span>` : ""}</td><td>${escapeHtml(labelForSource(lead.source))}</td><td>${escapeHtml(formatDateTime(lead.created_at))}</td><td class="num">${Number(lead.estimated_value_minor || 0) > 0 ? escapeHtml(formatMoney(lead.estimated_value_minor)) : "—"}</td></tr>`,
+    )
+    .join("");
+  void loadDocuments("customer");
+  renderCustomerActions(customerPayload.actions || []);
+  renderCustomerTimeline(customerPayload.timeline || []);
+  const customerInvoices = customerPayload.invoices || [];
+  $("#customer-detail-invoices").innerHTML = customerInvoices.length
+    ? customerInvoices
+        .map(
+          (invoice) =>
+            `<button type="button" class="customer-invoice-item" data-invoice-id="${escapeHtml(invoice.public_id)}"><span><strong>${escapeHtml(invoice.invoice_number || localeText("Invoice draft", "Fakturakladde"))}</strong><small>${escapeHtml(invoiceDisplayStatusLabel(invoice))} · ${escapeHtml(invoice.origin?.subject || localeText("No enquiry reference", "Uden henvendelsesreference"))}${invoice.due_date ? ` · ${localeText("Due", "Forfalder")} ${escapeHtml(invoice.due_date)}` : ""}</small></span><span class="customer-invoice-total">${escapeHtml(formatMoney(invoice.total_minor || 0))}</span></button>`,
+        )
+        .join("")
+    : `<p class="muted small">${localeText("The customer has no invoices yet.", "Kunden har ingen fakturaer endnu.")}</p>`;
+  const undoConversionButton = $("#undo-customer-conversion");
+  if (undoConversionButton) {
+    undoConversionButton.hidden = !Boolean(customer.can_undo_conversion);
+    undoConversionButton.dataset.customerId = String(customer.public_id || "");
+  }
+  $("#customer-detail-loading").hidden = true;
+  form.hidden = false;
+}
+
+async function openCustomer(publicId) {
+  const dialog = $("#customer-dialog");
+  const form = $("#customer-detail-form");
+  form.hidden = true;
+  $("#customer-detail-loading").hidden = false;
+  $("#customer-detail-loading").textContent = localeText("Loading customer record…", "Indlæser kundekort…");
+  $("#customer-detail-error").hidden = true;
+  $("#customer-save-status").textContent = "";
+  if (!dialog.open) dialog.showModal();
+  try {
+    fillCustomer(await request(`/customers/${publicId}`));
+  } catch (exception) {
+    $("#customer-detail-loading").textContent = exception.message;
+  }
+}
+
+async function saveCustomer(form, shouldClose) {
+  const raw = Object.fromEntries(new FormData(form));
+  const error = $("#customer-detail-error");
+  const buttons = Array.from(form.querySelectorAll('button[type="submit"]'));
+  error.hidden = true;
+  $("#customer-save-status").textContent = localeText("Saving…", "Gemmer…");
+  buttons.forEach((button) => (button.disabled = true));
+  try {
+    const response = await request(`/customers/${raw.public_id}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        ...readContactFields(form),
+        excluded_from_figures: Boolean(form.elements.excluded_from_figures?.checked),
+      }),
+    });
+    const updatedCustomer = response.customer || {};
+    activeCustomer = response;
+    const customerIndex = customers.findIndex(
+      (customer) => customer.public_id === raw.public_id,
+    );
+    if (customerIndex >= 0) {
+      customers[customerIndex] = { ...customers[customerIndex], ...updatedCustomer };
+    }
+    leads = leads.map((lead) =>
+      lead?.contact?.public_id === raw.public_id
+        ? { ...lead, contact: { ...lead.contact, ...updatedCustomer } }
+        : lead,
+    );
+    fillCustomer(activeCustomer);
+    renderCustomers();
+    renderCustomerStats();
+    renderLeads();
+    renderDashboardTables();
+    $("#customer-save-status").textContent = localeText("Saved", "Gemt");
+    if (shouldClose) $("#customer-dialog").close();
+  } catch (exception) {
+    $("#customer-save-status").textContent = "";
+    error.textContent = exception.message;
+    error.hidden = false;
+    error.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  } finally {
+    buttons.forEach((button) => (button.disabled = false));
+  }
+}
+
+function toDateTimeLocal(value) {
+  if (!value) return "";
+  return String(value).replace(" ", "T").slice(0, 16);
+}
+
+// ---------------------------------------------------------------------------
+// Customer identity and addresses
+//
+// A contact is either a private individual or a company. Company records carry
+// a company name, a VAT number and a contact person; the company name is what
+// the rest of the app shows as the customer's name, so renaming a company
+// renames it on its enquiries, invoices and PDFs too.
+//
+// Addresses are held as street, postcode, city and country. The server keeps
+// the composed free-text field it has always stored in step with those parts,
+// which is what existing documents and the accounting export still read.
+// ---------------------------------------------------------------------------
+const CONTACT_IDENTITY_FIELDS = [
+  "customer_type",
+  "name",
+  "company_name",
+  "cvr",
+  "contact_person",
+  "email",
+  "phone",
+];
+const ADDRESS_PREFIXES = ["work", "billing"];
+const ADDRESS_SUFFIXES = ["address", "street", "postcode", "city", "country"];
+const CONTACT_ADDRESS_FIELDS = ADDRESS_PREFIXES.flatMap((prefix) =>
+  ADDRESS_SUFFIXES.map((suffix) => `${prefix}_${suffix}`),
+);
+const CONTACT_FIELDS = [...CONTACT_IDENTITY_FIELDS, ...CONTACT_ADDRESS_FIELDS];
+
+// ISO 3166-1 alpha-2. The names are resolved by the browser, so they follow
+// the user's own language without shipping a translation table.
+const COUNTRY_CODES =
+  "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW".split(
+    " ",
+  );
+
+let countryNamesCache = null;
+function countryName(code) {
+  if (!countryNamesCache) {
+    try {
+      countryNamesCache = new Intl.DisplayNames([documentLocaleTag()], {
+        type: "region",
+      });
+    } catch (error) {
+      countryNamesCache = { of: (value) => value };
+    }
+  }
+  try {
+    return countryNamesCache.of(code) || code;
+  } catch (error) {
+    return code;
+  }
+}
+
+function documentLocaleTag() {
+  return localeText("en", "da");
+}
+
+// Sorted by name in the reader's own language, with the company's own country
+// pinned to the top since most customers share it.
+let countryOptionsCache = "";
+let countryOptionsCacheKey = "";
+function countryOptionsHtml() {
+  const home = String(companySettings.country || config.economic?.country || "")
+    .trim()
+    .toUpperCase();
+  const cacheKey = `${home}|${documentLocaleTag()}`;
+  if (countryOptionsCache && countryOptionsCacheKey === cacheKey) return countryOptionsCache;
+  countryOptionsCacheKey = cacheKey;
+  const entries = COUNTRY_CODES.map((code) => ({ code, name: countryName(code) })).sort(
+    (a, b) => a.name.localeCompare(b.name, documentLocaleTag()),
+  );
+  const pinned = entries.filter((entry) => entry.code === home);
+  const rest = entries.filter((entry) => entry.code !== home);
+  countryOptionsCache = [
+    `<option value="">${escapeHtml(localeText("Not stated", "Ikke angivet"))}</option>`,
+    ...[...pinned, ...rest].map(
+      (entry) => `<option value="${entry.code}">${escapeHtml(entry.name)}</option>`,
+    ),
+  ].join("");
+  return countryOptionsCache;
+}
+
+// Called after settings are saved: the pinned country may have changed, so the
+// options have to be rebuilt rather than left as they were first rendered.
+function refreshCountrySelects() {
+  countryOptionsCache = "";
+  document.querySelectorAll("select[data-country-select]").forEach((select) => {
+    delete select.dataset.countryFilled;
+  });
+  fillCountrySelects();
+}
+
+/**
+ * Keeps the two branding colours together when the user wants one colour.
+ *
+ * No new setting: the checkbox simply reflects whether the two are already the
+ * same, so the state survives a reload without anything being stored, and
+ * editing the accent by hand quietly breaks the link rather than fighting the
+ * user. The checkbox has no name, so it never reaches the server.
+ */
+function bindBrandColorLink() {
+  const link = $("#brand-colors-linked");
+  const form = $("#settings-form");
+  if (!link || !form || link.dataset.bound === "1") return;
+  const primary = form.elements.namedItem("primary_color");
+  const accent = form.elements.namedItem("accent_color");
+  if (!primary || !accent) return;
+  link.dataset.bound = "1";
+  link.addEventListener("change", () => {
+    if (link.checked) accent.value = primary.value;
+  });
+  primary.addEventListener("input", () => {
+    if (link.checked) accent.value = primary.value;
+  });
+  accent.addEventListener("input", () => {
+    if (accent.value !== primary.value) link.checked = false;
+  });
+}
+
+function syncBrandColorLink() {
+  const link = $("#brand-colors-linked");
+  const form = $("#settings-form");
+  if (!link || !form) return;
+  const primary = form.elements.namedItem("primary_color");
+  const accent = form.elements.namedItem("accent_color");
+  if (!primary || !accent) return;
+  link.checked = primary.value.toLowerCase() === accent.value.toLowerCase();
+}
+
+function fillCountrySelects(root = document) {
+  root.querySelectorAll("select[data-country-select]").forEach((select) => {
+    if (select.dataset.countryFilled === "1") return;
+    const current = select.value;
+    select.innerHTML = countryOptionsHtml();
+    select.value = current;
+    select.dataset.countryFilled = "1";
+  });
+}
+
+// The company's own country, chosen in settings. Applied to address fields that
+// have no country yet — never to one a record already states, so an existing
+// foreign address is left alone.
+function defaultCountryCode() {
+  return String(companySettings.country || config.economic?.country || "")
+    .trim()
+    .toUpperCase();
+}
+
+function applyDefaultCountry(form) {
+  const code = defaultCountryCode();
+  if (!code || !form) return;
+  ["work_country", "billing_country"].forEach((field) => {
+    const select = form.elements?.namedItem?.(field);
+    if (select && !String(select.value || "").trim()) select.value = code;
+  });
+}
+
+// Shows the fields that belong to the chosen type, and moves the "required"
+// mark with them: a company is identified by its company name, a private
+// customer by their name, and the browser must not block a submit on a field
+// nobody can see.
+function applyCustomerType(form) {
+  if (!form || !form.elements.customer_type) return;
+  const type = customerTypeOf(form) === "company" ? "company" : "private";
+  const isCompany = type === "company";
+  form.querySelectorAll(".identity-company").forEach((node) => {
+    node.hidden = !isCompany;
+  });
+  form.querySelectorAll(".identity-private").forEach((node) => {
+    node.hidden = isCompany;
+  });
+  const name = form.elements.name;
+  const companyName = form.elements.company_name;
+  if (name) name.required = !isCompany;
+  if (companyName) companyName.required = isCompany;
+}
+
+function customerTypeOf(form) {
+  const field = form.elements.customer_type;
+  if (!field) return "private";
+  if (field instanceof RadioNodeList || typeof field.value === "string") {
+    return String(field.value || "private");
+  }
+  return "private";
+}
+
+function setCustomerType(form, type) {
+  const field = form.elements.customer_type;
+  if (!field) return;
+  const wanted = type === "company" ? "company" : "private";
+  const radios = form.querySelectorAll('input[name="customer_type"]');
+  if (radios.length) {
+    radios.forEach((radio) => {
+      radio.checked = radio.value === wanted;
+    });
+  } else {
+    field.value = wanted;
+  }
+}
+
+function fillContactFields(form, contact) {
+  if (!form) return;
+  const data = contact || {};
+  fillCountrySelects(form);
+  setCustomerType(form, String(data.customer_type || "") === "company" ? "company" : "private");
+  CONTACT_FIELDS.filter((field) => field !== "customer_type").forEach((field) => {
+    const element = contactElement(form, field);
+    if (element) element.value = data[field] ?? "";
+  });
+  applyCustomerType(form);
+  refreshBillingSameAsWork(form);
+  setVatLookupStatus(form, "");
+}
+
+// Only the fields this particular form actually has: the invoice dialog has no
+// contact person, the quote dialog has addresses but no identity.
+function readContactFields(form) {
+  const payload = {};
+  if (!form) return payload;
+  CONTACT_FIELDS.forEach((field) => {
+    if (field === "customer_type") {
+      if (form.elements.customer_type) payload.customer_type = customerTypeOf(form);
+      return;
+    }
+    const element = contactElement(form, field);
+    if (element) payload[field] = String(element.value ?? "");
+  });
+  return payload;
+}
+
+// Some dialogs still spell the phone field "Phone", the name it has carried
+// since the first release; look for both rather than renaming stored data.
+function contactElement(form, field) {
+  return (
+    form.elements.namedItem(field) ||
+    (field === "phone" ? form.elements.namedItem("Phone") : null)
+  );
+}
+
+function setVatLookupStatus(form, message, tone = "muted") {
+  const status = form?.querySelector(".vat-lookup-status");
+  if (!status) return;
+  status.textContent = message;
+  status.classList.toggle("error", tone === "error");
+  status.classList.toggle("warn", tone === "warn");
+  status.classList.toggle("ok", tone === "ok");
+}
+
+// Fills the company name and address from the EU VAT register. Never clears a
+// field the user already filled in — a lookup helps, it does not overwrite.
+async function lookupVatNumber(form, button) {
+  const input = form?.elements?.cvr;
+  if (!input) return;
+  const vatNumber = String(input.value || "").trim();
+  if (!vatNumber) {
+    setVatLookupStatus(form, localeText("Enter a VAT number first.", "Indtast et momsnummer først."), "error");
+    return;
+  }
+  const country = String(form.elements.billing_country?.value || form.elements.work_country?.value || "");
+  if (button) button.disabled = true;
+  setVatLookupStatus(form, localeText("Looking up…", "Slår op…"));
+  try {
+    const result = await request(
+      `/vat-lookup?vat_number=${encodeURIComponent(vatNumber)}&country=${encodeURIComponent(country)}`,
+      { feedback: false },
+    );
+    if (!result.valid && !result.cvr_found) {
+      setVatLookupStatus(form, vatLookupMessage(result), "error");
+      return;
+    }
+    if (result.details_withheld) {
+      setVatLookupStatus(
+        form,
+        localeText(
+          "The VAT number is valid, but this country does not disclose the company name and address.",
+          "Momsnummeret er gyldigt, men dette land oplyser ikke firmanavn og adresse.",
+        ),
+        "ok",
+      );
+      return;
+    }
+    const setIfEmpty = (field, value) => {
+      const element = form.elements.namedItem(field);
+      if (element && !String(element.value || "").trim() && value) element.value = value;
+    };
+    setIfEmpty("company_name", result.company_name);
+    ADDRESS_PREFIXES.forEach((prefix) => {
+      setIfEmpty(`${prefix}_street`, result.street);
+      setIfEmpty(`${prefix}_postcode`, result.postcode);
+      setIfEmpty(`${prefix}_city`, result.city);
+      setIfEmpty(`${prefix}_country`, result.country === "EL" ? "GR" : result.country);
+    });
+    setVatLookupStatus(
+      form,
+      result.valid
+        ? localeText(`Found: ${result.company_name}`, `Fundet: ${result.company_name}`)
+        : vatLookupMessage(result),
+      result.valid ? "ok" : "warn",
+    );
+  } catch (error) {
+    setVatLookupStatus(form, localeText("The lookup failed.", "Opslaget mislykkedes."), "error");
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+// The lookup runs on the server, so its messages are translated here, where
+// the interface language lives. The server's own text is the fallback.
+function vatLookupMessage(result) {
+  switch (String(result.error_code || "")) {
+    case "missing":
+      return localeText("Enter a VAT number first.", "Indtast et momsnummer først.");
+    case "cvr_only":
+      return localeText(
+        `${result.company_name} is in the Danish CVR register but has no VAT number. Name and address have been filled in — invoice without VAT only if that is actually agreed.`,
+        `${result.company_name} står i CVR, men har intet momsnummer. Navn og adresse er udfyldt — fakturér kun uden moms, hvis det rent faktisk er aftalt.`,
+      );
+    case "cvr_ceased":
+      return localeText(
+        `${result.company_name} is in the Danish CVR register but has ceased trading. Name and address have been filled in — check before invoicing.`,
+        `${result.company_name} står i CVR, men er ophørt. Navn og adresse er udfyldt — tjek det, før der faktureres.`,
+      );
+    case "not_supported":
+      return localeText(
+        "Automatic lookup only works for EU VAT numbers — fill the fields in by hand.",
+        "Automatisk opslag virker kun for momsnumre i EU — udfyld felterne i hånden.",
+      );
+    case "unreachable":
+      return localeText(
+        "The VAT register could not be reached. Try again, or fill the fields in by hand.",
+        "Momsregistret kunne ikke nås. Prøv igen, eller udfyld felterne i hånden.",
+      );
+    case "http_error":
+    case "unreadable":
+      return localeText(
+        "The VAT register gave an unexpected answer. Try again later.",
+        "Momsregistret svarede uventet. Prøv igen senere.",
+      );
+    case "not_registered":
+      return localeText(
+        "That VAT number is not registered in the EU VAT register.",
+        "Momsnummeret findes ikke i EU's momsregister.",
+      );
+    default:
+      return result.error || localeText("The VAT number was not found.", "Momsnummeret blev ikke fundet.");
+  }
+}
+
+// One delegated listener for every dialog, so forms opened later are covered.
+document.addEventListener("click", (event) => {
+  const button = event.target.closest?.(".vat-lookup");
+  if (!button) return;
+  event.preventDefault();
+  lookupVatNumber(button.closest("form"), button);
+});
+
+document.addEventListener("change", (event) => {
+  const target = event.target;
+  if (target?.name !== "customer_type") return;
+  applyCustomerType(target.closest("form"));
+});
+
+// The address exactly as the server will compose it from the split fields.
+function composeAddressPreview(form, prefix = "billing") {
+  const value = (name) => String(form.elements[`${prefix}_${name}`]?.value ?? "").trim();
+  const street = value("street");
+  const locality = [value("postcode"), value("city")].filter(Boolean).join(" ");
+  const composed = [street, locality].filter(Boolean).join("\n");
+  return composed || String(form.elements[`${prefix}_address`]?.value ?? "");
+}
+
+// Browsers offer to save an address when a form that looks like one has values
+// and then goes away — which is what closing a customer record looks like.
+// autocomplete="off" does not stop it: Chromium deliberately ignores that hint
+// on address forms. Clearing the fields on close does, because there is then no
+// address left to import. It also keeps one record's details from lingering in
+// a dialog that is reopened for another.
+const ADDRESS_BEARING_DIALOGS = [
+  "#customer-create-dialog",
+  "#lead-dialog",
+  "#quote-dialog",
+  "#detail-dialog",
+  "#customer-dialog",
+  "#invoice-dialog",
+  "#job-dialog",
+];
+
+// Chromium and Edge only offer to store an address when the browser itself
+// performs a form submission. Every form below already sends its data with
+// fetch() and calls preventDefault() in its submit handler, but the submit
+// event is still browser-initiated, so autofill counts it as a completed
+// address form and offers to remember the customer. Cancelling the activation
+// and raising a synthetic SubmitEvent instead keeps every existing handler,
+// every submit button and the Enter key working while removing the signal
+// autofill needs. autocomplete="off" cannot do this: Chromium deliberately
+// ignores it on address fields. Note that these are form ids, not dialog ids —
+// #settings-form is a settings section, not a dialog.
+const ADDRESS_BEARING_FORMS = [
+  "#settings-form",
+  "#customer-create-form",
+  "#lead-form",
+  "#detail-form",
+  "#customer-detail-form",
+  "#quote-form",
+  "#invoice-form",
+  "#job-form",
+];
+
+function neutraliseAddressFormSubmission() {
+  ADDRESS_BEARING_FORMS.forEach((selector) => {
+    const form = $(selector);
+    if (!form) return;
+    // Bubble phase, so click handlers on the button itself still run first and
+    // may still cancel the save the way they do today.
+    form.addEventListener("click", (event) => {
+      if (event.defaultPrevented || event.button !== 0) return;
+      const button = event.target?.closest?.(
+        'button[type="submit"], input[type="submit"]',
+      );
+      if (!button || button.form !== form || button.disabled) return;
+      // Cancels the browser's submission; the default action has not run yet.
+      event.preventDefault();
+      if (typeof form.reportValidity === "function" && !form.reportValidity()) return;
+      try {
+        form.dispatchEvent(
+          new SubmitEvent("submit", {
+            bubbles: true,
+            cancelable: true,
+            submitter: button,
+          }),
+        );
+      } catch (error) {
+        // No SubmitEvent constructor: fall back to a real submission rather
+        // than leaving the button dead. The autofill prompt is the lesser evil.
+        form.requestSubmit?.(button);
+      }
+    });
+  });
+}
+
+function clearAddressFieldsOnClose() {
+  ADDRESS_BEARING_DIALOGS.forEach((selector) => {
+    const dialog = $(selector);
+    if (!dialog) return;
+    dialog.addEventListener("close", () => {
+      dialog.querySelectorAll("form").forEach((form) => {
+        try {
+          form.reset();
+        } catch (error) {
+          /* A form mid-teardown must not break closing the dialog. */
+        }
+        // reset() restores the markup defaults, which for fields filled from
+        // the server is whatever the HTML said — usually empty, but be explicit.
+        CONTACT_FIELDS.concat(["customer_name", "customer_email"]).forEach((field) => {
+          const element = form.elements?.namedItem?.(field);
+          if (element && "value" in element) element.value = "";
+        });
+        // reset() restores values but not the state applyBillingSameAsWork set,
+        // which would otherwise leave the next record's billing address locked.
+        applyBillingSameAsWork(form);
+      });
+    });
+  });
+}
+
+// A billing address that simply follows the work address. The checkbox is not
+// stored: on load it is ticked when the two addresses already match, which is
+// both true and one less field to keep in sync on the server.
+const ADDRESS_PART_SUFFIXES = ["street", "postcode", "city", "country"];
+
+function workAddressParts(form) {
+  return ADDRESS_PART_SUFFIXES.map((suffix) =>
+    String(form.elements[`work_${suffix}`]?.value ?? "").trim(),
+  );
+}
+
+function billingAddressParts(form) {
+  return ADDRESS_PART_SUFFIXES.map((suffix) =>
+    String(form.elements[`billing_${suffix}`]?.value ?? "").trim(),
+  );
+}
+
+function copyWorkAddressToBilling(form) {
+  ADDRESS_PART_SUFFIXES.forEach((suffix) => {
+    const from = form.elements[`work_${suffix}`];
+    const to = form.elements[`billing_${suffix}`];
+    if (from && to) to.value = from.value;
+  });
+}
+
+// Disabled controls are skipped by FormData, and readContactFields reads the
+// elements directly, so the copied values are still submitted.
+function applyBillingSameAsWork(form) {
+  const checkbox = form?.elements?.billing_separate_from_work;
+  if (!checkbox) return;
+  // Nothing to mirror without a work address (the invoice dialog has none);
+  // hide the option rather than locking fields for no reason.
+  const wrapper = checkbox.closest(".address-same-as");
+  if (!form.elements.work_street) {
+    checkbox.checked = false;
+    if (wrapper) wrapper.hidden = true;
+    return;
+  }
+  if (wrapper) wrapper.hidden = false;
+  const fieldset = form.querySelector('[data-address="billing"]');
+  const separate = checkbox.checked;
+  const mirrored = !separate;
+  if (mirrored) copyWorkAddressToBilling(form);
+  ADDRESS_PART_SUFFIXES.forEach((suffix) => {
+    const field = form.elements[`billing_${suffix}`];
+    if (!field) return;
+    if (field.tagName === "SELECT") {
+      // readOnly is a no-op on a select, so disable it. readContactFields reads
+      // elements directly, so the copied value is still submitted.
+      field.disabled = mirrored;
+    } else {
+      field.readOnly = mirrored;
+    }
+  });
+  if (fieldset) fieldset.classList.toggle("is-mirrored", mirrored);
+}
+
+function syncBillingSameAsWork(form) {
+  const checkbox = form?.elements?.billing_separate_from_work;
+  if (!checkbox || checkbox.checked || !form.elements.work_street) return;
+  copyWorkAddressToBilling(form);
+}
+
+// Ticked when the addresses already match and at least one of them says
+// something, so an empty pair does not look deliberately mirrored.
+function refreshBillingSameAsWork(form) {
+  const checkbox = form?.elements?.billing_separate_from_work;
+  if (!checkbox) return;
+  const work = workAddressParts(form);
+  const billing = billingAddressParts(form);
+  const hasBilling = billing.some(Boolean);
+  checkbox.checked = hasBilling && work.join("\u0000") !== billing.join("\u0000");
+  applyBillingSameAsWork(form);
+}
+
+document.addEventListener("change", (event) => {
+  const target = event.target;
+  if (target?.name === "billing_separate_from_work") {
+    applyBillingSameAsWork(target.closest("form"));
+    return;
+  }
+  if (typeof target?.name === "string" && target.name.startsWith("work_")) {
+    syncBillingSameAsWork(target.closest("form"));
+  }
+});
+
+document.addEventListener("input", (event) => {
+  const target = event.target;
+  if (typeof target?.name === "string" && target.name.startsWith("work_")) {
+    syncBillingSameAsWork(target.closest("form"));
+  }
+});
+
+function formValue(form, name, value) {
+  const field = form.elements.namedItem(name);
+  if (field) field.value = value ?? "";
+}
+
+// Shared markup for one action row, used both on the enquiry card
+// (#lead-actions-list) and the customer card (#customer-actions-list).
+// A customer's actions can originate from several different enquiries, so
+// each row carries its own data-lead-id to know which enquiry to PATCH —
+// actions used to be read-only there, which meant a "Planned" action could
+// never be edited, completed or corrected again once its enquiry became a
+// customer.
+function buildActionItemHtml(action, { extraItemClass = "", extraBodyClass = "", showOrigin = false } = {}) {
+  const completed = Boolean(action.completed);
+  const statusLabel = completed
+    ? localeText("Completed", "Udført")
+    : localeText("Planned", "Planlagt");
+  const note = String(action.note || "");
+  const origin = showOrigin && action.lead_subject
+    ? `<div class="lead-action-provenance muted small">${escapeHtml(localeText("From enquiry", "Fra henvendelse"))}: ${escapeHtml(action.lead_subject)}</div>`
+    : "";
+  return `<details class="lead-action-item${extraItemClass}${completed ? " is-completed" : ""}" data-action-id="${escapeHtml(action.public_id)}"${action.lead_public_id ? ` data-lead-id="${escapeHtml(action.lead_public_id)}"` : ""}>
+    <summary>
+      <span class="lead-action-summary-main"><strong>${escapeHtml(action.title || labelForActionType(action.action_type))}</strong><span>${escapeHtml(formatDateTime(action.scheduled_at))}${showOrigin && action.lead_subject ? ` · ${escapeHtml(action.lead_subject)}` : ""}</span></span>
+      <span class="lead-action-summary-meta"><span class="action-state ${completed ? "is-completed" : "is-planned"}">${escapeHtml(statusLabel)}</span><span class="lead-action-chevron" aria-hidden="true"></span></span>
+    </summary>
+    <div class="lead-action-body${extraBodyClass}">
+      <div class="lead-action-fields">
+        <label>${escapeHtml(localeText("Action", "Handling"))}<select data-action-field="action_type"${completed ? " disabled" : ""}>${actionTypeOptions(action.action_type)}</select></label>
+        <label>${escapeHtml(localeText("Date and time", "Dato og tidspunkt"))}<input data-action-field="scheduled_at" type="datetime-local" value="${escapeHtml(toDateTimeLocal(action.scheduled_at))}"${completed ? " disabled" : ""}></label>
+        <label class="full">${escapeHtml(localeText("Text / note", "Tekst / note"))}<textarea data-action-field="note" rows="3"${completed ? " disabled" : ""}>${escapeHtml(note)}</textarea></label>
+      </div>
+      ${origin}
+      <div class="lead-action-foot">
+        <span class="muted small">${completed && action.completed_at ? `${escapeHtml(localeText("Completed", "Udført"))} ${escapeHtml(formatDateTime(action.completed_at))}${action.completed_by_name ? ` · ${escapeHtml(action.completed_by_name)}` : ""}` : `${escapeHtml(localeText("Created", "Oprettet"))} ${escapeHtml(formatDateTime(action.created_at))}`}</span>
+        <div class="lead-action-buttons">
+          ${completed
+            ? `<button type="button" class="secondary compact" data-action-op="reopen">${escapeHtml(localeText("Reopen", "Genåbn"))}</button>`
+            : `<button type="button" class="secondary compact" data-action-op="complete">${escapeHtml(localeText("Mark completed", "Markér udført"))}</button><button type="button" class="secondary compact" data-action-op="save">${escapeHtml(localeText("Save changes", "Gem ændringer"))}</button>`}
+          <button type="button" class="danger compact" data-action-op="delete">${escapeHtml(localeText("Delete", "Slet"))}</button>
+        </div>
+      </div>
+      <p class="error lead-action-row-error" hidden></p>
+    </div>
+  </details>`;
+}
+
+function renderLeadActions(actions = []) {
+  const list = $("#lead-actions-list");
+  const empty = $("#lead-actions-empty");
+  if (!list || !empty) return;
+  const sorted = [...actions].sort((a, b) => {
+    const byCreated = String(b.created_at || "").localeCompare(String(a.created_at || ""));
+    return byCreated || String(b.public_id || "").localeCompare(String(a.public_id || ""));
+  });
+  empty.hidden = sorted.length !== 0;
+  list.innerHTML = sorted.map((action) => buildActionItemHtml(action)).join("");
+}
+
+function renderCustomerActions(actions = []) {
+  const list = $("#customer-actions-list");
+  const empty = $("#customer-actions-empty");
+  if (!list || !empty) return;
+  const sorted = [...actions].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+  empty.hidden = sorted.length !== 0;
+  list.innerHTML = sorted
+    .map((action) =>
+      buildActionItemHtml(action, {
+        extraItemClass: " customer-action-item",
+        extraBodyClass: " customer-action-body",
+        showOrigin: true,
+      }),
+    )
+    .join("");
+}
+
+function eventCategory(event) {
+  if (String(event.event_type || "").startsWith("lead_action_") || event.event_type === "lead_action_added") {
+    return localeText("Action", "Handling");
+  }
+  if (event.event_type === "note_added") return localeText("Internal note", "Intern note");
+  return localeText("Activity", "Aktivitet");
+}
+
+function renderCustomerTimeline(timeline = []) {
+  const container = $("#customer-timeline");
+  if (!container) return;
+  container.innerHTML = timeline.length
+    ? timeline
+        .map((event) => {
+          const provenance = event.lead_subject
+            ? `<div class="timeline-origin">${escapeHtml(localeText("Enquiry", "Henvendelse"))}: ${escapeHtml(event.lead_subject)}</div>`
+            : "";
+          return `<article class="timeline-item">
+            <strong>${escapeHtml(eventCategory(event))}</strong>
+            ${provenance}
+            <p>${escapeHtml(eventText(event))}</p>
+            <div class="timeline-meta">${escapeHtml(event.actor_name || "System")} · ${escapeHtml(formatDateTime(event.created_at))}</div>
+          </article>`;
+        })
+        .join("")
+    : `<p class="muted">${escapeHtml(localeText("No activity yet.", "Ingen aktivitet endnu."))}</p>`;
+}
+
+function eventText(event) {
+  const payload = event.payload || {};
+  if (event.event_type === "mileage_trip_recorded" || event.event_type === "mileage_trip_updated") {
+    const km = Number(payload.distance_km || 0).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    const amount = Number(payload.reimbursement_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const verbEn = event.event_type === "mileage_trip_updated" ? "Mileage updated" : "Mileage recorded";
+    const verbDa = event.event_type === "mileage_trip_updated" ? "Kørsel opdateret" : "Kørsel registreret";
+    const reimbursement = Number(payload.reimbursement_amount || 0) > 0 ? ` · ${amount} ${payload.currency || "DKK"}` : "";
+    return localeText(
+      `${verbEn} · ${km} km${reimbursement}${payload.purpose ? ` · ${payload.purpose}` : ""}.`,
+      `${verbDa} · ${km} km${reimbursement}${payload.purpose ? ` · ${payload.purpose}` : ""}.`,
+    );
+  }
+  if (event.event_type === "lead_created")
+    return localeText(
+      `Enquiry created with status ${labelForStatus(payload.status)}.`,
+      `Henvendelse oprettet med status ${labelForStatus(payload.status)}.`,
+    );
+  if (event.event_type === "status_changed")
+    return localeText(
+      `Status changed from ${labelForStatus(payload.from)} to ${labelForStatus(payload.to)}.`,
+      `Status ændret fra ${labelForStatus(payload.from)} til ${labelForStatus(payload.to)}.`,
+    );
+  if (event.event_type === "archived")
+    return localeText("Enquiry archived.", "Henvendelse arkiveret.");
+  if (event.event_type === "unarchived")
+    return localeText("Enquiry unarchived.", "Henvendelse afarkiveret.");
+  if (event.event_type === "note_added")
+    return payload.note || localeText("Internal note added.", "Intern note tilføjet.");
+  if (event.event_type === "lead_action_added" || event.event_type === "lead_action_created")
+    return payload.scheduled_at
+      ? localeText(
+          `${payload.title || labelForActionType(payload.action_type)} planned for ${formatDateTime(payload.scheduled_at)}.`,
+          `${payload.title || labelForActionType(payload.action_type)} planlagt til ${formatDateTime(payload.scheduled_at)}.`,
+        )
+      : localeText("Action added.", "Handling tilføjet.");
+  if (event.event_type === "lead_action_updated")
+    return localeText(
+      `${payload.title || labelForActionType(payload.action_type)} was updated${payload.scheduled_at ? ` · ${formatDateTime(payload.scheduled_at)}` : ""}.`,
+      `${payload.title || labelForActionType(payload.action_type)} blev opdateret${payload.scheduled_at ? ` · ${formatDateTime(payload.scheduled_at)}` : ""}.`,
+    );
+  if (event.event_type === "lead_action_postponed")
+    return localeText(
+      `${payload.title || labelForActionType(payload.action_type)} was postponed to ${formatDateTime(payload.scheduled_at)}.`,
+      `${payload.title || labelForActionType(payload.action_type)} blev udsat til ${formatDateTime(payload.scheduled_at)}.`,
+    );
+  if (event.event_type === "lead_action_completed")
+    return localeText(
+      `${payload.title || labelForActionType(payload.action_type)} was marked completed.`,
+      `${payload.title || labelForActionType(payload.action_type)} blev markeret som udført.`,
+    );
+  if (event.event_type === "lead_action_reopened")
+    return localeText(
+      `${payload.title || labelForActionType(payload.action_type)} was reopened${payload.scheduled_at ? ` · ${formatDateTime(payload.scheduled_at)}` : ""}.`,
+      `${payload.title || labelForActionType(payload.action_type)} blev genåbnet${payload.scheduled_at ? ` · ${formatDateTime(payload.scheduled_at)}` : ""}.`,
+    );
+  if (event.event_type === "lead_action_deleted")
+    return localeText(
+      `${payload.title || labelForActionType(payload.action_type)} was deleted.`,
+      `${payload.title || labelForActionType(payload.action_type)} blev slettet.`,
+    );
+  if (event.event_type === "invoice_created") return "Invoice draft created.";
+  if (event.event_type === "invoice_duplicated") return "Invoice copied to a new draft.";
+  if (event.event_type === "invoice_updated") return "The invoice draft was updated.";
+  if (event.event_type === "invoice_reopened")
+    return localeText(
+      `Invoice ${payload.invoice_number || ""} reopened for correction before delivery.`,
+      `Faktura ${payload.invoice_number || ""} genåbnet for rettelse før afsendelse.`,
+    );
+  if (event.event_type === "invoice_draft_created") return "Invoice draft created from the enquiry.";
+  if (event.event_type === "invoice_draft_discarded") return "The untouched invoice draft was closed and removed.";
+  if (event.event_type === "invoice_draft_duplicated") return "An invoice was copied to a new draft.";
+  if (event.event_type === "invoice_partial_payment")
+    return localeText(
+      `Part payment of ${formatMoney(payload.amount_minor || 0)} recorded — ${formatMoney(payload.outstanding_minor || 0)} still owed.`,
+      `Delbetaling på ${formatMoney(payload.amount_minor || 0)} registreret — ${formatMoney(payload.outstanding_minor || 0)} mangler.`,
+    );
+  if (event.event_type === "invoice_status_changed")
+    return `Invoice status changed from ${labelForInvoiceStatus(payload.from)} to ${labelForInvoiceStatus(payload.to)}${payload.invoice_number ? ` · ${payload.invoice_number}` : ""}.`;
+  if (event.event_type === "invoice_email_sent")
+    return `Invoice sent by email from ${payload.sender || "the selected sender"} to ${payload.recipient || "the recipient"}.`;
+  if (event.event_type === "invoice_email_resent")
+    return `Invoice resent by email from ${payload.sender || "the selected sender"} to ${payload.recipient || "the recipient"}.`;
+  if (event.event_type === "customer_updated") {
+    const fields = Array.isArray(payload.fields) ? payload.fields : [];
+    return localeText(`Customer updated: ${fields.join(", ")}.`, `Kunde opdateret: ${fields.join(", ")}.`);
+  }
+  if (event.event_type === "lead_updated") {
+    const fields = Array.isArray(payload.fields) ? payload.fields : [];
+    const labels = {
+      subject: "job",
+      description: "description",
+      assigned_user_id: "owner",
+      "contact.name": "customer name",
+      "contact.email": "email",
+      "contact.phone": "phone",
+      "contact.work_address": "work address",
+      "contact.billing_address": "billing address",
+    };
+    return `Updated ${fields.map((field) => labels[field] || field).join(", ")}.`;
+  }
+  return localeText("Activity recorded.", "Aktivitet registreret.");
+}
+
+function renderTimeline(timeline = []) {
+  $("#timeline").innerHTML = timeline.length
+    ? timeline
+        .map((event) => `
+    <article class="timeline-item">
+      <strong>${escapeHtml(eventCategory(event))}</strong>
+      ${String(event.event_type || "").startsWith("lead_action_") || event.event_type === "lead_action_added" ? (event.payload?.scheduled_at ? `<div class="action-date">${escapeHtml(formatDateTime(event.payload.scheduled_at))}</div>` : "") : ""}
+      <p>${escapeHtml(eventText(event))}</p>
+      <div class="timeline-meta">${escapeHtml(event.actor_name || "System")} · ${escapeHtml(formatDateTime(event.created_at))}</div>
+    </article>`)
+        .join("")
+    : `<p class="muted">${escapeHtml(localeText("No activity yet.", "Ingen aktivitet endnu."))}</p>`;
+}
+
+function renderInvoiceTimeline(timeline = []) {
+  $("#invoice-timeline").innerHTML = timeline.length
+    ? timeline
+        .map(
+          (event) => `
+    <article class="timeline-item">
+      <strong>${escapeHtml(event.event_type === "invoice_email_sent" || event.event_type === "invoice_email_resent" ? "Email" : "Activity")}</strong>
+      <p>${escapeHtml(eventText(event))}</p>
+      <div class="timeline-meta">${escapeHtml(event.actor_name || "System")} · ${escapeHtml(formatDateTime(event.created_at))}</div>
+    </article>`,
+        )
+        .join("")
+    : '<p class="muted">No invoice activity yet.</p>';
+}
+
+function renderCustomerInvoices(lead = activeLead) {
+  const container = $("#customer-invoice-list");
+  const contactId = lead?.contact?.public_id;
+  if (!container || !contactId) return;
+  const customerInvoices = invoices.filter(
+    (invoice) => invoice.contact_public_id === contactId,
+  );
+  if (!customerInvoices.length) {
+    container.innerHTML =
+      `<p class="muted small">${localeText("The customer has no invoices yet.", "Kunden har ingen fakturaer endnu.")}</p>`;
+    return;
+  }
+  container.innerHTML = customerInvoices
+    .map((invoice) => {
+      const reference =
+        invoice.lead_public_id === lead.public_id
+          ? localeText("This enquiry", "Denne henvendelse")
+          : invoice.lead_public_id
+            ? localeText("Other enquiry", "Anden henvendelse")
+            : localeText("No enquiry", "Uden henvendelse");
+      return `<button type="button" class="customer-invoice-item" data-invoice-id="${escapeHtml(invoice.public_id)}">
+      <span><strong>${escapeHtml(invoice.invoice_number || invoiceDisplayStatusLabel(invoice))}</strong><small>${escapeHtml(reference)} · ${escapeHtml(invoice.invoice_date || invoice.created_at || "")}</small></span>
+      <span class="customer-invoice-total">${escapeHtml(formatMoney(invoice.total_minor || 0))}</span>
+    </button>`;
+    })
+    .join("");
+}
+
+/**
+ * Warns that this customer has written in before.
+ *
+ * The duplicate check when a customer is created catches the same person
+ * arriving twice; it says nothing once they are one customer with two
+ * enquiries. That is the case worth knowing about here, because everything the
+ * report attributes by customer - invoices and jobs with no enquiry of their
+ * own - then has to be split by date rather than read off, and the split is a
+ * guess. Seeing it on the enquiry is the cheapest moment to put it right.
+ */
+function renderDuplicateEnquiryNotice(lead) {
+  const notice = $("#detail-duplicate-notice");
+  if (!notice) return;
+  const contactId = lead?.contact?.public_id || "";
+  // An empty list means the enquiries have not loaded, not that there are none.
+  if (!contactId || !Array.isArray(leads) || leads.length === 0) {
+    notice.hidden = true;
+    return;
+  }
+  const others = leads.filter(
+    (other) => other?.contact?.public_id === contactId && other?.public_id !== lead.public_id,
+  );
+  if (others.length === 0) {
+    notice.hidden = true;
+    return;
+  }
+  const subjects = others
+    .map((other) => String(other.subject || "").trim())
+    .filter(Boolean)
+    .slice(0, 3)
+    .join(", ");
+  const headline =
+    others.length === 1
+      ? localeText("This customer already has another enquiry.", "Denne kunde har allerede en anden henvendelse.")
+      : `${localeText("This customer already has", "Denne kunde har allerede")} ${others.length} ${localeText("other enquiries.", "andre henvendelser.")}`;
+  notice.textContent = subjects ? `${headline} ${subjects}` : headline;
+  notice.hidden = false;
+}
+
+function fillDetail(lead) {
+  activeLead = lead;
+  const form = $("#detail-form");
+  const contact = lead.contact || {};
+  $("#detail-title").textContent =
+    contact.name || lead.subject || "Customer enquiry";
+  // What the enquiry came in through, when anything told us. An intake writes
+  // `medium` in words a person can read, and this is where they show. Lead to
+  // Cash never learns what the words mean - it only passes them on.
+  const intakeMedium = String(lead.medium || "").trim();
+  $("#detail-meta").textContent =
+    `${lead.source || "Manual"}${intakeMedium ? ` · ${intakeMedium}` : ""} · ${localeText("created", "oprettet")} ${formatDateTime(lead.created_at)}`;
+  formValue(form, "public_id", lead.public_id);
+  formValue(form, "source", String(lead.source || "manual").toLowerCase());
+  fillContactFields(form, contact);
+  formValue(form, "status", normalizeStatus(lead.status) || "new");
+  fillResponsibleUserSelect(
+    form.elements.responsible_user_ids,
+    lead.responsible_user_ids || [],
+    Number(lead.assigned_user_id || 0),
+  );
+  formValue(form, "subject", lead.subject);
+  formValue(form, "description", lead.description);
+  formValue(form, "estimated_value", lead.estimated_value_minor ? formatMoneyInput(lead.estimated_value_minor) : "");
+  formValue(form, "estimated_value_note", lead.estimated_value_note || "");
+  renderLeadActions(lead.actions || []);
+  void loadDocuments("lead");
+  renderTimeline(lead.timeline || []);
+  renderCustomerInvoices(lead);
+  renderDuplicateEnquiryNotice(lead);
+
+  // A lead's contact only owns real invoices once it has become a customer;
+  // before that, the estimated-value panel takes the same slot.
+  const contactIsCustomer = (contact.status || "prospect") === "customer";
+  const economyPanel = $("#lead-economy-panel");
+  const invoicesPanel = $("#lead-invoices-panel");
+  if (economyPanel) economyPanel.hidden = contactIsCustomer;
+  if (invoicesPanel) invoicesPanel.hidden = !contactIsCustomer;
+
+  const existingCustomerWarning = $("#lead-existing-customer-warning");
+  if (existingCustomerWarning) existingCustomerWarning.hidden = !leadFlagsExistingCustomer(lead);
+
+  // Enquiries are archived, never deleted (an enquiry that became a customer
+  // is that customer's history, looked up by contact_id from this very lead
+  // row - deleting it would silently wipe that history). The one button
+  // toggles between archiving and unarchiving depending on current state.
+  const archiveButton = $("#archive-lead");
+  if (archiveButton) {
+    archiveButton.textContent = lead.archived
+      ? localeText("Unarchive enquiry", "Afarkivér henvendelse")
+      : localeText("Archive enquiry", "Arkivér henvendelse");
+  }
+  const archivedNotice = $("#lead-archived-notice");
+  if (archivedNotice) archivedNotice.hidden = !lead.archived;
+
+  updateResponsibleRequirement(form, $("#lead-missing-responsible-warning"));
+
+  $("#detail-loading").hidden = true;
+  $("#detail-content").hidden = false;
+}
+
+async function openLead(publicId) {
+  const dialog = $("#detail-dialog");
+  $("#detail-content").hidden = true;
+  $("#detail-loading").hidden = false;
+  $("#detail-loading").textContent = "Loading customer record…";
+  $("#detail-error").hidden = true;
+  $("#note-error").hidden = true;
+  $("#detail-save-status").textContent = "";
+  dialog.showModal();
+  try {
+    await ensureAssignableUsers();
+    fillDetail(await request(`/leads/${publicId}`));
+  } catch (exception) {
+    $("#detail-loading").textContent = exception.message;
+  }
+}
+
+function formatMoney(minor) {
+  const economic = config.economic || {};
+  return new Intl.NumberFormat(economic.dateLocale || "en-GB", {
+    style: "currency",
+    currency: economic.currency || "EUR",
+  }).format((Number(minor) || 0) / 100);
+}
+
+function formatMoneyInput(minor) {
+  return new Intl.NumberFormat(config.economic?.dateLocale || "en-GB", {
+    useGrouping: false,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format((Number(minor) || 0) / 100);
+}
+
+function vatOptions(selected) {
+  const economic = config.economic || {};
+  const rates =
+    Array.isArray(economic.vatRates) && economic.vatRates.length
+      ? economic.vatRates
+      : [0];
+  const selectedRate = Number(selected ?? economic.defaultVatRate ?? 0);
+  return rates
+    .map(
+      (rate) =>
+        `<option value="${Number(rate)}"${Number(rate) === selectedRate ? " selected" : ""}>${Number(rate)} %</option>`,
+    )
+    .join("");
+}
+
+const lineUnits = [
+  ["hours", "Hours", "Timer"],
+  ["km", "Kilometres", "Kilometer"],
+  ["pcs", "Pieces", "Stk."],
+  ["days", "Days", "Dage"],
+  ["weeks", "Weeks", "Uger"],
+  ["months", "Months", "Måneder"],
+  ["m", "Metres", "Meter"],
+  ["m2", "Square metres (m²)", "Kvadratmeter (m²)"],
+  ["m3", "Cubic metres (m³)", "Kubikmeter (m³)"],
+  ["kg", "Kilograms", "Kilogram"],
+  ["l", "Litres", "Liter"],
+  ["fixed", "Fixed price", "Fast pris"],
+];
+function normalizedUnit(value) {
+  const raw = String(value || "hours")
+    .toLowerCase()
+    .trim();
+  // Every spelling a line could have been stored under: the canonical keys, both
+  // dropdown labels, and the free text older versions wrote. This list has to
+  // stay in step with InvoicePdfService::UNIT_ALIASES - if a spelling is missing
+  // here the dropdown falls back to its first option and the next save silently
+  // changes the unit on the invoice.
+  return (
+    {
+      timer: "hours",
+      time: "hours",
+      hour: "hours",
+      kilometres: "km",
+      kilometers: "km",
+      kilometer: "km",
+      "stk.": "pcs",
+      stk: "pcs",
+      piece: "pcs",
+      pieces: "pcs",
+      dag: "days",
+      dage: "days",
+      day: "days",
+      uge: "weeks",
+      uger: "weeks",
+      week: "weeks",
+      måned: "months",
+      måneder: "months",
+      month: "months",
+      metres: "m",
+      meters: "m",
+      meter: "m",
+      "m²": "m2",
+      "m³": "m3",
+      "square metres (m²)": "m2",
+      "kvadratmeter (m²)": "m2",
+      "cubic metres (m³)": "m3",
+      "kubikmeter (m³)": "m3",
+      kilograms: "kg",
+      kilogram: "kg",
+      litres: "l",
+      liters: "l",
+      liter: "l",
+      "fixed price": "fixed",
+      "fast pris": "fixed",
+    }[raw] || raw
+  );
+}
+const documentUnitWords = {
+  hours: ["hours", "timer"],
+  km: ["km", "km"],
+  pcs: ["pcs", "stk."],
+  days: ["days", "dage"],
+  weeks: ["weeks", "uger"],
+  months: ["months", "måneder"],
+  m: ["m", "m"],
+  m2: ["m²", "m²"],
+  m3: ["m³", "m³"],
+  kg: ["kg", "kg"],
+  l: ["l", "l"],
+  fixed: ["fixed price", "fast pris"],
+};
+
+// The editor's dropdown speaks the interface language; the document speaks the
+// business language, so the preview and the PDF must agree on this one.
+function documentUnitLabel(unit) {
+  // normalizedUnit() already treats an empty value as "hours", which is the same
+  // fallback InvoicePdfService uses - the preview must not show something else.
+  const key = normalizedUnit(unit);
+  const match = lineUnits.find(([value]) => value === key);
+  if (!match) return String(unit || "").trim();
+  return documentText(documentUnitWords[key][0], documentUnitWords[key][1]);
+}
+
+
+function unitOptions(selected) {
+  const current = normalizedUnit(selected);
+  const danish = isDanishLocale;
+  return lineUnits
+    .map(
+      ([value, en, da]) =>
+        `<option value="${value}"${value === current ? " selected" : ""}>${danish ? da : en}</option>`,
+    )
+    .join("");
+}
+
+function normalizeLocalizedNumber(value) {
+  let normalized = String(value ?? "").trim().replace(/\s|kr\.?/gi, "");
+  if (isDanishLocale) {
+    normalized = normalized.replace(/\./g, "").replace(",", ".");
+  } else {
+    normalized = normalized.replace(/,/g, "");
+  }
+  return normalized.replace(/[^0-9.+-]/g, "");
+}
+
+function parseMoneyToMinor(value) {
+  const amount = Number(normalizeLocalizedNumber(value));
+  return Number.isFinite(amount) && amount >= 0 ? Math.round(amount * 100) : NaN;
+}
+
+function parseQuantity(value) {
+  const quantity = Number(normalizeLocalizedNumber(value));
+  return Number.isFinite(quantity) && quantity > 0 ? quantity : NaN;
+}
+
+function quoteLineTemplate(line = {}) {
+  return `<div class="invoice-line quote-line"><label class="line-description">Description<input data-field="description" value="${escapeHtml(line.description || "")}" required></label><label>Quantity<input data-field="quantity" inputmode="decimal" value="${escapeHtml(line.quantity ?? 1)}" required></label><label>Unit<select data-field="unit" required>${unitOptions(line.unit)}</select></label><label>Unit price<input data-field="unit_price" inputmode="decimal" value="${escapeHtml(formatMoneyInput(line.unit_price_minor || 0))}" required></label><label>Discount %<input data-field="discount" inputmode="decimal" value="${escapeHtml(line.discount_percent || 0)}"></label><label>VAT<select data-field="vat">${vatOptions(line.vat_rate)}</select></label><button type="button" class="icon remove-quote-line" aria-label="Remove">×</button></div>`;
+}
+
+function quotePayload(form) {
+  return {
+    customer_id: form.elements.customer_id.value,
+    lead_id: form.elements.lead_id.value,
+    title: form.elements.title.value,
+    quote_date: form.elements.quote_date.value,
+    valid_until: form.elements.valid_until.value,
+    ...readContactFields(form),
+    introduction: form.elements.introduction.value,
+    payment_terms: form.elements.payment_terms.value,
+    terms: form.elements.terms.value,
+    responsible: form.elements.responsible.value,
+    history_text: form.elements.history_text.value,
+    architect: form.elements.architect.value,
+    contractor: form.elements.contractor.value,
+    phases: readPhaseRepeater("#quote-phases"),
+    includes: readIncludeRepeater("#quote-includes"),
+    lines: Array.from($("#quote-lines").querySelectorAll(".quote-line")).map(
+      (row) => ({
+        description: row.querySelector('[data-field="description"]').value,
+        quantity: parseQuantity(
+          row.querySelector('[data-field="quantity"]').value,
+        ),
+        unit: row.querySelector('[data-field="unit"]').value,
+        unit_price_minor: parseMoneyToMinor(
+          row.querySelector('[data-field="unit_price"]').value,
+        ),
+        discount_percent:
+          Number(
+            String(row.querySelector('[data-field="discount"]').value).replace(
+              ",",
+              ".",
+            ),
+          ) || 0,
+        vat_rate: Number(row.querySelector('[data-field="vat"]').value),
+      }),
+    ),
+  };
+}
+
+function recalcQuote() {
+  let total = 0;
+  try {
+    quotePayload($("#quote-form")).lines.forEach((l) => {
+      const net = Math.round(
+        l.quantity * l.unit_price_minor * (1 - l.discount_percent / 100),
+      );
+      total += net + Math.round((net * l.vat_rate) / 100);
+    });
+  } catch {}
+  $("#quote-total").textContent = formatMoney(total);
+}
+
+const OWNER_UNASSIGNED_OPTION = '<option value="">Unassigned</option>';
+
+async function ensureAssignableUsers() {
+  if (!jobUsers.length) jobUsers = (await request("/jobs/users")) || [];
+  return jobUsers;
+}
+
+function selectedResponsibleUserIds(select) {
+  if (!select) return [];
+  return [...select.selectedOptions]
+    .map((option) => Number(option.value || 0))
+    .filter((id) => Number.isInteger(id) && id > 0);
+}
+
+function fillResponsibleUserSelect(select, selectedIds = [], fallbackId = 0) {
+  if (!select) return;
+  const wanted = new Set(
+    (selectedIds || []).map((id) => Number(id)).filter((id) => id > 0),
+  );
+  const fallback = Number(fallbackId || 0);
+  if (!wanted.size && fallback > 0) wanted.add(fallback);
+  select.innerHTML = jobUsers
+    .map(
+      (user) =>
+        `<option value="${Number(user.id)}"${wanted.has(Number(user.id)) ? " selected" : ""}>${escapeHtml(user.name || `User ${user.id}`)}</option>`,
+    )
+    .join("");
+}
+
+function fillQuoteOwnerOptions(select, selected = "") {
+  const knownNames = new Set(jobUsers.map((user) => String(user.name || "")));
+  const legacyOption =
+    selected && !knownNames.has(selected)
+      ? `<option value="${escapeHtml(selected)}">${escapeHtml(selected)}</option>`
+      : "";
+  select.innerHTML =
+    OWNER_UNASSIGNED_OPTION +
+    legacyOption +
+    jobUsers
+      .map(
+        (user) =>
+          `<option value="${escapeHtml(user.name)}">${escapeHtml(user.name)}</option>`,
+      )
+      .join("");
+  select.value = selected;
+}
+
+// Finds the enquiry that belongs to a given customer, for auto-linking a new
+// quote to it. Prefers the enquiry that actually won (the one that likely
+// became this customer); falls back to the most recently created enquiry
+// when several are on file for the same contact.
+function findLeadForCustomer(customerId) {
+  const matches = leads.filter((lead) => lead.contact?.public_id === customerId);
+  if (!matches.length) return null;
+  const won = matches.find((lead) => lead.status === "won");
+  if (won) return won;
+  return matches.slice().sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")))[0];
+}
+
+function fillQuote(q = null, presetCustomerId = "", presetLeadId = "") {
+  activeQuote = q;
+  const form = $("#quote-form");
+  form.reset();
+  $("#quote-document-status").hidden = true;
+  $("#quote-document-status").className = "muted small";
+  form.elements.public_id.value = q?.public_id || "";
+
+  const contactMap = new Map();
+  customers.forEach((customer) => {
+    if (customer?.public_id) contactMap.set(customer.public_id, { ...customer, is_customer: true });
+  });
+  leads.forEach((lead) => {
+    const contact = lead?.contact || {};
+    if (!contact.public_id) return;
+    const existing = contactMap.get(contact.public_id) || {};
+    contactMap.set(contact.public_id, { ...contact, ...existing, is_customer: existing.is_customer === true });
+  });
+  if (q?.customer_id && q?.customer && !contactMap.has(q.customer_id)) {
+    contactMap.set(q.customer_id, { ...q.customer, public_id: q.customer_id, is_customer: false });
+  }
+  const contacts = Array.from(contactMap.values()).sort((a, b) =>
+    String(a.name || "").localeCompare(String(b.name || ""), config.economic?.dateLocale || "en-GB"),
+  );
+  form.elements.customer_id.innerHTML =
+    `<option value="">${localeText("Select customer or enquiry contact", "Vælg kunde eller kontakt fra henvendelse")}</option>` +
+    contacts
+      .map((contact) => {
+        const suffix = contact.is_customer ? "" : ` · ${localeText("enquiry contact", "henvendelseskontakt")}`;
+        return `<option value="${escapeHtml(contact.public_id)}">${escapeHtml(contact.name || contact.email || localeText("Unnamed contact", "Kontakt uden navn"))}${escapeHtml(suffix)}</option>`;
+      })
+      .join("");
+
+  const leadOptions = leads
+    .map((lead) => {
+      const contactName = lead.contact?.name || lead.contact?.email || localeText("Unknown contact", "Ukendt kontakt");
+      const subject = lead.subject || localeText("Enquiry", "Henvendelse");
+      return `<option value="${escapeHtml(lead.public_id)}">${escapeHtml(subject)} · ${escapeHtml(contactName)} · ${escapeHtml(labelForStatus(lead.status))}</option>`;
+    })
+    .join("");
+  form.elements.lead_id.innerHTML = `<option value="">${localeText("None", "Ingen")}</option>${leadOptions}`;
+
+  const bindLead = (leadId, prefill = false) => {
+    const lead = leads.find((item) => item.public_id === leadId);
+    if (!lead) return;
+    const contact = lead.contact || {};
+    if (contact.public_id) form.elements.customer_id.value = contact.public_id;
+    if (!prefill) return;
+    if (!form.elements.title.value) form.elements.title.value = lead.subject || "";
+    CONTACT_ADDRESS_FIELDS.forEach((field) => {
+      const element = form.elements.namedItem(field);
+      if (element && !String(element.value || "").trim()) element.value = contact[field] || "";
+    });
+    if (!form.elements.introduction.value) form.elements.introduction.value = lead.description || "";
+  };
+
+  const selectedCustomerId = q?.customer_id || presetCustomerId || "";
+  if (selectedCustomerId) form.elements.customer_id.value = selectedCustomerId;
+  if (!q && presetLeadId) {
+    // Started from a specific enquiry: use exactly that one. It may be missing
+    // from the loaded list (archived, or beyond the first page), so add an
+    // option for it rather than silently falling back to a different enquiry.
+    if (!leads.some((lead) => lead.public_id === presetLeadId)) {
+      const label = activeLead?.public_id === presetLeadId
+        ? activeLead.subject || localeText("Enquiry", "Henvendelse")
+        : localeText("Enquiry", "Henvendelse");
+      form.elements.lead_id.insertAdjacentHTML(
+        "beforeend",
+        `<option value="${escapeHtml(presetLeadId)}">${escapeHtml(label)}</option>`,
+      );
+    }
+    form.elements.lead_id.value = presetLeadId;
+    bindLead(presetLeadId, true);
+  } else if (q?.lead_id && leads.some((lead) => lead.public_id === q.lead_id)) {
+    form.elements.lead_id.value = q.lead_id;
+    bindLead(q.lead_id, false);
+  } else if (!q && selectedCustomerId) {
+    // New quote started from a known customer (e.g. "Create quote" on the
+    // customer card): find that customer's own enquiry automatically
+    // instead of leaving "Linked enquiry" on "None" for the operator to
+    // hunt down manually.
+    const autoLead = findLeadForCustomer(selectedCustomerId);
+    if (autoLead) {
+      form.elements.lead_id.value = autoLead.public_id;
+      bindLead(autoLead.public_id, true);
+    }
+  }
+
+  form.elements.lead_id.onchange = () => bindLead(form.elements.lead_id.value, !q);
+  // Customer and linked enquiry stay in sync in both directions: picking a
+  // lead fills in its customer (bindLead, above), and picking a customer
+  // here automatically finds and selects that customer's own enquiry
+  // (falling back to "None" when the customer has no enquiry), rather than
+  // just clearing "Linked enquiry" and leaving the operator to hunt for it.
+  form.elements.customer_id.onchange = () => {
+    const customerId = form.elements.customer_id.value;
+    const selectedLead = leads.find((lead) => lead.public_id === form.elements.lead_id.value);
+    if (selectedLead?.contact?.public_id === customerId) return;
+    const autoLead = customerId ? findLeadForCustomer(customerId) : null;
+    if (autoLead) {
+      form.elements.lead_id.value = autoLead.public_id;
+      bindLead(autoLead.public_id, !q);
+    } else {
+      form.elements.lead_id.value = "";
+    }
+  };
+
+  fillQuoteOwnerOptions(form.elements.responsible, q?.responsible || "");
+  fillCountrySelects(form);
+  CONTACT_ADDRESS_FIELDS.forEach((field) => formValue(form, field, q?.[field]));
+  if (!q) applyDefaultCountry(form);
+  [
+    "title",
+    "quote_date",
+    "valid_until",
+    "introduction",
+    "payment_terms",
+    "terms",
+    "architect",
+    "contractor",
+  ].forEach((name) => {
+    form.elements[name].value =
+      q?.[name] ||
+      (name === "quote_date" ? new Date().toISOString().slice(0, 10) : "");
+  });
+  // A new quote starts from the company's quote-template defaults (Historik
+  // text and the phase/includes checklist); an existing quote keeps whatever
+  // it already has, even if empty, so re-opening a quote never silently
+  // reintroduces defaults the operator deliberately cleared.
+  const templateDefaults = quoteTemplateDefaults || {};
+  form.elements.history_text.value = q
+    ? q.history_text || ""
+    : templateDefaults.history_intro || "";
+  if (!q && !form.elements.introduction.value) {
+    form.elements.introduction.value = templateDefaults.offer_intro || "";
+  }
+  renderPhaseRepeater("#quote-phases", q ? q.phases || [] : templateDefaults.default_phases || []);
+  renderIncludeRepeater("#quote-includes", q ? q.includes || [] : templateDefaults.default_includes || []);
+  $("#quote-lines").innerHTML = (q?.lines?.length ? q.lines : [{}])
+    .map(quoteLineTemplate)
+    .join("");
+  const locked = q && q.status !== "draft";
+  Array.from(form.elements).forEach((element) => {
+    if (!["BUTTON"].includes(element.tagName) && element.name !== "public_id")
+      element.disabled = locked;
+  });
+  $("#add-quote-line").disabled = locked;
+  $("#add-quote-line-from-catalog").disabled = locked;
+  $("#add-quote-phase").disabled = locked;
+  $("#add-quote-include").disabled = locked;
+  $("#quote-document-upload").disabled = locked;
+  $("#quote-document-select").disabled = locked;
+  $("#quote-dialog-title").textContent = q
+    ? `${q.quote_number || localeText("Draft", "Kladde")} · ${q.title || localeText("Quote", "Tilbud")}`
+    : localeText("New quote", "Nyt tilbud");
+  $("#delete-quote").hidden = !q;
+  renderQuoteDocuments(q?.documents || [], locked);
+  renderQuoteJobs(q);
+  renderQuoteActions();
+  recalcQuote();
+}
+
+// --- Price catalog: quote-line picker + phase/includes repeaters (shared by
+// the quote dialog and the Settings "Quote letter template" card) ---
+
+async function ensurePriceCatalog(force = false) {
+  if (!force && priceCatalog.length) return priceCatalog;
+  try {
+    const data = await request("/price-catalog", { feedback: false });
+    priceCatalog = data.items || [];
+  } catch {
+    priceCatalog = priceCatalog || [];
+  }
+  return priceCatalog;
+}
+
+async function loadQuoteTemplateDefaults(force = false) {
+  if (!force && quoteTemplateDefaults) return quoteTemplateDefaults;
+  const data = await request("/quote-template", { feedback: false });
+  quoteTemplateDefaults = data.template || {};
+  return quoteTemplateDefaults;
+}
+
+function groupPriceCatalog(items) {
+  const groups = new Map();
+  items.forEach((item) => {
+    const key = item.category || localeText("Other", "Andet");
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  });
+  return groups;
+}
+
+// The price sheet's unit labels (stk., estm., T, m2, m, "pr. 10 cm", …) do not
+// all map 1:1 onto the quote line editor's fixed unit list, so anything that
+// isn't a direct match falls back to "fixed" (quantity × flat price), which
+// is always numerically correct regardless of the real-world unit label.
+function mapCatalogUnitToLineUnit(unit) {
+  const normalized = normalizedUnit(unit);
+  return lineUnits.some(([value]) => value === normalized) ? normalized : "fixed";
+}
+
+function renderPricePicker(filter = "") {
+  const container = $("#price-picker-results");
+  if (!container) return;
+  const needle = filter.trim().toLowerCase();
+  const items = priceCatalog.filter(
+    (item) =>
+      !needle ||
+      [item.name, item.category, item.unit].some((value) =>
+        String(value || "").toLowerCase().includes(needle),
+      ),
+  );
+  if (!items.length) {
+    container.innerHTML = `<p class="muted small">${escapeHtml(localeText("No matches.", "Ingen resultater."))}</p>`;
+    return;
+  }
+  container.innerHTML = Array.from(groupPriceCatalog(items).entries())
+    .map(
+      ([category, rows]) => `
+      <div class="price-picker-category">${escapeHtml(category)}</div>
+      ${rows
+        .map(
+          (item) => `
+        <button type="button" class="price-picker-item" data-price-item="${escapeHtml(item.public_id)}">
+          <span><span class="price-picker-name">${escapeHtml(item.name)}</span><br><span class="price-picker-meta">${escapeHtml(item.unit || "")}${item.flags ? " · " + escapeHtml(item.flags) : ""}</span></span>
+          <span class="price-picker-price">${escapeHtml(formatMoney(item.unit_price_minor || 0))}</span>
+        </button>`,
+        )
+        .join("")}`,
+    )
+    .join("");
+}
+
+async function openPricePicker() {
+  await ensurePriceCatalog();
+  const search = $("#price-picker-search");
+  if (search) search.value = "";
+  renderPricePicker();
+  $("#price-picker-dialog").showModal();
+}
+
+function addQuoteLineFromCatalogItem(item) {
+  $("#quote-lines").insertAdjacentHTML(
+    "beforeend",
+    quoteLineTemplate({
+      description: item.name,
+      quantity: 1,
+      unit: mapCatalogUnitToLineUnit(item.unit),
+      unit_price_minor: item.unit_price_minor,
+      discount_percent: 0,
+    }),
+  );
+  recalcQuote();
+}
+
+function phaseRowTemplate(phase = {}) {
+  return `<div class="quote-template-phase-row" data-phase-row><div class="phase-fields"><input type="text" data-field="title" placeholder="${escapeHtml(localeText("Phase title", "Fasetitel"))}" value="${escapeHtml(phase.title || "")}"><textarea data-field="description" rows="2" placeholder="${escapeHtml(localeText("Description", "Beskrivelse"))}">${escapeHtml(phase.description || "")}</textarea></div><button type="button" class="quote-template-remove" data-remove-row aria-label="Remove">×</button></div>`;
+}
+
+function includeRowTemplate(include = {}) {
+  return `<div class="quote-template-include-row" data-include-row><input type="checkbox" data-field="included" ${include.included ? "checked" : ""}><input type="text" data-field="label" placeholder="${escapeHtml(localeText("Item", "Punkt"))}" value="${escapeHtml(include.label || "")}"><button type="button" class="quote-template-remove" data-remove-row aria-label="Remove">×</button></div>`;
+}
+
+function renderPhaseRepeater(containerSelector, phases) {
+  const el = $(containerSelector);
+  if (!el) return;
+  el.innerHTML = (Array.isArray(phases) ? phases : []).map(phaseRowTemplate).join("");
+}
+
+function renderIncludeRepeater(containerSelector, includes) {
+  const el = $(containerSelector);
+  if (!el) return;
+  el.innerHTML = (Array.isArray(includes) ? includes : []).map(includeRowTemplate).join("");
+}
+
+function readPhaseRepeater(containerSelector) {
+  return $$(`${containerSelector} [data-phase-row]`)
+    .map((row) => ({
+      title: row.querySelector('[data-field="title"]').value.trim(),
+      description: row.querySelector('[data-field="description"]').value.trim(),
+    }))
+    .filter((phase) => phase.title);
+}
+
+function readIncludeRepeater(containerSelector) {
+  return $$(`${containerSelector} [data-include-row]`)
+    .map((row) => ({
+      label: row.querySelector('[data-field="label"]').value.trim(),
+      included: row.querySelector('[data-field="included"]').checked,
+    }))
+    .filter((include) => include.label);
+}
+
+// --- Settings: Price list admin card ---
+
+function priceCatalogRowTemplate(item) {
+  return `<tr data-price-row="${escapeHtml(item.public_id)}">
+    <td><input type="text" data-field="category" value="${escapeHtml(item.category || "")}"></td>
+    <td><input type="text" data-field="name" value="${escapeHtml(item.name || "")}"></td>
+    <td><input type="text" data-field="unit" value="${escapeHtml(item.unit || "")}"></td>
+    <td class="num"><input type="text" inputmode="decimal" data-field="unit_price" value="${escapeHtml(formatMoneyInput(item.unit_price_minor || 0))}"></td>
+    <td><input type="text" data-field="flags" class="price-catalog-flags" value="${escapeHtml(item.flags || "")}"></td>
+    <td><button type="button" class="price-catalog-remove" data-remove="${escapeHtml(item.public_id)}" aria-label="${escapeHtml(localeText("Delete", "Slet"))}">×</button></td>
+  </tr>`;
+}
+
+function renderPriceCatalogAdmin(items) {
+  const body = $("#price-catalog-rows");
+  if (!body) return;
+  body.innerHTML =
+    items.map(priceCatalogRowTemplate).join("") ||
+    `<tr><td colspan="6" class="muted small">${escapeHtml(localeText("No prices yet.", "Ingen priser endnu."))}</td></tr>`;
+}
+
+async function loadPriceCatalogAdmin() {
+  const items = await ensurePriceCatalog(true);
+  renderPriceCatalogAdmin(items);
+}
+
+// --- Settings: Quote letter template card ---
+
+async function loadQuoteTemplateAdmin() {
+  const template = await loadQuoteTemplateDefaults(true);
+  $("#template-history-intro").value = template.history_intro || "";
+  $("#template-offer-intro").value = template.offer_intro || "";
+  renderPhaseRepeater("#template-phases", template.default_phases || []);
+  renderIncludeRepeater("#template-includes", template.default_includes || []);
+}
+
+async function openQuote(id = null, presetCustomerId = "", presetLeadId = "") {
+  pendingQuoteDocuments = [];
+  $("#quote-error").hidden = true;
+  $("#quote-status").textContent = "Loading…";
+  $("#quote-dialog").showModal();
+  try {
+    if (presetCustomerId && customers.length === 0) await loadCustomers();
+    const needsTemplateDefaults = !id && !quoteTemplateDefaults;
+    const [quote] = await Promise.all([
+      id ? request(`/quotes/${id}`) : Promise.resolve(null),
+      ensureAssignableUsers(),
+      ensurePriceCatalog(),
+      needsTemplateDefaults ? loadQuoteTemplateDefaults() : Promise.resolve(null),
+      leads.length === 0 ? loadLeads() : Promise.resolve(null),
+    ]);
+    fillQuote(quote, presetCustomerId, presetLeadId);
+    $("#quote-status").textContent = "";
+  } catch (e) {
+    $("#quote-error").textContent = e.message;
+    $("#quote-error").hidden = false;
+  }
+}
+
+function renderQuoteDocuments(documents, locked = false) {
+  const saved = documents.map(
+    (d) =>
+      `<div class="document-row"><label><input type="checkbox" data-doc-include="${escapeHtml(d.public_id)}" ${d.include_on_send ? "checked" : ""} ${locked ? "disabled" : ""}> Attach</label><a href="${escapeHtml(DOCUMENT_BASE.replace("/invoices", "/quotes"))}/${escapeHtml(activeQuote.public_id)}/documents/${escapeHtml(d.public_id)}" target="_blank">${escapeHtml(d.filename)}</a><span>${Math.ceil(d.size_bytes / 1024)} KB</span>${locked ? "" : `<button type="button" class="text-button" data-doc-delete="${escapeHtml(d.public_id)}">Delete</button>`}</div>`,
+  );
+  const pending = pendingQuoteDocuments.map(
+    (d) =>
+      `<div class="document-row document-pending"><span>${d.status === "uploading" ? "Uploading" : d.status === "error" ? "Failed" : "Ready"}</span><strong>${escapeHtml(d.filename)}</strong><span>${Math.ceil(d.size_bytes / 1024)} KB</span><button type="button" class="text-button" data-temp-doc-delete="${escapeHtml(d.local_id)}">Delete</button>${d.error ? `<small class="error">${escapeHtml(d.error)}</small>` : ""}</div>`,
+  );
+  $("#quote-documents").innerHTML =
+    [...saved, ...pending].join("") ||
+    '<p class="muted small">No documents.</p>';
+}
+
+function renderQuoteJobs(quote) {
+  const section = $("#quote-jobs-section");
+  const target = $("#quote-job-list");
+  if (!section || !target) return;
+  const isWon = quote?.status === "won";
+  section.hidden = !isWon;
+  if (!isWon) {
+    target.innerHTML = "";
+    return;
+  }
+  const items = Array.isArray(quote?.jobs) ? quote.jobs : [];
+  target.innerHTML = items.length
+    ? items.map((job) => `<button type="button" class="quote-job-item" data-quote-job-id="${escapeHtml(job.public_id)}"><span><strong>${escapeHtml(job.job_number || "Job")}</strong><small>${escapeHtml(job.title || "")}</small></span><span><small>${escapeHtml(jobStatus[job.status] || job.status)} · ${Number(job.invoice_count || 0)} invoice(s)</small></span></button>`).join("")
+    : '<p class="muted small">No jobs have been created from this quote yet.</p>';
+}
+
+function renderQuoteActions() {
+  if (!activeQuote) {
+    $("#quote-lifecycle-actions").innerHTML = "";
+    return;
+  }
+  const actions =
+    activeQuote.status === "draft"
+      ? '<button type="button" data-quote-action="send">Mark as sent</button>'
+      : activeQuote.status === "sent"
+        ? '<button type="button" data-quote-action="won">Won</button><button type="button" class="secondary" data-quote-action="lost">Lost</button><button type="button" class="secondary" data-quote-action="expired">Expired</button><button type="button" class="secondary" data-quote-action="revision">New revision</button>'
+        : '<button type="button" class="secondary" data-quote-action="duplicate">Copy to draft</button>';
+  $("#quote-lifecycle-actions").innerHTML = actions;
+}
+
+async function saveQuote(close) {
+  const form = $("#quote-form"),
+    button = document.activeElement;
+  if (!(await confirmQuoteLead(form))) return;
+  $("#quote-error").hidden = true;
+  $("#quote-status").textContent = "Saving…";
+  if (button) button.disabled = true;
+  try {
+    const body = JSON.stringify(quotePayload(form));
+    activeQuote = await request(
+      activeQuote ? `/quotes/${activeQuote.public_id}` : "/quotes",
+      { method: activeQuote ? "PATCH" : "POST", body },
+    );
+    await Promise.allSettled(
+      pendingQuoteDocuments.map((document) => document.promise).filter(Boolean),
+    );
+    await loadQuotes();
+    const ready = pendingQuoteDocuments.filter(
+      (document) => document.status === "ready" && document.token,
+    );
+    if (ready.length) {
+      activeQuote.documents = await request(
+        `/quotes/${activeQuote.public_id}/documents/claim`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            tokens: ready.map((document) => document.token),
+          }),
+        },
+      );
+      pendingQuoteDocuments = pendingQuoteDocuments.filter(
+        (document) => !ready.includes(document),
+      );
+    }
+    if (close) $("#quote-dialog").close();
+    else fillQuote(await request(`/quotes/${activeQuote.public_id}`));
+    $("#quote-status").textContent = "Saved";
+  } catch (e) {
+    $("#quote-error").textContent = e.message;
+    $("#quote-error").hidden = false;
+    $("#quote-status").textContent = "";
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+
+function refreshNewInvoiceRelations() {
+  const form = $("#new-invoice-form");
+  const customerId = form.elements.customer_id.value;
+  const customerLeads = customerId
+    ? leads.filter((lead) => lead?.contact?.public_id === customerId)
+    : [];
+  const customerQuotes = customerId
+    ? quotes.filter((quote) => quote.customer_id === customerId)
+    : [];
+  const customerJobs = customerId
+    ? jobs.filter((job) => job.customer_id === customerId)
+    : [];
+  form.elements.lead_id.innerHTML =
+    '<option value="">No enquiry</option>' +
+    customerLeads
+      .map(
+        (lead) =>
+          `<option value="${lead.public_id}">${escapeHtml(lead.subject || lead.contact?.name || "Enquiry")}</option>`,
+      )
+      .join("");
+  form.elements.quote_id.innerHTML =
+    '<option value="">No quote</option>' +
+    customerQuotes
+      .map(
+        (quote) =>
+          `<option value="${quote.public_id}">${escapeHtml(quote.quote_number || quote.title || "Quote")}</option>`,
+      )
+      .join("");
+  form.elements.job_id.innerHTML =
+    '<option value="">No job</option>' +
+    customerJobs
+      .map(
+        (job) =>
+          `<option value="${job.public_id}">${escapeHtml(job.job_number || "Job")} · ${escapeHtml(job.title || "")}</option>`,
+      )
+      .join("");
+}
+
+async function openNewInvoiceDialog() {
+  await Promise.all([
+    customers.length ? Promise.resolve() : loadCustomers(),
+    leads.length ? Promise.resolve() : loadLeads(),
+    quotes.length ? Promise.resolve() : loadQuotes(),
+    jobs.length ? Promise.resolve() : loadJobs(),
+  ]);
+  const form = $("#new-invoice-form");
+  form.reset();
+  form.elements.customer_id.innerHTML =
+    '<option value="">Select customer</option>' +
+    customers
+      .map(
+        (customer) =>
+          `<option value="${customer.public_id}">${escapeHtml(customer.name || "Customer")}</option>`,
+      )
+      .join("");
+  refreshNewInvoiceRelations();
+  $("#new-invoice-error").hidden = true;
+  $("#new-invoice-dialog").showModal();
+}
+
+function invoiceLineTemplate(line = {}) {
+  const description = line.description || "";
+  const isText = String(line.type || line.line_type || "item") === "text";
+  if (isText) {
+    return `
+    <tr class="invoice-line invoice-text-line" data-line-type="text">
+      <td colspan="6"><textarea data-field="description" rows="2" aria-label="${escapeHtml(localeText("Invoice text", "Fakturatext"))}" placeholder="${escapeHtml(localeText("Text shown on the invoice without amount", "Tekst på fakturaen uden beløb"))}" required>${escapeHtml(description)}</textarea></td>
+      <td><button type="button" class="icon remove-line" aria-label="${escapeHtml(localeText("Remove text line", "Fjern tekstlinje"))}">×</button></td>
+    </tr>`;
+  }
+  const quantity =
+    line.quantity ||
+    new Intl.NumberFormat(config.economic?.dateLocale || "en-GB", { useGrouping: false, maximumFractionDigits: 3 }).format(Number(line.quantity_milli || 1000) / 1000);
+  const unitPrice = formatMoneyInput(line.unit_price_minor || 0);
+  const vatRate = Number(line.vat_rate ?? config.economic?.defaultVatRate ?? 0);
+  return `
+    <tr class="invoice-line" data-line-type="item">
+      <td><input data-field="description" value="${escapeHtml(description)}" aria-label="Description" required></td>
+      <td><input data-field="quantity" value="${escapeHtml(quantity)}" inputmode="decimal" aria-label="Quantity" required></td>
+      <td><select data-field="unit" aria-label="Unit" required>${unitOptions(line.unit)}</select></td>
+      <td><input data-field="unit_price" value="${escapeHtml(unitPrice)}" inputmode="decimal" aria-label="Price excl. VAT" required></td>
+      <td><select data-field="vat_rate" aria-label="VAT">${vatOptions(vatRate)}</select></td>
+      <td class="num line-total">${escapeHtml(formatMoney(line.line_total_minor || 0))}</td>
+      <td><button type="button" class="icon remove-line" aria-label="Remove line">×</button></td>
+    </tr>`;
+}
+
+function renderInvoiceLines(lines = []) {
+  const normalized = lines.length
+    ? lines
+    : [
+        {
+          description: "",
+          quantity: "1",
+          unit: "hours",
+          unit_price_minor: 0,
+          vat_rate: Number(config.economic?.defaultVatRate ?? 0),
+        },
+      ];
+  $("#invoice-lines").innerHTML = normalized.map(invoiceLineTemplate).join("");
+  recalculateInvoiceTotals();
+}
+
+function collectInvoiceLines() {
+  return [...document.querySelectorAll("#invoice-lines .invoice-line")].map(
+    (row) => {
+      const description = row.querySelector('[data-field="description"]').value.trim();
+      if (!description) throw new Error(localeText("All invoice lines must have a description.", "Alle fakturalinjer skal have en beskrivelse."));
+      if (row.dataset.lineType === "text") {
+        return { type: "text", description };
+      }
+      const quantity = row.querySelector('[data-field="quantity"]').value.trim();
+      const unitPriceMinor = parseMoneyToMinor(row.querySelector('[data-field="unit_price"]').value);
+      const vatRate = Number(row.querySelector('[data-field="vat_rate"]').value);
+      if (!Number.isFinite(parseQuantity(quantity))) throw new Error(localeText("The quantity must be greater than zero.", "Antallet skal være større end nul."));
+      if (!Number.isFinite(unitPriceMinor)) throw new Error(localeText("The unit price is invalid.", "Enhedsprisen er ugyldig."));
+      const unit = row.querySelector('[data-field="unit"]').value.trim();
+      if (!unit) throw new Error(localeText("The unit is required.", "Enhed er påkrævet."));
+      return {
+        type: "item",
+        description,
+        quantity,
+        unit,
+        unit_price_minor: unitPriceMinor,
+        vat_rate: vatRate,
+      };
+    },
+  );
+}
+
+function formatLifecycleDate(value) {
+  if (!value) return "";
+  const date = parseUtcDateTime(value);
+  if (!date) return String(value).slice(0, 10);
+  return new Intl.DateTimeFormat(uiDateLocale, {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }).format(date);
+}
+
+function renderInvoiceLifecycle(invoice) {
+  /*
+   * A cancelled invoice never reached "paid" - the credit note is what closed
+   * it. Lighting up "Betalt" in the stepper tells the user the money came in.
+   */
+  if (invoice?.credited && !invoice?.is_credit_note) {
+    const label = localeText("Credited", "Krediteret");
+    $("#invoice-lifecycle").innerHTML = ["draft", "finalized", "sent"]
+      .map(
+        (key, index) => `
+    <li class="lifecycle-step is-complete" data-status="${escapeHtml(key)}">
+      <div class="lifecycle-marker" aria-hidden="true">✓</div>
+      <div class="lifecycle-copy"><strong>${escapeHtml(labelForInvoiceStatus(key))}</strong><small></small></div>
+    </li>`,
+      )
+      .concat(`
+    <li class="lifecycle-step is-current" data-status="credited">
+      <div class="lifecycle-marker" aria-hidden="true">4</div>
+      <div class="lifecycle-copy"><strong>${escapeHtml(label)}</strong><small>${escapeHtml(localeText("Cancelled by a credit note", "Annulleret af en kreditnota"))}</small></div>
+    </li>`)
+      .join("");
+    return;
+  }
+  const stages =
+    Array.isArray(invoice.lifecycle) && invoice.lifecycle.length
+      ? invoice.lifecycle
+      : ["draft", "finalized", "sent", "paid"].map((key, index) => ({
+          key,
+          label: labelForInvoiceStatus(key),
+          state: key === invoice.status ? "current" : "upcoming",
+          reached: index === 0,
+          at: index === 0 ? invoice.created_at : null,
+        }));
+  $("#invoice-lifecycle").innerHTML = stages
+    .map(
+      (stage, index) => `
+    <li class="lifecycle-step is-${escapeHtml(stage.state || "upcoming")}" data-status="${escapeHtml(stage.key)}">
+      <div class="lifecycle-marker" aria-hidden="true">${stage.state === "complete" ? "✓" : escapeHtml(String(index + 1))}</div>
+      <div class="lifecycle-copy"><strong>${escapeHtml(stage.label || labelForInvoiceStatus(stage.key))}</strong><small>${escapeHtml(formatLifecycleDate(stage.at) || (stage.state === "current" ? "Aktuel status" : ""))}</small></div>
+    </li>`,
+    )
+    .join("");
+}
+
+function setInvoiceEditable(editable, invoice = null) {
+  const form = $("#invoice-form");
+  form
+    .querySelectorAll('input:not([type="hidden"]), textarea, select')
+    .forEach((field) => {
+      field.disabled = !editable;
+    });
+
+  // Electronic-delivery metadata may be added after finalisation without
+  // changing the booked invoice content. Full invoice fields only become
+  // editable again through the explicit reopen flow below.
+  const canEditElectronicDelivery =
+    !invoice?.is_credit_note &&
+    (editable || ["finalized", "sent"].includes(String(invoice?.status || "")));
+  if (canEditElectronicDelivery) {
+    form.querySelectorAll(".invoice-einvoice-section input").forEach((field) => {
+      field.disabled = false;
+    });
+  }
+  if (form.elements.e_invoice_att_person) {
+    form.elements.e_invoice_att_person.value = invoiceCustomerReference(form, invoice);
+    form.elements.e_invoice_att_person.readOnly = true;
+  }
+
+  $("#add-invoice-line").hidden = !editable;
+  $("#add-invoice-text-line").hidden = !editable;
+  document.querySelectorAll(".remove-line").forEach((button) => {
+    button.hidden = !editable;
+  });
+  $("#invoice-draft-actions").hidden = !editable;
+}
+
+function configureInvoiceActions(invoice) {
+  const nextButton = $("#invoice-next-status");
+  const labels = {
+    finalized: "Finalise invoice",
+    sent: "Mark as sent",
+    paid: "Mark as paid",
+  };
+  const nextStatus = invoice.next_status || null;
+  const canAdvanceDirectly =
+    ["finalized", "sent", "paid"].includes(nextStatus) &&
+    !(nextStatus === "finalized" && invoice.status !== "draft");
+  nextButton.hidden = !canAdvanceDirectly;
+  nextButton.dataset.status = canAdvanceDirectly ? nextStatus : "";
+  nextButton.textContent = labels[nextStatus] || "";
+
+  const finalized = ["finalized", "sent", "paid"].includes(invoice.status);
+  $("#invoice-download").hidden = !finalized;
+  const reopenButton = $("#invoice-reopen");
+  if (reopenButton) {
+    reopenButton.hidden = !Boolean(invoice.can_reopen);
+    reopenButton.title = invoice.can_reopen
+      ? localeText(
+          "Reopen this invoice for correction before it is sent or transferred to accounting.",
+          "Genåbn fakturaen for rettelse, før den sendes eller overføres til regnskab.",
+        )
+      : String(invoice.reopen_block_reason || "");
+  }
+  $("#duplicate-invoice").hidden = Boolean(invoice.is_credit_note);
+  $("#create-credit-note").hidden = Boolean(invoice.is_credit_note) || !["sent", "paid"].includes(invoice.status);
+}
+
+function populateInvoiceJobSelect(form, invoice, jobsError = null) {
+  const select = form.elements.job_id;
+  const selectedJobId = String(
+    invoice.job_id ||
+      invoice.job_public_id ||
+      invoice.origin?.job_public_id ||
+      "",
+  );
+  const invoiceCustomerId = String(
+    invoice.contact_public_id || invoice.owner?.contact_public_id || "",
+  );
+  const matchingJobs = jobs.filter(
+    (job) =>
+      String(
+        job.customer_id ||
+          job.contact_public_id ||
+          job.customer?.public_id ||
+          "",
+      ) === invoiceCustomerId,
+  );
+  if (
+    selectedJobId &&
+    !matchingJobs.some((job) => String(job.public_id || "") === selectedJobId)
+  ) {
+    matchingJobs.unshift({
+      public_id: selectedJobId,
+      job_number:
+        invoice.job_number ||
+        invoice.origin?.job_number ||
+        localeText("Linked job", "Tilknyttet opgave"),
+      title: invoice.origin?.job_title || invoice.origin?.subject || "",
+    });
+  }
+
+  const unavailableOption = jobsError
+    ? `<option value="" disabled>${escapeHtml(localeText("Job list unavailable — saved link preserved", "Opgavelisten kunne ikke indlæses — den gemte tilknytning er bevaret"))}</option>`
+    : "";
+  select.innerHTML =
+    `<option value="">${escapeHtml(localeText("No job", "Ingen opgave"))}</option>` +
+    matchingJobs
+      .map(
+        (job) =>
+          `<option value="${escapeHtml(String(job.public_id || ""))}">${escapeHtml(job.job_number || localeText("Job", "Opgave"))} · ${escapeHtml(job.title || "")}</option>`,
+      )
+      .join("") +
+    unavailableOption;
+  select.value = selectedJobId;
+
+  // A stale or partially loaded job collection must never blank a saved relation.
+  if (selectedJobId && select.value !== selectedJobId) {
+    select.insertAdjacentHTML(
+      "beforeend",
+      `<option value="${escapeHtml(selectedJobId)}">${escapeHtml(invoice.job_number || localeText("Linked job", "Tilknyttet opgave"))}</option>`,
+    );
+    select.value = selectedJobId;
+  }
+  select.dataset.loadState = jobsError ? "error" : "ready";
+  select.title = jobsError
+    ? localeText(
+        "The job list could not be refreshed. The saved linked job is preserved.",
+        localeText("The job list could not be reloaded. The saved job link is preserved.", "Opgavelisten kunne ikke genindlæses. Den gemte opgavetilknytning er bevaret."),
+      )
+    : "";
+}
+
+function fillInvoice(invoice, options = {}) {
+  activeInvoice = invoice;
+  const form = $("#invoice-form");
+  const customer = invoice.customer || {};
+  $("#invoice-eyebrow").textContent = invoiceDisplayStatusLabel(invoice);
+  $("#invoice-title").textContent =
+    invoice.invoice_number || `${invoice.is_credit_note ? localeText("Credit note draft", "Kreditnotakladde") : "Draft"} · ${customer.name || "kunde"}`;
+  $("#invoice-meta").textContent =
+    `${invoiceDisplayStatusLabel(invoice)} · created ${formatDateTime(invoice.created_at)}`;
+  if (invoice.partly_paid || (invoice.partly_credited && invoice.status !== "paid")) {
+    const parts = [];
+    if (Number(invoice.paid_minor || 0) > 0) parts.push(`${localeText("paid", "betalt")} ${formatMoney(invoice.paid_minor || 0)}`);
+    if (Number(invoice.credited_minor || 0) > 0) parts.push(`${localeText("credited", "krediteret")} ${formatMoney(invoice.credited_minor || 0)}`);
+    parts.push(`${localeText("still owed", "mangler")} ${formatMoney(invoice.outstanding_minor || 0)}`);
+    $("#invoice-meta").textContent += ` · ${parts.join(" · ")}`;
+  }
+  const ownerText = invoice.lead_public_id
+    ? `Owned by the customer · linked to enquiry: ${invoice.origin?.subject || "enquiry"}`
+    : "Owned by the customer · no enquiry reference";
+  $("#invoice-owner").textContent = ownerText;
+  formValue(form, "public_id", invoice.public_id);
+  formValue(form, "customer_name", customer.name);
+  formValue(form, "customer_email", customer.email);
+  fillCountrySelects(form);
+  ["billing_address", "billing_street", "billing_postcode", "billing_city", "billing_country"].forEach(
+    (field) => formValue(form, field, customer[field]),
+  );
+  populateInvoiceJobSelect(form, invoice, options.jobsError || null);
+  formValue(form, "invoice_date", invoice.invoice_date);
+  formValue(form, "payment_terms", invoice.payment_terms || "custom");
+  formValue(form, "due_date", invoice.due_date);
+  formValue(form, "note", invoice.note);
+  const eInvoice = invoice.e_invoice || {};
+  if (form.elements.e_invoice_enabled) form.elements.e_invoice_enabled.checked = Boolean(eInvoice.enabled);
+  formValue(form, "e_invoice_ean", eInvoice.ean || "");
+  formValue(form, "e_invoice_att_person", String(customer.name || eInvoice.att_person || "").trim());
+  formValue(form, "e_invoice_order_reference", eInvoice.order_reference || "");
+  renderInvoiceLines(invoice.lines || []);
+  renderInvoiceLifecycle(invoice);
+  renderInvoiceTimeline(invoice.timeline || []);
+  setInvoiceEditable(
+    Boolean(invoice.is_editable ?? invoice.status === "draft"),
+    invoice,
+  );
+  configureInvoiceActions(invoice);
+  $("#invoice-loading").hidden = true;
+  form.hidden = false;
+  // The preview only renders once the form is visible (renderInvoicePreview
+  // bails while it is hidden, which is the case throughout fillInvoice).
+  renderInvoicePreview();
+}
+
+async function openInvoice(publicId, prefetched = null, options = {}) {
+  const dialog = $("#invoice-dialog");
+  const form = $("#invoice-form");
+  form.hidden = true;
+  $("#invoice-loading").hidden = false;
+  $("#invoice-loading").textContent = localeText(
+    "Loading invoice and linked jobs…",
+    localeText("Loading invoice and linked jobs…", "Indlæser faktura og tilknyttede opgaver…"),
+  );
+  $("#invoice-error").hidden = true;
+  $("#invoice-save-status").textContent = "";
+  activeInvoiceWasCreatedInSession = Boolean(options.newDraft);
+  if (!dialog.open) dialog.showModal();
+  try {
+    let jobsError = null;
+    const invoicePromise = request(`/invoices/${publicId}`).catch(
+      (exception) => {
+        if (prefetched) return prefetched;
+        throw exception;
+      },
+    );
+    const jobsPromise = request("/jobs")
+      .then((data) => {
+        jobs = data.items || [];
+        return jobs;
+      })
+      .catch((exception) => {
+        jobsError = exception;
+        return jobs;
+      });
+    const invoice = await invoicePromise;
+    await jobsPromise;
+    fillInvoice(invoice, { jobsError });
+  } catch (exception) {
+    $("#invoice-loading").textContent = exception.message;
+  }
+}
+
+function detailPayload(form) {
+  const raw = Object.fromEntries(new FormData(form));
+  return {
+    contact: readContactFields(form),
+    status: raw.status,
+    source: raw.source,
+    responsible_user_ids: selectedResponsibleUserIds(form.elements.responsible_user_ids),
+    subject: raw.subject,
+    description: raw.description,
+    estimated_value: raw.estimated_value,
+    estimated_value_note: raw.estimated_value_note,
+  };
+}
+
+// True when this (still open) enquiry's contact already exists as an
+// established customer in the register — i.e. the contact became a customer
+// through a *different* enquiry, not through this one becoming Won. Used to
+// flag likely-duplicate enquiries (typically ones a returning customer
+// submitted again through the website form) so staff can spot them instead
+// of quietly working two disconnected records for the same customer.
+function leadFlagsExistingCustomer(lead) {
+  const contactStatus = lead?.contact?.status || "prospect";
+  const status = normalizeStatus(lead?.status) || "new";
+  return contactStatus === "customer" && status !== "won" && status !== "lost";
+}
+
+function updateResponsibleRequirement(form, warningEl) {
+  const hasResponsible = selectedResponsibleUserIds(form.elements.responsible_user_ids).length > 0;
+  if (warningEl) warningEl.hidden = hasResponsible;
+  form.querySelectorAll('button[type="submit"]').forEach((button) => {
+    button.disabled = !hasResponsible;
+  });
+  return hasResponsible;
+}
+
+async function saveLead(form, shouldClose) {
+  const raw = Object.fromEntries(new FormData(form));
+  const error = $("#detail-error");
+  error.hidden = true;
+  $("#detail-save-status").textContent = "Saving…";
+  try {
+    const lead = await request(`/leads/${raw.public_id}`, {
+      method: "PATCH",
+      body: JSON.stringify(detailPayload(form)),
+    });
+    fillDetail(lead);
+    $("#detail-save-status").textContent = "Saved";
+    await Promise.all([loadLeads(), loadCustomers()]);
+    if (shouldClose) $("#detail-dialog").close();
+  } catch (exception) {
+    $("#detail-save-status").textContent = "";
+    error.textContent = exception.message;
+    error.hidden = false;
+  }
+}
+
+async function refreshOpenCustomerCard() {
+  const dialog = $("#customer-dialog");
+  const customerId = activeCustomer?.customer?.public_id;
+  if (!dialog?.open || !customerId) return;
+  try {
+    fillCustomer(await request(`/customers/${customerId}`));
+  } catch {
+    // The invoice operation already succeeded; a background refresh must not mask it.
+  }
+}
+
+async function refreshOpenJobCard() {
+  const dialog = $("#job-dialog");
+  const jobId = activeJob?.public_id;
+  if (!dialog?.open || !jobId) return;
+  try {
+    activeJob = await request(`/jobs/${jobId}`);
+    renderJobInvoices(Array.isArray(activeJob?.invoices) ? activeJob.invoices : []);
+    renderJobTimeline(activeJob?.timeline || []);
+  } catch {
+    // The invoice operation already succeeded; a background refresh must not mask it.
+  }
+}
+
+function invoiceCustomerReference(form = $("#invoice-form"), invoice = activeInvoice) {
+  const formName = String(form?.elements?.customer_name?.value || "").trim();
+  const snapshotName = String(invoice?.customer?.name || "").trim();
+  return formName || snapshotName;
+}
+
+function syncInvoiceCustomerReference(form = $("#invoice-form")) {
+  if (form?.elements?.e_invoice_att_person) {
+    form.elements.e_invoice_att_person.value = invoiceCustomerReference(form);
+  }
+}
+
+function invoiceDraftPayload(form) {
+  const raw = Object.fromEntries(new FormData(form));
+  return {
+    customer: {
+      ...readContactFields(form),
+      name: raw.customer_name,
+      email: raw.customer_email,
+    },
+    invoice_date: raw.invoice_date,
+    payment_terms: raw.payment_terms,
+    due_date: raw.due_date,
+    note: raw.note,
+    job_id: raw.job_id,
+    e_invoice: {
+      enabled: Boolean(form.elements.e_invoice_enabled?.checked),
+      ean: String(raw.e_invoice_ean || "").replace(/\D+/g, ""),
+      att_person: invoiceCustomerReference(form),
+      order_reference: raw.e_invoice_order_reference || "",
+    },
+    lines: collectInvoiceLines(),
+  };
+}
+
+async function saveInvoice(form, shouldClose) {
+  if (!activeInvoice || activeInvoice.status !== "draft") return activeInvoice;
+  const raw = Object.fromEntries(new FormData(form));
+  const error = $("#invoice-error");
+  const buttons = Array.from(form.querySelectorAll('button[type="submit"]'));
+  error.hidden = true;
+  buttons.forEach((button) => (button.disabled = true));
+  $("#invoice-save-status").textContent = "Saving…";
+  try {
+    const invoice = await request(`/invoices/${raw.public_id}`, {
+      method: "PATCH",
+      body: JSON.stringify(invoiceDraftPayload(form)),
+    });
+    fillInvoice(invoice);
+    activeInvoiceWasCreatedInSession = false;
+    $("#invoice-save-status").textContent = "Saved";
+    await Promise.all([
+      loadInvoices(),
+      loadCustomers(),
+      refreshOpenCustomerCard(),
+      refreshOpenJobCard(),
+    ]);
+    if (shouldClose) {
+      $("#invoice-dialog").close();
+      setView("invoices");
+    }
+    return invoice;
+  } catch (exception) {
+    $("#invoice-save-status").textContent = "";
+    error.textContent = exception.message;
+    error.hidden = false;
+    return null;
+  } finally {
+    buttons.forEach((button) => (button.disabled = false));
+  }
+}
+
+/** The fee percentage as the interface writes numbers, for the hint line. */
+function formatNumberForHelp(value) {
+  return new Intl.NumberFormat(uiDateLocale, { maximumFractionDigits: 2 }).format(Number(value) || 0);
+}
+
+/**
+ * What was actually paid, and what it cost, when a payment is entered by hand.
+ *
+ * Marking an invoice paid used to record method "unknown" with no fee. The
+ * report groups turnover by payment method, so every hand-entered payment piled
+ * up under "not specified", and the fee - real money, on a MobilePay payment
+ * around one per cent - was never counted at all, which made the net figure too
+ * high and the fee coverage too low.
+ *
+ * Payments the MobilePay plugin captured come with their real fee from Vipps
+ * and never reach this dialog. The ones that do are the payments no integration
+ * can see: a bank transfer, cash, or money sent straight to the MobilePay
+ * number. For those the agreement's rate is the best answer available, so it is
+ * offered and can be corrected.
+ *
+ * Resolves to the payment payload, or null when the person backs out.
+ */
+function askInvoicePaymentDetails(totalMinor, outstandingMinor = null) {
+  const dialog = $("#invoice-paid-dialog");
+  const method = $("#invoice-paid-method");
+  const fee = $("#invoice-paid-fee");
+  const help = $("#invoice-paid-fee-help");
+  const error = $("#invoice-paid-error");
+  const confirmButton = $("#confirm-invoice-paid");
+  const cancelButton = $("#cancel-invoice-paid");
+  const closeButton = $("#close-invoice-paid");
+  /*
+   * A half-applied update - new script, old template - must not strand the
+   * invoice. Without every part of the dialog the old behaviour is the right
+   * fallback: record the payment without a method rather than throw inside the
+   * click handler, where nothing catches it and the status silently never moves.
+   */
+  if (!dialog || !method || !fee || !help || !error || !confirmButton || !cancelButton || !closeButton) {
+    return Promise.resolve({ method: "unknown" });
+  }
+
+  const owed = Math.max(0, Number(outstandingMinor ?? totalMinor) || 0);
+  const gross = owed;
+  const amount = $("#invoice-paid-amount");
+  const amountHelp = $("#invoice-paid-amount-help");
+  const shownMoney = (minor) => {
+    const text = (minor / 100).toFixed(2);
+    return isDanishLocale ? text.replace(".", ",") : text;
+  };
+  if (amount) amount.value = shownMoney(owed);
+  if (amountHelp) {
+    amountHelp.textContent = owed < (Number(totalMinor) || 0)
+      ? localeText(`Still owed: ${formatMoney(owed)} of ${formatMoney(Number(totalMinor) || 0)}. Enter less for a part payment.`, `Mangler: ${formatMoney(owed)} af ${formatMoney(Number(totalMinor) || 0)}. Skriv et mindre beløb ved delbetaling.`)
+      : localeText("Enter less than the full amount for a part payment.", "Skriv et mindre beløb ved delbetaling.");
+  }
+  const percent = Math.max(0, Math.min(100, Number(companySettings?.manual_mobilepay_fee_percent ?? 0.99) || 0));
+
+  // Only MobilePay has a rate we know. Everything else starts blank rather than
+  // with a guess, because a wrong fee is worse than a missing one.
+  const suggest = () => {
+    if (method.value === "mobilepay" && percent > 0) {
+      /*
+       * Minor units throughout: a percentage of an amount in oere is still
+       * oere, and rounding once at the end avoids the half-oere tie that
+       * rounding twice produces.
+       *
+       * Written in the same notation the field is read back in. A Danish
+       * install parses "." as a thousands separator, so offering "148.50" and
+       * reading it back would record 14.850,00 kr - a hundred times the fee.
+       */
+      const minorFee = Math.round((gross * percent) / 100);
+      const shown = (minorFee / 100).toFixed(2);
+      fee.value = isDanishLocale ? shown.replace(".", ",") : shown;
+      help.textContent = `${localeText("Suggested", "Foreslået")}: ${formatNumberForHelp(percent)} % ${localeText("of", "af")} ${formatMoney(gross)}`;
+    } else {
+      fee.value = "";
+      help.textContent = localeText("Leave empty if there was no fee.", "Lad feltet stå tomt, hvis der ikke var et gebyr.");
+    }
+  };
+
+  method.value = "bank_transfer";
+  error.hidden = true;
+  suggest();
+
+  return new Promise((resolve) => {
+    const finish = (value) => {
+      method.removeEventListener("change", suggest);
+      confirmButton.removeEventListener("click", onConfirm);
+      cancelButton.removeEventListener("click", onCancel);
+      closeButton.removeEventListener("click", onCancel);
+      dialog.removeEventListener("cancel", onCancel);
+      dialog.close();
+      resolve(value);
+    };
+    const onConfirm = () => {
+      const payload = { method: method.value };
+      if (amount && owed > 0) {
+        const rawAmount = String(amount.value).trim();
+        const paidMinor = /\d/.test(rawAmount) ? parseMoneyToMinor(rawAmount) : NaN;
+        if (!Number.isFinite(paidMinor) || paidMinor < 1) {
+          error.textContent = localeText("Enter the amount that was paid.", "Skriv det beløb, der blev betalt.");
+          error.hidden = false;
+          return;
+        }
+        if (paidMinor > owed) {
+          error.textContent = localeText(`The amount is more than what is owed (${formatMoney(owed)}).`, `Beløbet er større end det, der mangler (${formatMoney(owed)}).`);
+          error.hidden = false;
+          return;
+        }
+        payload.amount_minor = paidMinor;
+      }
+      /*
+       * Parsed the same way as every other amount in the app, through
+       * parseMoneyToMinor. A type="number" input hands back an empty string for
+       * anything the browser will not parse, so a Danish "148,50" would have
+       * arrived here as "" and been recorded as no fee at all - silently, with
+       * the number still sitting in the field.
+       */
+      const raw = String(fee.value).trim();
+      if (raw !== "") {
+        // normalizeLocalizedNumber strips everything that is not a digit, so
+        // "abc" would otherwise reach Number("") and be recorded as a fee of
+        // zero rather than refused.
+        const minor = /\d/.test(raw) ? parseMoneyToMinor(raw) : NaN;
+        if (!Number.isFinite(minor) || minor < 0) {
+          error.textContent = localeText("The fee is not a valid amount.", "Gebyret er ikke et gyldigt beløb.");
+          error.hidden = false;
+          return;
+        }
+        if (minor > gross) {
+          error.textContent = localeText("The fee cannot exceed the invoice total.", "Gebyret kan ikke overstige fakturabeløbet.");
+          error.hidden = false;
+          return;
+        }
+        payload.fee_minor = minor;
+      }
+      finish(payload);
+    };
+    const onCancel = (event) => {
+      if (event) event.preventDefault();
+      finish(null);
+    };
+    method.addEventListener("change", suggest);
+    confirmButton.addEventListener("click", onConfirm);
+    cancelButton.addEventListener("click", onCancel);
+    closeButton.addEventListener("click", onCancel);
+    dialog.addEventListener("cancel", onCancel);
+    dialog.showModal();
+  });
+}
+
+/**
+ * A part payment: recorded against the invoice, which stays open for the
+ * rest. Separate from the status change - the invoice does not move to paid.
+ */
+async function registerPartInvoicePayment(invoiceId, details) {
+  const status = $("#invoice-save-status");
+  const error = $("#invoice-error");
+  if (error) error.hidden = true;
+  if (status) status.textContent = localeText("Recording the part payment…", "Registrerer delbetalingen…");
+  try {
+    const invoice = await request(`/invoices/${invoiceId}/payments`, {
+      method: "POST",
+      body: JSON.stringify({ amount_minor: details.amount_minor, method: details.method, fee_minor: details.fee_minor }),
+      timeoutMs: 9000,
+    });
+    fillInvoice(invoice);
+    if (status) {
+      status.textContent = invoice?.status === "paid"
+        ? localeText("Status updated", "Status opdateret")
+        : localeText(`Part payment recorded — ${formatMoney(invoice?.outstanding_minor || 0)} still owed`, `Delbetaling registreret — ${formatMoney(invoice?.outstanding_minor || 0)} mangler`);
+    }
+    await Promise.allSettled([loadInvoices(), loadCustomers(), refreshOpenCustomerCard(), refreshOpenJobCard()]);
+    if (details.method === "bank_transfer" && typeof offerDineroBooking === "function") await offerDineroBooking(invoiceId);
+  } catch (e) {
+    if (status) status.textContent = "";
+    if (error) {
+      error.textContent = e.message;
+      error.hidden = false;
+    }
+  }
+}
+
+async function advanceInvoiceLifecycle() {
+  if (invoiceTransitionInProgress || !activeInvoice?.public_id || !activeInvoice.next_status) return;
+  const invoiceId = activeInvoice.public_id;
+  const targetStatus = activeInvoice.next_status;
+  const confirmations = {
+    finalized: localeText(
+      "Finalise the invoice? It will receive an invoice number and can no longer be edited.",
+      localeText("Finalise the invoice? It will get an invoice number and can no longer be edited.", "Færdiggør fakturaen? Den får et fakturanummer og kan ikke længere redigeres."),
+    ),
+    sent: localeText("Mark the invoice as sent?", "Markér fakturaen som sendt?"),
+    paid: localeText("Mark the invoice as paid?", "Markér fakturaen som betalt?"),
+  };
+  let paymentDetails = null;
+  if (targetStatus === "paid") {
+    // The payment dialog is the confirmation for this step; a second prompt on
+    // top of it would only be one more thing to click through.
+    paymentDetails = await askInvoicePaymentDetails(activeInvoice?.total_minor || 0, activeInvoice?.outstanding_minor ?? activeInvoice?.total_minor ?? 0);
+    if (paymentDetails === null) return;
+    const owedNow = Number(activeInvoice?.outstanding_minor ?? activeInvoice?.total_minor ?? 0);
+    if (paymentDetails.amount_minor && paymentDetails.amount_minor < owedNow) {
+      await registerPartInvoicePayment(invoiceId, paymentDetails);
+      return;
+    }
+    delete paymentDetails.amount_minor;
+  } else if (!window.confirm(confirmations[targetStatus] || localeText("Update invoice status?", "Opdatér fakturastatus?"))) {
+    return;
+  }
+
+  const error = $("#invoice-error");
+  const nextButton = $("#invoice-next-status");
+  invoiceTransitionInProgress = true;
+  error.hidden = true;
+  nextButton.disabled = true;
+  document.querySelectorAll("#invoice-dialog button").forEach((button) => (button.disabled = true));
+  $("#invoice-save-status").textContent = localeText("Updating status…", "Opdaterer status…");
+  try {
+    const body = { status: targetStatus };
+    if (targetStatus === "finalized") body.draft = invoiceDraftPayload($("#invoice-form"));
+    if (targetStatus === "paid" && paymentDetails) body.payment = paymentDetails;
+    const invoice = await request(`/invoices/${invoiceId}/transition`, {
+      method: "POST",
+      body: JSON.stringify(body),
+      timeoutMs: 9000,
+    });
+    if (String(invoice?.status || "") !== targetStatus) {
+      throw new Error(localeText("The invoice status was not confirmed by the server.", "Serveren bekræftede ikke fakturastatussen."));
+    }
+    activeInvoiceWasCreatedInSession = false;
+    fillInvoice(invoice);
+    $("#invoice-save-status").textContent =
+      targetStatus === "finalized"
+        ? localeText("Invoice finalised", "Fakturaen er færdiggjort")
+        : localeText("Status updated", "Status opdateret");
+    if (targetStatus === "finalized") $("#invoice-dialog").close();
+    await Promise.allSettled([
+      loadInvoices(),
+      loadLeads(),
+      loadCustomers(),
+      refreshOpenCustomerCard(),
+      refreshOpenJobCard(),
+    ]);
+  } catch (exception) {
+    $("#invoice-save-status").textContent = "";
+    try {
+      const latest = await request(`/invoices/${invoiceId}`, { feedback: false, timeoutMs: 4000 });
+      if (String(latest?.status || "") === targetStatus) {
+        activeInvoiceWasCreatedInSession = false;
+        fillInvoice(latest);
+        if (targetStatus === "finalized") $("#invoice-dialog").close();
+        await Promise.allSettled([loadInvoices(), loadLeads(), loadCustomers()]);
+        showToast(localeText("The invoice was finalised successfully.", "Fakturaen blev færdiggjort."), "success");
+        return;
+      }
+    } catch {
+      // Preserve the original transition error when reconciliation is unavailable.
+    }
+    error.textContent = exception.message;
+    error.hidden = false;
+    error.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  } finally {
+    invoiceTransitionInProgress = false;
+    configureInvoiceActions(activeInvoice || {});
+    document.querySelectorAll("#invoice-dialog button").forEach((button) => {
+      button.disabled = false;
+    });
+  }
+}
+
+async function persistElectronicDeliveryMetadataForDocument() {
+  if (
+    !activeInvoice?.public_id ||
+    activeInvoice.is_credit_note ||
+    !["finalized", "sent"].includes(String(activeInvoice.status || ""))
+  ) return activeInvoice;
+
+  const form = $("#invoice-form");
+  const enabled = Boolean(form.elements.e_invoice_enabled?.checked);
+  const ean = String(form.elements.e_invoice_ean?.value || "").replace(/\D+/g, "");
+  const orderReference = String(form.elements.e_invoice_order_reference?.value || "").trim();
+  if (enabled && !/^\d{13}$/.test(ean)) {
+    throw new Error(localeText("EAN/GLN must contain exactly 13 digits.", "EAN/GLN skal bestå af præcis 13 cifre."));
+  }
+
+  const current = activeInvoice.e_invoice || {};
+  const unchanged =
+    Boolean(current.enabled) === enabled &&
+    String(current.ean || "").replace(/\D+/g, "") === ean &&
+    String(current.order_reference || "").trim() === orderReference &&
+    String(current.att_person || (enabled ? invoiceCustomerReference(form) : "")) === (enabled ? invoiceCustomerReference(form) : "");
+  if (unchanged) return activeInvoice;
+
+  const updated = await request(`/invoices/${encodeURIComponent(activeInvoice.public_id)}/electronic-delivery`, {
+    method: "PATCH",
+    body: JSON.stringify({
+      e_invoice: {
+        enabled,
+        ean,
+        att_person: invoiceCustomerReference(form),
+        order_reference: orderReference,
+      },
+    }),
+    feedback: false,
+  });
+  fillInvoice(updated);
+  return updated;
+}
+
+function invoiceDocumentUrl(mode) {
+  if (!activeInvoice?.public_id) return "";
+  return `${DOCUMENT_BASE}/${encodeURIComponent(activeInvoice.public_id)}/${mode}/`;
+}
+
+async function previewActiveInvoice() {
+  if (!activeInvoice?.public_id) return;
+  const popup = window.open("about:blank", "_blank");
+  if (!popup) {
+    $("#invoice-error").textContent =
+      "The browser blocked the PDF window. Allow pop-ups and try again.";
+    $("#invoice-error").hidden = false;
+    return;
+  }
+  try {
+    if (activeInvoice.status === "draft") {
+      const saved = await saveInvoice($("#invoice-form"), false);
+      if (!saved) {
+        popup.close();
+        return;
+      }
+    } else {
+      await persistElectronicDeliveryMetadataForDocument();
+    }
+    popup.location.href = invoiceDocumentUrl("preview");
+  } catch (exception) {
+    popup.close();
+    $("#invoice-error").textContent = exception.message;
+    $("#invoice-error").hidden = false;
+  }
+}
+
+async function downloadActiveInvoice() {
+  const error = $("#invoice-error");
+  if (error) error.hidden = true;
+  try {
+    if (activeInvoice?.status === "draft") {
+      const saved = await saveInvoice($("#invoice-form"), false);
+      if (!saved) return;
+    } else {
+      await persistElectronicDeliveryMetadataForDocument();
+    }
+    const url = invoiceDocumentUrl("download");
+    if (!url) return;
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } catch (exception) {
+    if (error) {
+      error.textContent = exception.message;
+      error.hidden = false;
+      error.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }
+}
+
+
+async function createCreditNoteFromActiveInvoice() {
+  if (!activeInvoice?.public_id || activeInvoice.is_credit_note) return;
+  const ok = window.confirm(localeText(
+    `Create a credit note for ${activeInvoice.invoice_number || "this invoice"}? You can adjust the lines before finalising.`,
+    `Opret kreditnota til ${activeInvoice.invoice_number || "denne faktura"}? Du kan rette linjerne før færdiggørelse.`
+  ));
+  if (!ok) return;
+  const button = $("#create-credit-note");
+  button.disabled = true;
+  try {
+    const creditNote = await request(`/invoices/${activeInvoice.public_id}/credit-note`, { method: "POST" });
+    await openInvoice(creditNote.public_id, creditNote, { newDraft: true });
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function reopenActiveInvoice() {
+  if (!activeInvoice?.public_id || !activeInvoice.can_reopen) return;
+  const number = activeInvoice.invoice_number || localeText("this invoice", "denne faktura");
+  const ok = window.confirm(
+    localeText(
+      `Reopen ${number} for correction? The invoice number is kept. This is only allowed because the invoice has not been sent or transferred to accounting.`,
+      `Genåbn ${number} for rettelse? Fakturanummeret beholdes. Det er kun muligt, fordi fakturaen ikke er sendt eller overført til regnskab.`,
+    ),
+  );
+  if (!ok) return;
+
+  const button = $("#invoice-reopen");
+  const error = $("#invoice-error");
+  error.hidden = true;
+  if (button) button.disabled = true;
+  $("#invoice-save-status").textContent = localeText("Reopening invoice…", "Genåbner faktura…");
+  try {
+    const invoice = await request(`/invoices/${encodeURIComponent(activeInvoice.public_id)}/reopen`, {
+      method: "POST",
+      body: "{}",
+    });
+    activeInvoiceWasCreatedInSession = false;
+    fillInvoice(invoice);
+    $("#invoice-save-status").textContent = localeText(
+      "Invoice reopened - correct it and finalise again.",
+      "Fakturaen er genåbnet - ret den og færdiggør den igen.",
+    );
+    showToast(
+      localeText(
+        "The invoice was reopened without changing its invoice number.",
+        "Fakturaen blev genåbnet uden at ændre fakturanummeret.",
+      ),
+      "success",
+    );
+    await Promise.allSettled([loadInvoices(), loadCustomers(), refreshOpenCustomerCard(), refreshOpenJobCard()]);
+  } catch (exception) {
+    $("#invoice-save-status").textContent = "";
+    error.textContent = exception.message;
+    error.hidden = false;
+    error.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  } finally {
+    if (button) button.disabled = false;
+    if (activeInvoice) configureInvoiceActions(activeInvoice);
+  }
+}
+
+async function duplicateActiveInvoice() {
+  if (!activeInvoice?.public_id) return;
+  const button = $("#duplicate-invoice");
+  const error = $("#invoice-error");
+  error.hidden = true;
+  button.disabled = true;
+  button.textContent = "Copying…";
+  try {
+    const invoice = await request(
+      `/invoices/${activeInvoice.public_id}/duplicate`,
+      { method: "POST", body: "{}" },
+    );
+    await Promise.all([loadInvoices(), loadCustomers()]);
+    activeInvoiceWasCreatedInSession = true;
+    fillInvoice(invoice);
+    $("#invoice-save-status").textContent = localeText("New draft created", "Ny kladde oprettet");
+  } catch (exception) {
+    error.textContent = exception.message;
+    error.hidden = false;
+  } finally {
+    button.disabled = false;
+    button.textContent = "Copy to new draft";
+  }
+}
+
+/*
+ * Finalised invoices are kept on purpose, and the ordinary delete route refuses
+ * them. Setting the system up produces test invoices that must not follow the
+ * company into production, though, and there is no way back to draft - so an
+ * administrator may remove one that never left the building. The server decides:
+ * it refuses anything transferred to accounting or emailed to a customer. This
+ * only decides whether to offer it.
+ */
+function isPurgeableTestInvoice() {
+  return Boolean(
+    currentUser?.is_admin &&
+      activeInvoice?.public_id &&
+      activeInvoice.status !== "draft",
+  );
+}
+
+/*
+ * The server refuses an invoice emailed to an address it does not recognise,
+ * and names it - your own private address looks exactly like a customer's from
+ * the inside. Only the administrator can tell them apart, so it asks once and
+ * sends the answer back with the second attempt, where it is kept in the record
+ * of the removal.
+ */
+async function sendPurgeRequest(id) {
+  let acknowledged = [];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let unknownRecipients = null;
+    try {
+      return await request(`/purge/invoices/${id}`, {
+        method: "DELETE",
+        body: JSON.stringify({ acknowledged_recipients: acknowledged }),
+        // The first attempt is expected to fail on an unknown recipient, so it
+        // must not raise a toast the user then has to make sense of.
+        feedback: attempt > 0,
+        successMessage: localeText(
+          "The test invoice was removed.",
+          "Testfakturaen blev fjernet.",
+        ),
+        onErrorData: (errorData) => {
+          if (errorData?.code === "nimble_ltc_purge_recipients") {
+            unknownRecipients = errorData?.data?.recipients || [];
+          }
+        },
+      });
+    } catch (exception) {
+      if (!unknownRecipients || unknownRecipients.length === 0) throw exception;
+      const list = unknownRecipients.join(", ");
+      const accepted = window.confirm(
+        localeText(
+          `This invoice was emailed to ${list}.\n\nThat is not one of the company's own addresses, so it may have gone to a customer. If it is your own address, and no customer ever received this invoice, confirm to remove it anyway. The address is kept in the record of the removal.`,
+          `Denne faktura er sendt på mail til ${list}.\n\nDet er ikke en af firmaets egne adresser, så den kan være gået til en kunde. Er det din egen adresse, og har ingen kunde modtaget fakturaen, så bekræft for at fjerne den alligevel. Adressen gemmes i registreringen af sletningen.`,
+        ),
+      );
+      if (!accepted) return null;
+      acknowledged = unknownRecipients;
+    }
+  }
+  return null;
+}
+
+async function purgeTestInvoice(reload = []) {
+  const id = activeInvoice?.public_id;
+  const number = String(activeInvoice?.invoice_number || "").trim();
+  if (!id) return false;
+
+  const errorElement = $("#invoice-error");
+  if (errorElement) errorElement.hidden = true;
+
+  if (number === "") {
+    // The number is what confirms the deletion, so without one there is no way
+    // to confirm it - say so rather than doing nothing when the user types.
+    if (errorElement) {
+      errorElement.textContent = localeText(
+        "This invoice has no number, so it cannot be removed here.",
+        "Denne faktura har intet nummer og kan derfor ikke fjernes her.",
+      );
+      errorElement.hidden = false;
+    }
+    return false;
+  }
+
+  // Typing the number, rather than clicking OK: this deletes a finalised
+  // document, and it must not be possible to do by reflex.
+  const typed = window.prompt(
+    localeText(
+      `Delete invoice ${number} permanently?\n\nThis is only meant for test data from before you went live. The plugin can see that it was never transferred to accounting and never emailed from here - it cannot see whether you printed it or sent the PDF yourself. If the customer has it, keep it.\n\nType ${number} to confirm.`,
+      `Slet faktura ${number} permanent?\n\nDet er kun tænkt til testdata fra før idriftsættelse. Systemet kan se, at den aldrig er overført til regnskab og aldrig sendt herfra - det kan ikke se, om du selv har printet den eller sendt PDF'en. Har kunden den, så behold den.\n\nSkriv ${number} for at bekræfte.`,
+    ),
+    "",
+  );
+  if (typed === null || typed.trim() !== number) return false;
+  try {
+    // null means the user answered no to the recipient question.
+    if ((await sendPurgeRequest(id)) === null) return false;
+    $("#invoice-dialog")?.close();
+    await Promise.all(reload.map((loader) => loader()));
+    await Promise.all([loadDashboard(), loadNotifications()]);
+    return true;
+  } catch (exception) {
+    if (errorElement) {
+      errorElement.textContent = exception.message;
+      errorElement.hidden = false;
+    }
+    return false;
+  }
+}
+
+async function deleteRecord({ entity, id, label, dialog, error, reload = [], skipConfirm = false }) {
+  if (
+    !id ||
+    (!skipConfirm &&
+    !window.confirm(
+      `Are you sure you want to delete ${label}? This action cannot be undone.`,
+    ))
+  )
+    return false;
+  const errorElement = $(error);
+  if (errorElement) errorElement.hidden = true;
+  try {
+    await request(`/delete/${entity}/${id}`, { method: "DELETE", body: "{}" });
+    $(dialog)?.close();
+    await Promise.all(reload.map((loader) => loader()));
+    await Promise.all([loadDashboard(), loadNotifications()]);
+    return true;
+  } catch (exception) {
+    if (errorElement) {
+      errorElement.textContent = exception.message;
+      errorElement.hidden = false;
+    } else {
+      window.alert(exception.message);
+    }
+    return false;
+  }
+}
+
+async function toggleLeadArchived() {
+  const id = activeLead?.public_id;
+  if (!id) return false;
+  const isArchived = Boolean(activeLead.archived);
+  if (
+    !isArchived &&
+    !window.confirm(
+      localeText(
+        "Archive this enquiry? It is hidden from the main enquiries list until you unarchive it - nothing is deleted.",
+        "Arkivér denne henvendelse? Den skjules fra hovedlisten over henvendelser, indtil du afarkiverer den igen - intet slettes.",
+      ),
+    )
+  )
+    return false;
+  const errorElement = $("#detail-error");
+  if (errorElement) errorElement.hidden = true;
+  try {
+    await request(`/leads/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ archived: !isArchived }),
+      successMessage: isArchived
+        ? localeText("The enquiry has been unarchived.", "Henvendelsen er afarkiveret.")
+        : localeText("The enquiry has been archived.", "Henvendelsen er arkiveret."),
+    });
+    $("#detail-dialog")?.close();
+    await Promise.all([loadLeads(), loadCustomers()]);
+    await Promise.all([loadDashboard(), loadNotifications()]);
+    return true;
+  } catch (exception) {
+    if (errorElement) {
+      errorElement.textContent = exception.message;
+      errorElement.hidden = false;
+    } else {
+      window.alert(exception.message);
+    }
+    return false;
+  }
+}
+
+/**
+ * Permanent deletion of an enquiry. Archiving is the safe default offered
+ * next to it; this is the deliberate choice, so the confirmation spells out
+ * exactly what disappears - and warns separately when the enquiry belongs to
+ * a customer, where it is that customer's history being removed.
+ */
+async function deleteActiveLead() {
+  const id = activeLead?.public_id;
+  if (!id) return false;
+  const isWon = String(activeLead?.status || "") === "won";
+  const customerName = String(activeLead?.contact?.name || "").trim();
+  if (
+    !window.confirm(
+      localeText(
+        "Delete this enquiry permanently? Its notes, actions and activity history are deleted with it and cannot be restored. Linked quotes, jobs and invoices are kept, but lose their link to the enquiry. Archive it instead if you only want it out of the list.",
+        "Slet denne henvendelse permanent? Noter, handlinger og aktivitetshistorik slettes med den og kan ikke gendannes. Tilknyttede tilbud, opgaver og fakturaer bevares, men mister deres forbindelse til henvendelsen. Arkivér den i stedet, hvis du blot vil have den væk fra listen.",
+      ),
+    )
+  )
+    return false;
+  if (
+    isWon &&
+    !window.confirm(
+      localeText(
+        `This enquiry became the customer ${customerName || "(unnamed)"}. Deleting it leaves that customer without this enquiry and without its history. The customer itself is kept. Delete anyway?`,
+        `Denne henvendelse blev til kunden ${customerName || "(uden navn)"}. Sletter du den, står kunden tilbage uden denne henvendelse og uden dens historik. Selve kunden bevares. Slet alligevel?`,
+      ),
+    )
+  )
+    return false;
+  return deleteRecord({
+    entity: "leads",
+    id,
+    label: localeText("this enquiry", "denne henvendelse"),
+    dialog: "#detail-dialog",
+    error: "#detail-error",
+    reload: [loadLeads, loadCustomers, loadQuotes, loadJobs, loadInvoices],
+    skipConfirm: true,
+  });
+}
+
+document
+  .querySelectorAll(".nav-item[data-view]")
+  .forEach((button) =>
+    button.addEventListener("click", () => setView(button.dataset.view)),
+  );
+document
+  .querySelectorAll("[data-jump-view]")
+  .forEach((button) =>
+    button.addEventListener("click", () => setView(button.dataset.jumpView)),
+  );
+$("#open-sidebar").addEventListener("click", openSidebar);
+$("#close-sidebar").addEventListener("click", closeSidebar);
+$("#sidebar-backdrop").addEventListener("click", closeSidebar);
+document.addEventListener("pointerdown", (event) => {
+  const sidebar = $("#app-sidebar");
+  const openButton = $("#open-sidebar");
+  if (
+    sidebar.classList.contains("is-open") &&
+    !sidebar.contains(event.target) &&
+    !openButton.contains(event.target)
+  ) {
+    closeSidebar();
+  }
+
+  const notificationPanel = $("#notification-panel");
+  const notificationTools = document.querySelector(".notification-tools");
+  if (
+    notificationPanel &&
+    !notificationPanel.hidden &&
+    notificationTools &&
+    !notificationTools.contains(event.target)
+  ) {
+    notificationPanel.hidden = true;
+    $("#notification-button").setAttribute("aria-expanded", "false");
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && $("#app-sidebar").classList.contains("is-open"))
+    closeSidebar();
+});
+
+$("#toggle-kpi-order").addEventListener("click", toggleKpiOrderMode);
+$("#lead-search").addEventListener("input", renderLeads);
+$("#lead-status-filter").addEventListener("change", loadLeads);
+$("#lead-source-filter").addEventListener("change", renderLeads);
+$("#customer-search").addEventListener("input", renderCustomers);
+$("#customer-engagement-filter").addEventListener("change", renderCustomers);
+
+$("#lead-rows").addEventListener("click", (event) => {
+  const row = event.target.closest(".lead-row");
+  if (row) openLead(row.dataset.id);
+});
+$("#lead-rows").addEventListener("keydown", (event) => {
+  if (!["Enter", " "].includes(event.key)) return;
+  const row = event.target.closest(".lead-row");
+  if (row) {
+    event.preventDefault();
+    openLead(row.dataset.id);
+  }
+});
+
+$("#customer-rows").addEventListener("click", (event) => {
+  if (event.target.closest("[data-status-select]")) return;
+  const row = event.target.closest(".customer-row");
+  if (row) openCustomer(row.dataset.id);
+});
+$("#customer-rows").addEventListener("keydown", (event) => {
+  if (!["Enter", " "].includes(event.key)) return;
+  if (event.target.closest("[data-status-select]")) return;
+  const row = event.target.closest(".customer-row");
+  if (row) {
+    event.preventDefault();
+    openCustomer(row.dataset.id);
+  }
+});
+$("#customer-rows").addEventListener("click", (event) => {
+  const select = event.target.closest("[data-status-select]");
+  if (select) event.stopPropagation();
+});
+$("#customer-rows").addEventListener("change", (event) => {
+  const select = event.target.closest("[data-status-select]");
+  if (!select) return;
+  updateCustomerEngagementStatus(select.dataset.id, select.value).catch(() => {});
+});
+$$(".customer-table th[data-sort]").forEach((th) => {
+  th.classList.add("sortable-th");
+  th.tabIndex = 0;
+  th.setAttribute("role", "button");
+  const applySort = () => {
+    const key = th.dataset.sort;
+    if (customerSort.by === key) {
+      customerSort.dir = customerSort.dir === "asc" ? "desc" : "asc";
+    } else {
+      customerSort = { by: key, dir: key === "name" || key === "address" || key === "status" ? "asc" : "desc" };
+    }
+    renderCustomers();
+  };
+  th.addEventListener("click", applySort);
+  th.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      applySort();
+    }
+  });
+});
+
+$("#invoice-rows").addEventListener("click", (event) => {
+  const row = event.target.closest(".invoice-row");
+  if (row) openInvoice(row.dataset.id);
+});
+$("#invoice-rows").addEventListener("keydown", (event) => {
+  if (!["Enter", " "].includes(event.key)) return;
+  const row = event.target.closest(".invoice-row");
+  if (row) {
+    event.preventDefault();
+    openInvoice(row.dataset.id);
+  }
+});
+
+$("#recent-lead-rows").addEventListener("click", (event) => {
+  const row = event.target.closest(".lead-row");
+  if (row) openLead(row.dataset.id);
+});
+$("#recent-lead-rows").addEventListener("keydown", (event) => {
+  if (!["Enter", " "].includes(event.key)) return;
+  const row = event.target.closest(".lead-row");
+  if (row) {
+    event.preventDefault();
+    openLead(row.dataset.id);
+  }
+});
+$("#due-invoice-rows").addEventListener("click", (event) => {
+  const row = event.target.closest(".invoice-row");
+  if (row) openInvoice(row.dataset.id);
+});
+$("#due-invoice-rows").addEventListener("keydown", (event) => {
+  if (!["Enter", " "].includes(event.key)) return;
+  const row = event.target.closest(".invoice-row");
+  if (row) {
+    event.preventDefault();
+    openInvoice(row.dataset.id);
+  }
+});
+
+$("#login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const loginForm = event.currentTarget;
+  const form = new FormData(loginForm);
+  const error = $("#login-error");
+  error.hidden = true;
+  const payload = Object.fromEntries(form);
+  if (!String(payload.otp || "").trim()) delete payload.otp;
+  try {
+    const data = await request("/auth/login", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      errorMessage: "",
+      onErrorData: (errorData) => {
+        // Nimble Security two-factor: reveal the code field and keep the password.
+        if (errorData?.data?.requires_otp) {
+          const field = $("#login-otp-field");
+          field.hidden = false;
+          field.querySelector("input")?.focus();
+        }
+      },
+    });
+    $("#login-otp-field").hidden = true;
+    if (loginForm?.elements?.otp) loginForm.elements.otp.value = "";
+    setCsrfToken(data.csrf);
+    if (config.locked) {
+      /*
+       * This page was served stripped - no company settings, no VAT rates, no
+       * payment details - because there was no session when it was requested.
+       * Those values are read once when the page loads, so they cannot be
+       * filled in afterwards. Now that there is a session, ask for the page
+       * again and get the real one.
+       */
+      location.reload();
+      return;
+    }
+    if (!ensureCurrentAddonUi(data)) return;
+    currentUser = data.user;
+    await Promise.allSettled([
+      loadLeads(),
+      loadInvoices(),
+      loadCustomers(),
+      loadQuotes(),
+      loadJobs(),
+      loadSettings(),
+      loadNotifications(),
+    ]);
+    showDashboard(data.user);
+    setView(storedView());
+    void loadOnboarding(true);
+  } catch (exception) {
+    error.textContent = exception.message;
+    error.hidden = false;
+  }
+});
+
+$("#logout").addEventListener("click", async () => {
+  try {
+    await request("/auth/logout", { method: "POST", body: "{}" });
+  } catch {}
+  setCsrfToken("");
+  showLogin();
+});
+
+const createDialog = $("#lead-dialog");
+function createLeadActionRow(action = {}) {
+  const type = action.type || "followup";
+  return `<div class="create-lead-action-row"><label>${escapeHtml(localeText("Type", "Type"))}<select data-create-action="type">${actionTypeOptions(type)}</select></label><label>${escapeHtml(localeText("Date and time", "Dato og tidspunkt"))}<input data-create-action="scheduled_at" type="datetime-local" required value="${escapeHtml(action.scheduled_at || defaultActionDateTimeLocal())}"></label><label class="create-action-note">${escapeHtml(localeText("Note", "Note"))}<textarea data-create-action="note" rows="2">${escapeHtml(action.note || "")}</textarea></label><button type="button" class="icon remove-create-lead-action" aria-label="${escapeHtml(localeText("Remove action", "Fjern handling"))}">×</button></div>`;
+}
+function resetCreateLeadActions() {
+  $("#create-lead-action-rows").innerHTML = "";
+}
+// ---------------------------------------------------------------------------
+// Duplicate customer warning
+//
+// The server matches on email or phone, not on the name it shows. A warning
+// that only names the other customer leaves the operator guessing, and the
+// browser's confirm() only has room for two answers - so "create anyway" used
+// to be the only way forward even when the match was plainly wrong.
+// ---------------------------------------------------------------------------
+function duplicateMatchSentence(data) {
+  const name = String(data?.customer_name || "").trim();
+  const field = String(data?.matched_field || "");
+  const value = String(data?.matched_value || "").trim();
+  const who = name || localeText("An existing customer", "En eksisterende kunde");
+  if (field === "phone" && value) {
+    return localeText(
+      `${who} is already a customer with the phone number ${value}.`,
+      `${who} er allerede kunde med telefonnummeret ${value}.`,
+    );
+  }
+  if (field === "email" && value) {
+    return localeText(
+      `${who} is already a customer with the email address ${value}.`,
+      `${who} er allerede kunde med e-mailadressen ${value}.`,
+    );
+  }
+  return localeText(
+    `${who} is already a customer with this email address or phone number.`,
+    `${who} er allerede kunde med denne e-mailadresse eller dette telefonnummer.`,
+  );
+}
+
+/** @returns {Promise<"separate"|"existing"|"cancel">} */
+function askDuplicateCustomer(data) {
+  const dialog = $("#duplicate-customer-dialog");
+  const message = $("#duplicate-customer-message");
+  if (!dialog || !message) {
+    return Promise.resolve(window.confirm(duplicateMatchSentence(data)) ? "separate" : "cancel");
+  }
+  message.textContent = duplicateMatchSentence(data);
+  const openExisting = $("#duplicate-open-existing");
+  if (openExisting) openExisting.hidden = !data?.customer_public_id;
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const handlers = new Map();
+    const buttons = [
+      [$("#duplicate-create-separate"), "separate"],
+      [$("#duplicate-open-existing"), "existing"],
+      [$("#duplicate-cancel"), "cancel"],
+      [$("#close-duplicate-customer"), "cancel"],
+    ];
+    /*
+     * Escape means cancel. Listening for "cancel" rather than "close" matters:
+     * close() queues its event, so a close from the previous time the dialog
+     * was used arrives after the next showModal() and would shut it again
+     * immediately. "cancel" only fires for Escape, and preventing it leaves
+     * the closing to finish().
+     */
+    const onCancel = (event) => {
+      event.preventDefault();
+      finish("cancel");
+    };
+    function finish(choice) {
+      if (settled) return;
+      settled = true;
+      buttons.forEach(([button, value]) => button?.removeEventListener("click", handlers.get(value)));
+      dialog.removeEventListener("cancel", onCancel);
+      if (dialog.open) dialog.close();
+      resolve(choice);
+    }
+    buttons.forEach(([button, value]) => {
+      if (!button) return;
+      if (!handlers.has(value)) handlers.set(value, () => finish(value));
+      button.addEventListener("click", handlers.get(value));
+    });
+    dialog.addEventListener("cancel", onCancel);
+    dialog.showModal();
+  });
+}
+
+async function openCreateLead(prefillContact = null) {
+  await ensureAssignableUsers();
+  resetCreateLeadActions();
+  $("#create-lead-action-rows").insertAdjacentHTML(
+    "beforeend",
+    createLeadActionRow(),
+  );
+  const form = $("#lead-form");
+  const preferred =
+    Number(currentUser?.id || 0) ||
+    Number(companySettings?.default_responsible_user_id || 0);
+  form.reset();
+  fillContactFields(form, prefillContact || {});
+  if (!prefillContact) applyDefaultCountry(form);
+  refreshBillingSameAsWork(form);
+  // Started from a customer record: the contact is deliberately an existing
+  // customer, so skip the duplicate warning that manual entry otherwise gets.
+  createLeadForCustomer = prefillContact ? String(prefillContact.public_id || "") : "";
+  fillResponsibleUserSelect(form.elements.responsible_user_ids, [], preferred);
+  createDialog.showModal();
+}
+function collectCreateLeadActions() {
+  return [...document.querySelectorAll(".create-lead-action-row")].map(
+    (row) => ({
+      action_type: row.querySelector('[data-create-action="type"]').value,
+      scheduled_at:
+        row.querySelector('[data-create-action="scheduled_at"]').value || null,
+      note: row.querySelector('[data-create-action="note"]').value.trim(),
+    }),
+  );
+}
+$("#global-search-trigger").addEventListener("click", openGlobalSearch);
+$("#close-global-search").addEventListener("click", () => $("#global-search-dialog").close());
+$("#global-search-input").addEventListener("input", (event) =>
+  renderGlobalSearchResults(event.currentTarget.value),
+);
+$("#global-search-results").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-search-type]");
+  if (!button) return;
+  void openGlobalSearchResult(button.dataset.searchType, button.dataset.searchId);
+});
+
+// Wrapped: as a bare listener the click Event arrives as prefillContact,
+// which is truthy, so the default country was never applied.
+$("#new-lead").addEventListener("click", () => void openCreateLead());
+document
+  .querySelectorAll(".quick-new-lead")
+  .forEach((button) => button.addEventListener("click", () => void openCreateLead()));
+$("#add-create-lead-action").addEventListener("click", () =>
+  $("#create-lead-action-rows").insertAdjacentHTML(
+    "beforeend",
+    createLeadActionRow(),
+  ),
+);
+$("#create-lead-action-rows").addEventListener("click", (event) => {
+  const button = event.target.closest(".remove-create-lead-action");
+  if (button) button.closest(".create-lead-action-row").remove();
+});
+$("#close-dialog").addEventListener("click", () => createDialog.close());
+$("#cancel-dialog").addEventListener("click", () => createDialog.close());
+
+$("#lead-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const formElement = event.currentTarget;
+  const raw = Object.fromEntries(new FormData(formElement));
+  const actions = collectCreateLeadActions();
+  const error = $("#lead-error");
+  error.hidden = true;
+
+  const responsibleIds = selectedResponsibleUserIds(
+    formElement.elements.responsible_user_ids,
+  );
+  if (!responsibleIds.length) {
+    error.textContent = localeText(
+      "Choose at least one responsible user.",
+      "Vælg mindst én ansvarlig.",
+    );
+    error.hidden = false;
+    return;
+  }
+
+  const payload = {
+    contact: readContactFields(formElement),
+    contact_public_id: createLeadForCustomer,
+    source: raw.source,
+    responsible_user_ids: responsibleIds,
+    subject: raw.subject,
+    description: raw.description,
+    actions,
+  };
+
+  let lastErrorData = null;
+  const submitLead = (confirmExisting) =>
+    request("/leads", {
+      method: "POST",
+      body: JSON.stringify({ ...payload, confirm_existing_customer: confirmExisting }),
+      onErrorData: (data) => {
+        lastErrorData = data;
+      },
+    });
+  const submitLeadFor = (contactPublicId) =>
+    request("/leads", {
+      method: "POST",
+      body: JSON.stringify({ ...payload, contact_public_id: contactPublicId }),
+      onErrorData: (data) => {
+        lastErrorData = data;
+      },
+    });
+
+  try {
+    try {
+      await submitLead(Boolean(createLeadForCustomer));
+    } catch (exception) {
+      if (lastErrorData?.code === "nimble_ltc_duplicate_customer") {
+        const match = lastErrorData?.data;
+        const choice = await askDuplicateCustomer(match);
+        if (choice === "cancel") return;
+        if (choice === "existing") {
+          // Deliberately the same person: bind the enquiry to that customer
+          // instead of creating a second record for them.
+          await submitLeadFor(String(match?.customer_public_id || ""));
+        } else {
+          await submitLead(true);
+        }
+      } else {
+        throw exception;
+      }
+    }
+    formElement.reset();
+    resetCreateLeadActions();
+    createDialog.close();
+    await Promise.all([loadLeads(), loadCustomers()]);
+  } catch (exception) {
+    error.textContent = exception.message;
+    error.hidden = false;
+  }
+});
+
+$("#close-detail").addEventListener("click", () => $("#detail-dialog").close());
+
+$("#detail-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await saveLead(event.currentTarget, event.submitter?.dataset.close === "1");
+});
+
+$("#detail-form").elements.responsible_user_ids.addEventListener("change", (event) => {
+  updateResponsibleRequirement(event.currentTarget.form, $("#lead-missing-responsible-warning"));
+});
+
+
+$("#new-invoice").addEventListener("click", openNewInvoiceDialog);
+$("#close-new-invoice").addEventListener("click", () =>
+  $("#new-invoice-dialog").close(),
+);
+$("#cancel-new-invoice").addEventListener("click", () =>
+  $("#new-invoice-dialog").close(),
+);
+$("#new-invoice-form").elements.customer_id.addEventListener(
+  "change",
+  refreshNewInvoiceRelations,
+);
+$("#new-invoice-form").elements.job_id.addEventListener("change", (event) => {
+  const job = jobs.find((item) => item.public_id === event.currentTarget.value);
+  const form = $("#new-invoice-form");
+  if (!job) return;
+  if (job.lead_id && [...form.elements.lead_id.options].some((option) => option.value === job.lead_id))
+    form.elements.lead_id.value = job.lead_id;
+  if (job.quote_id && [...form.elements.quote_id.options].some((option) => option.value === job.quote_id))
+    form.elements.quote_id.value = job.quote_id;
+});
+$("#new-invoice-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const error = $("#new-invoice-error");
+  const submit = event.submitter || form.querySelector('button[type="submit"]');
+  error.hidden = true;
+  if (!form.elements.customer_id.value) {
+    error.textContent = "Select a customer first.";
+    error.hidden = false;
+    return;
+  }
+  submit.disabled = true;
+  submit.textContent = "Creating…";
+  try {
+    const invoice = await request("/invoices", {
+      method: "POST",
+      body: JSON.stringify({
+        customer_id: form.elements.customer_id.value,
+        lead_id: form.elements.lead_id.value,
+        quote_id: form.elements.quote_id.value,
+        job_id: form.elements.job_id.value,
+      }),
+    });
+    $("#new-invoice-dialog").close();
+    await Promise.all([loadInvoices(), loadCustomers(), loadJobs()]);
+    await openInvoice(invoice.public_id, invoice, { newDraft: true });
+  } catch (exception) {
+    error.textContent = exception.message;
+    error.hidden = false;
+  } finally {
+    submit.disabled = false;
+    submit.textContent = "Create invoice draft";
+  }
+});
+
+$("#create-invoice").addEventListener("click", async (event) => {
+  if (!activeLead?.public_id) return;
+  const button = event.currentTarget;
+  const error = $("#detail-error");
+  error.hidden = true;
+  button.disabled = true;
+  button.textContent = "Creating…";
+  try {
+    const invoice = await request(`/leads/${activeLead.public_id}/invoices`, {
+      method: "POST",
+      body: "{}",
+    });
+    await Promise.all([loadLeads(), loadInvoices(), loadCustomers()]);
+    $("#detail-dialog").close();
+    await openInvoice(invoice.public_id, invoice, { newDraft: true });
+  } catch (exception) {
+    error.textContent = exception.message;
+    error.hidden = false;
+  } finally {
+    button.disabled = false;
+    button.textContent = "New invoice draft";
+  }
+});
+
+$("#customer-invoice-list").addEventListener("click", async (event) => {
+  const item = event.target.closest(".customer-invoice-item");
+  if (!item) return;
+  $("#detail-dialog").close();
+  await openInvoice(item.dataset.invoiceId);
+});
+
+$("#close-customer").addEventListener("click", () =>
+  $("#customer-dialog").close(),
+);
+$("#customer-detail-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await saveCustomer(
+    event.currentTarget,
+    event.submitter?.dataset.close === "1",
+  );
+});
+$("#customer-lead-rows").addEventListener("click", async (event) => {
+  const row = event.target.closest(".customer-related-row");
+  if (!row) return;
+  $("#customer-dialog").close();
+  await openLead(row.dataset.leadId);
+});
+$("#customer-lead-rows").addEventListener("keydown", async (event) => {
+  if (!["Enter", " "].includes(event.key)) return;
+  const row = event.target.closest(".customer-related-row");
+  if (!row) return;
+  event.preventDefault();
+  $("#customer-dialog").close();
+  await openLead(row.dataset.leadId);
+});
+$("#customer-detail-invoices").addEventListener("click", async (event) => {
+  const item = event.target.closest(".customer-invoice-item");
+  if (!item) return;
+  $("#customer-dialog").close();
+  await openInvoice(item.dataset.invoiceId);
+});
+
+$("#customer-actions-list").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-action-op]");
+  if (!button) return;
+  const row = button.closest(".lead-action-item");
+  const actionId = row?.dataset.actionId;
+  const leadId = row?.dataset.leadId;
+  if (!row || !actionId || !leadId) return;
+  const op = button.dataset.actionOp;
+  const error = row.querySelector(".lead-action-row-error");
+  if (op === "delete" && !window.confirm(localeText("Delete this action?", "Slet denne handling?"))) return;
+  if (error) error.hidden = true;
+  button.disabled = true;
+  try {
+    if (op === "delete") {
+      await request(`/leads/${leadId}/actions/${actionId}`, {
+        method: "DELETE",
+        body: "{}",
+      });
+    } else {
+      const payload = {};
+      if (op === "complete") payload.completed = true;
+      if (op === "reopen") payload.completed = false;
+      if (op === "save") {
+        payload.action_type = row.querySelector('[data-action-field="action_type"]').value;
+        payload.scheduled_at = row.querySelector('[data-action-field="scheduled_at"]').value;
+        payload.note = row.querySelector('[data-action-field="note"]').value.trim();
+        if (!payload.scheduled_at) throw new Error(localeText("Date and time are required.", "Dato og tidspunkt er påkrævet."));
+      }
+      await request(`/leads/${leadId}/actions/${actionId}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+    }
+    await Promise.all([refreshOpenCustomerCard(), loadLeads()]);
+  } catch (exception) {
+    if (error) {
+      error.textContent = exception.message;
+      error.hidden = false;
+    }
+  } finally {
+    if (button.isConnected) button.disabled = false;
+  }
+});
+$("#customer-new-invoice").addEventListener("click", async (event) => {
+  const publicId = activeCustomer?.customer?.public_id;
+  if (!publicId) return;
+  const button = event.currentTarget;
+  const error = $("#customer-detail-error");
+  error.hidden = true;
+  button.disabled = true;
+  button.textContent = "Creating…";
+  try {
+    const invoice = await request(`/contacts/${publicId}/invoices`, {
+      method: "POST",
+      body: "{}",
+    });
+    $("#customer-dialog").close();
+    await openInvoice(invoice.public_id, invoice, { newDraft: true });
+    await Promise.all([loadInvoices(), loadCustomers(), loadJobs()]);
+  } catch (exception) {
+    error.textContent = exception.message;
+    error.hidden = false;
+  } finally {
+    button.disabled = false;
+    button.textContent = "New invoice draft";
+  }
+});
+$("#customer-new-job").addEventListener("click", async () => {
+  const publicId = activeCustomer?.customer?.public_id;
+  if (!publicId) return;
+  $("#customer-dialog").close();
+  await openJob(null, publicId);
+});
+// Creating a customer without an enquiry first. Most customers arrive by
+// winning an enquiry, but one carried over from elsewhere should not need a
+// fictional enquiry to exist.
+const customerCreateDialog = $("#customer-create-dialog");
+
+function openCustomerCreate() {
+  const form = $("#customer-create-form");
+  form.reset();
+  fillContactFields(form, {});
+  applyDefaultCountry(form);
+  refreshBillingSameAsWork(form);
+  $("#customer-create-error").hidden = true;
+  customerCreateDialog.showModal();
+}
+
+$("#new-customer")?.addEventListener("click", openCustomerCreate);
+$("#close-customer-create")?.addEventListener("click", () => customerCreateDialog.close());
+$("#cancel-customer-create")?.addEventListener("click", () => customerCreateDialog.close());
+
+$("#customer-create-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const error = $("#customer-create-error");
+  const submitButton = form.querySelector('button[type="submit"]');
+  if (submitButton?.disabled) return;
+  if (submitButton) submitButton.disabled = true;
+  error.hidden = true;
+  let lastCustomerCreateError = null;
+
+  const save = async (confirmExisting) =>
+    request("/customers", {
+      method: "POST",
+      body: JSON.stringify({
+        ...readContactFields(form),
+        confirm_existing_customer: confirmExisting,
+      }),
+      feedback: false,
+      onErrorData: (data) => {
+        lastCustomerCreateError = data;
+      },
+    });
+
+  try {
+    let response;
+    try {
+      response = await save(false);
+    } catch (exception) {
+      const existing = lastCustomerCreateError?.data;
+      if (lastCustomerCreateError?.code !== "nimble_ltc_duplicate_customer") throw exception;
+      const choice = await askDuplicateCustomer(existing);
+      if (choice === "cancel") return;
+      if (choice === "existing") {
+        customerCreateDialog.close();
+        if (existing?.customer_public_id) await openCustomer(existing.customer_public_id);
+        return;
+      }
+      response = await save(true);
+    }
+
+    customerCreateDialog.close();
+    await loadCustomers();
+    renderCustomers();
+    const created = response?.customer?.public_id;
+    if (created) await openCustomer(created);
+  } catch (exception) {
+    error.textContent = exception.message;
+    error.hidden = false;
+  } finally {
+    if (submitButton) submitButton.disabled = false;
+  }
+});
+
+// Start an enquiry from the customer record, with the customer filled in.
+$("#customer-new-lead")?.addEventListener("click", async () => {
+  const customer = activeCustomer?.customer;
+  if (!customer?.public_id) return;
+  $("#customer-dialog").close();
+  await openCreateLead(customer);
+});
+
+$("#customer-new-quote").addEventListener("click", async () => {
+  const publicId = activeCustomer?.customer?.public_id;
+  if (!publicId) return;
+  $("#customer-dialog").close();
+  await openQuote(null, publicId);
+});
+
+$("#note-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!activeLead?.public_id) return;
+  const form = event.currentTarget;
+  const raw = Object.fromEntries(new FormData(form));
+  const error = $("#note-error");
+  error.hidden = true;
+  try {
+    const lead = await request(`/leads/${activeLead.public_id}/events`, {
+      method: "POST",
+      body: JSON.stringify({ note: raw.note }),
+    });
+    form.reset();
+    fillDetail(lead);
+  } catch (exception) {
+    error.textContent = exception.message;
+    error.hidden = false;
+  }
+});
+
+function resetLeadActionEditor() {
+  const editor = $("#lead-action-editor");
+  if (!editor) return;
+  $("#lead-action-type").value = "followup";
+  $("#lead-action-date").value = defaultActionDateTimeLocal();
+  $("#lead-action-note").value = "";
+  $("#lead-action-error").hidden = true;
+  editor.hidden = true;
+}
+
+$("#lead-add-action").addEventListener("click", () => {
+  const editor = $("#lead-action-editor");
+  $("#lead-action-type").value = "followup";
+  $("#lead-action-date").value = defaultActionDateTimeLocal();
+  $("#lead-action-note").value = "";
+  $("#lead-action-error").hidden = true;
+  editor.hidden = false;
+  $("#lead-action-type").focus();
+});
+
+$("#lead-action-cancel").addEventListener("click", resetLeadActionEditor);
+
+$("#lead-action-create").addEventListener("click", async () => {
+  if (!activeLead?.public_id) return;
+  const button = $("#lead-action-create");
+  const error = $("#lead-action-error");
+  const scheduledAt = $("#lead-action-date").value;
+  error.hidden = true;
+  if (!scheduledAt) {
+    error.textContent = localeText("Date and time are required.", "Dato og tidspunkt er påkrævet.");
+    error.hidden = false;
+    return;
+  }
+  button.disabled = true;
+  try {
+    const lead = await request(`/leads/${activeLead.public_id}/actions`, {
+      method: "POST",
+      body: JSON.stringify({
+        action_type: $("#lead-action-type").value,
+        scheduled_at: scheduledAt,
+        note: $("#lead-action-note").value.trim(),
+      }),
+    });
+    fillDetail(lead);
+    resetLeadActionEditor();
+    await loadLeads();
+  } catch (exception) {
+    error.textContent = exception.message;
+    error.hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("#lead-actions-list").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-action-op]");
+  if (!button || !activeLead?.public_id) return;
+  const row = button.closest(".lead-action-item");
+  const actionId = row?.dataset.actionId;
+  if (!row || !actionId) return;
+  const op = button.dataset.actionOp;
+  const error = row.querySelector(".lead-action-row-error");
+  if (op === "delete" && !window.confirm(localeText("Delete this action?", "Slet denne handling?"))) return;
+  if (error) error.hidden = true;
+  button.disabled = true;
+  try {
+    let lead;
+    if (op === "delete") {
+      lead = await request(`/leads/${activeLead.public_id}/actions/${actionId}`, {
+        method: "DELETE",
+        body: "{}",
+      });
+    } else {
+      const payload = {};
+      if (op === "complete") payload.completed = true;
+      if (op === "reopen") payload.completed = false;
+      if (op === "save") {
+        payload.action_type = row.querySelector('[data-action-field="action_type"]').value;
+        payload.scheduled_at = row.querySelector('[data-action-field="scheduled_at"]').value;
+        payload.note = row.querySelector('[data-action-field="note"]').value.trim();
+        if (!payload.scheduled_at) throw new Error(localeText("Date and time are required.", "Dato og tidspunkt er påkrævet."));
+      }
+      lead = await request(`/leads/${activeLead.public_id}/actions/${actionId}`, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+    }
+    fillDetail(lead);
+    await loadLeads();
+  } catch (exception) {
+    if (error) {
+      error.textContent = exception.message;
+      error.hidden = false;
+    }
+  } finally {
+    if (button.isConnected) button.disabled = false;
+  }
+});
+
+async function closeInvoiceDialog() {
+  if (invoiceCloseInProgress) return;
+  const dialog = $("#invoice-dialog");
+  if (!dialog.open) return;
+  const willDeleteNewDraft = Boolean(
+    activeInvoiceWasCreatedInSession && activeInvoice?.is_pristine,
+  );
+  if (
+    willDeleteNewDraft &&
+    !window.confirm(
+      localeText(
+        "Are you sure you want to delete this invoice?",
+        "Er du sikker på, at du vil slette denne faktura?",
+      ),
+    )
+  ) {
+    return;
+  }
+  invoiceCloseInProgress = true;
+  try {
+    if (willDeleteNewDraft) {
+      $("#invoice-save-status").textContent = "Removing empty draft…";
+      await request(`/invoices/${activeInvoice.public_id}`, {
+        method: "DELETE",
+        body: "{}",
+      });
+      await Promise.all([loadInvoices(), loadCustomers()]);
+    }
+    activeInvoiceWasCreatedInSession = false;
+    activeInvoice = null;
+    dialog.close();
+  } catch (exception) {
+    $("#invoice-error").textContent = exception.message;
+    $("#invoice-error").hidden = false;
+    $("#invoice-save-status").textContent = "";
+  } finally {
+    invoiceCloseInProgress = false;
+  }
+}
+
+$("#close-invoice").addEventListener("click", closeInvoiceDialog);
+$("#invoice-dialog").addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeInvoiceDialog();
+});
+$("#add-invoice-line").addEventListener("click", () => {
+  $("#invoice-lines").insertAdjacentHTML("beforeend", invoiceLineTemplate());
+  recalculateInvoiceTotals();
+});
+$("#add-invoice-text-line").addEventListener("click", () => {
+  $("#invoice-lines").insertAdjacentHTML("beforeend", invoiceLineTemplate({ type: "text" }));
+  recalculateInvoiceTotals();
+});
+$("#invoice-form").addEventListener("input", (event) => {
+  if (event.target?.name === "customer_name") syncInvoiceCustomerReference(event.currentTarget);
+  if (!event.target.closest("#invoice-lines")) renderInvoicePreview();
+});
+/**
+ * Payment terms drive the due date (the server does the same on save): pick a
+ * term and the date follows; type a date by hand and the term becomes Custom.
+ */
+function applyInvoicePaymentTerms() {
+  const form = $("#invoice-form");
+  const terms = form?.elements.payment_terms;
+  const invoiceDate = form?.elements.invoice_date;
+  const dueDate = form?.elements.due_date;
+  if (!terms || !invoiceDate || !dueDate || terms.value === "custom") return;
+  const base = String(invoiceDate.value || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(base)) return;
+  const date = new Date(`${base}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return;
+  date.setDate(date.getDate() + (terms.value === "cash" ? 0 : Number(terms.value) || 0));
+  dueDate.value = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+const invoiceTermsField = $("#invoice-form")?.elements.payment_terms;
+if (invoiceTermsField) {
+  invoiceTermsField.addEventListener("change", () => {
+    applyInvoicePaymentTerms();
+    renderInvoicePreview();
+  });
+  $("#invoice-form").elements.invoice_date?.addEventListener("change", () => {
+    applyInvoicePaymentTerms();
+    renderInvoicePreview();
+  });
+  $("#invoice-form").elements.due_date?.addEventListener("input", () => {
+    if (invoiceTermsField.value !== "custom") invoiceTermsField.value = "custom";
+  });
+}
+
+const invoicePreviewToggle = $("#toggle-invoice-preview");
+if (invoicePreviewToggle) {
+  invoicePreviewToggle.addEventListener("click", () => {
+    invoicePreviewCollapsed = !invoicePreviewCollapsed;
+    $("#invoice-preview-frame").hidden = invoicePreviewCollapsed;
+    invoicePreviewToggle.setAttribute(
+      "aria-expanded",
+      invoicePreviewCollapsed ? "false" : "true",
+    );
+    invoicePreviewToggle.textContent = invoicePreviewCollapsed
+      ? localeText("Show preview", "Vis forhåndsvisning")
+      : localeText("Hide preview", "Skjul forhåndsvisning");
+    renderInvoicePreview();
+  });
+}
+$("#invoice-lines").addEventListener("input", recalculateInvoiceTotals);
+$("#invoice-lines").addEventListener("change", recalculateInvoiceTotals);
+$("#invoice-lines").addEventListener("click", (event) => {
+  const button = event.target.closest(".remove-line");
+  if (!button) return;
+  const rows = document.querySelectorAll(".invoice-line");
+  if (rows.length <= 1) {
+    $("#invoice-error").textContent =
+      "The invoice must have at least one line.";
+    $("#invoice-error").hidden = false;
+    return;
+  }
+  button.closest(".invoice-line").remove();
+  $("#invoice-error").hidden = true;
+  recalculateInvoiceTotals();
+});
+$("#invoice-next-status").addEventListener("click", advanceInvoiceLifecycle);
+$("#invoice-reopen")?.addEventListener("click", reopenActiveInvoice);
+$("#create-credit-note").addEventListener("click", createCreditNoteFromActiveInvoice);
+$("#duplicate-invoice").addEventListener("click", duplicateActiveInvoice);
+$("#delete-invoice").addEventListener("click", () => {
+  if (isPurgeableTestInvoice()) {
+    void purgeTestInvoice([loadInvoices, loadLeads, loadCustomers]);
+    return;
+  }
+  void deleteRecord({
+    entity: "invoices",
+    id: activeInvoice?.public_id,
+    label: localeText("the invoice", "fakturaen"),
+    dialog: "#invoice-dialog",
+    error: "#invoice-error",
+    reload: [loadInvoices, loadLeads, loadCustomers],
+  });
+});
+$("#invoice-preview").addEventListener("click", previewActiveInvoice);
+$("#invoice-download").addEventListener("click", downloadActiveInvoice);
+$("#invoice-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await saveInvoice(
+    event.currentTarget,
+    event.submitter?.dataset.close === "1",
+  );
+});
+
+$("#settings-form").addEventListener("input", (event) => {
+  // The terms text never reaches the invoice preview, and repainting it on
+  // every keystroke of a 20,000-character field is pure waste.
+  if (event.target?.name === "terms_text") return;
+  renderSettingsPreview();
+});
+$("#settings-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await saveSettings(event.currentTarget);
+});
+
+const personalLocaleButton = $("#save-personal-locale");
+if (personalLocaleButton) {
+  personalLocaleButton.addEventListener("click", async () => {
+    const select = $("#personal-locale");
+    const status = $("#personal-locale-status");
+    if (!select) return;
+    const choice = select.value;
+    const currentChoice = config?.uiLocaleChoice || "auto";
+    if (choice === currentChoice) {
+      if (status) status.textContent = tr("No changes to save.");
+      return;
+    }
+    personalLocaleButton.disabled = true;
+    if (status) status.textContent = tr("Saving…");
+    try {
+      await request("/me/locale", {
+        method: "POST",
+        body: JSON.stringify({ locale: choice }),
+        feedback: false,
+      });
+      if (status) status.textContent = tr("Saved. Reloading…");
+      // The interface is translated from the served markup, so reload to apply
+      // the new language cleanly across every view.
+      window.location.reload();
+    } catch (exception) {
+      personalLocaleButton.disabled = false;
+      if (status) status.textContent = exception.message || tr("The language could not be saved.");
+    }
+  });
+}
+$("#reset-kpi-order").addEventListener("click", async () => {
+  const status = $("#kpi-reset-status");
+  status.textContent = "Resetting…";
+  try {
+    const data = await request("/dashboard/kpi-order", {
+      method: "DELETE",
+      body: "{}",
+    });
+    dashboardData.kpi_order = data.order || [];
+    renderHomeDashboard();
+    status.textContent = "The default order has been restored";
+  } catch (exception) {
+    status.textContent = exception.message;
+  }
+});
+$("#archive-lead").addEventListener("click", () => toggleLeadArchived());
+const deleteLeadButton = $("#delete-lead");
+if (deleteLeadButton) {
+  deleteLeadButton.addEventListener("click", () => deleteActiveLead());
+}
+$("#delete-customer").addEventListener("click", () =>
+  deleteRecord({
+    entity: "customers",
+    id: activeCustomer?.customer?.public_id,
+    label: localeText("the customer", "kunden"),
+    dialog: "#customer-dialog",
+    error: "#customer-detail-error",
+    reload: [loadCustomers, loadLeads],
+  }),
+);
+$("#undo-customer-conversion")?.addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  const customerId = String(activeCustomer?.customer?.public_id || "");
+  const error = $("#customer-detail-error");
+  if (!customerId) return;
+  if (!window.confirm(localeText(
+    "Undo the customer conversion? The customer will disappear from Customers and the enquiry will return to the enquiry overview.",
+    "Fortryd kundeoprettelsen? Kunden forsvinder fra Kunder, og henvendelsen kommer tilbage på henvendelsesoversigten.",
+  ))) return;
+  error.hidden = true;
+  button.disabled = true;
+  try {
+    await request(`/customers/${customerId}/undo-conversion`, {
+      method: "POST",
+      body: "{}",
+      successMessage: localeText("Customer conversion reverted.", "Kundeoprettelsen er fortrudt."),
+    });
+    activeCustomer = null;
+    if ($("#customer-dialog")?.open) $("#customer-dialog").close();
+    await Promise.all([loadCustomers(), loadLeads(), loadNotifications()]);
+    setView("leads");
+  } catch (exception) {
+    error.textContent = exception.message;
+    error.hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+});
+$("#new-quote").addEventListener("click", () => openQuote());
+$("#quote-search").addEventListener("input", renderQuotes);
+$("#quote-status-filter").addEventListener("change", renderQuotes);
+$("#close-quote").addEventListener("click", () => $("#quote-dialog").close());
+$("#quote-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await saveQuote(event.submitter?.dataset.close === "1");
+});
+$("#delete-quote").addEventListener("click", () =>
+  deleteRecord({
+    entity: "quotes",
+    id: activeQuote?.public_id,
+    label: "tilbuddet",
+    dialog: "#quote-dialog",
+    error: "#quote-error",
+    reload: [loadQuotes, loadJobs, loadInvoices],
+  }),
+);
+$("#add-quote-line").addEventListener("click", () => {
+  $("#quote-lines").insertAdjacentHTML("beforeend", quoteLineTemplate());
+  recalcQuote();
+});
+$("#quote-lines").addEventListener("input", recalcQuote);
+$("#quote-lines").addEventListener("click", (event) => {
+  const b = event.target.closest(".remove-quote-line");
+  if (b && $("#quote-lines").children.length > 1) {
+    b.closest(".quote-line").remove();
+    recalcQuote();
+  }
+});
+
+// --- Price picker (quote dialog "Add from price list") ---
+$("#add-quote-line-from-catalog").addEventListener("click", () => {
+  openPricePicker().catch((e) => {
+    $("#quote-error").textContent = e.message;
+    $("#quote-error").hidden = false;
+  });
+});
+$("#close-price-picker").addEventListener("click", () => $("#price-picker-dialog").close());
+$("#price-picker-search").addEventListener("input", (event) => renderPricePicker(event.target.value));
+$("#price-picker-results").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-price-item]");
+  if (!button) return;
+  const item = priceCatalog.find((row) => row.public_id === button.dataset.priceItem);
+  if (!item) return;
+  addQuoteLineFromCatalogItem(item);
+  $("#price-picker-dialog").close();
+});
+
+// --- Quote dialog: letter template dialog (Historik/Tilbud, phases, includes) ---
+$("#open-quote-template").addEventListener("click", () => $("#quote-template-dialog").showModal());
+$("#close-quote-template").addEventListener("click", () => $("#quote-template-dialog").close());
+$("#add-quote-phase").addEventListener("click", () => {
+  $("#quote-phases").insertAdjacentHTML("beforeend", phaseRowTemplate());
+});
+$("#add-quote-include").addEventListener("click", () => {
+  $("#quote-includes").insertAdjacentHTML("beforeend", includeRowTemplate());
+});
+$("#quote-phases").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-remove-row]");
+  if (button) button.closest("[data-phase-row]").remove();
+});
+$("#quote-includes").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-remove-row]");
+  if (button) button.closest("[data-include-row]").remove();
+});
+
+// --- Settings: Price list admin card ---
+$("#add-price-catalog-item").addEventListener("click", async () => {
+  const status = $("#price-catalog-status");
+  try {
+    const data = await request("/price-catalog", {
+      method: "POST",
+      body: JSON.stringify({ name: localeText("New price", "Ny pris"), category: "", unit: "stk.", unit_price_minor: 0 }),
+      feedback: false,
+    });
+    priceCatalog.push(data.item);
+    renderPriceCatalogAdmin(priceCatalog);
+  } catch (e) {
+    if (status) status.textContent = e.message;
+  }
+});
+$("#price-catalog-rows").addEventListener("change", async (event) => {
+  const field = event.target.closest("[data-field]");
+  const row = event.target.closest("[data-price-row]");
+  if (!field || !row) return;
+  const id = row.dataset.priceRow;
+  const key = field.dataset.field;
+  const status = $("#price-catalog-status");
+  const payload = key === "unit_price" ? { unit_price_minor: parseMoneyToMinor(field.value) || 0 } : { [key]: field.value };
+  try {
+    await request(`/price-catalog/${id}`, { method: "PATCH", body: JSON.stringify(payload), feedback: false });
+    const cached = priceCatalog.find((item) => item.public_id === id);
+    if (cached) Object.assign(cached, payload);
+    if (status) status.textContent = localeText("Saved.", "Gemt.");
+  } catch (e) {
+    if (status) status.textContent = e.message;
+  }
+});
+$("#price-catalog-rows").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-remove]");
+  if (!button) return;
+  if (!window.confirm(localeText("Delete this price?", "Slet denne pris?"))) return;
+  const id = button.dataset.remove;
+  const status = $("#price-catalog-status");
+  try {
+    await request(`/price-catalog/${id}`, { method: "DELETE", feedback: false });
+    priceCatalog = priceCatalog.filter((item) => item.public_id !== id);
+    renderPriceCatalogAdmin(priceCatalog);
+  } catch (e) {
+    if (status) status.textContent = e.message;
+  }
+});
+$("#open-price-catalog").addEventListener("click", () => $("#price-catalog-dialog").showModal());
+$("#close-price-catalog").addEventListener("click", () => $("#price-catalog-dialog").close());
+$("#import-price-catalog").addEventListener("click", () => {
+  const picker = document.createElement("input");
+  picker.type = "file";
+  picker.accept = ".csv,.txt,.json,.xml,.xlsx";
+  picker.hidden = true;
+  picker.setAttribute("aria-hidden", "true");
+  document.body.appendChild(picker);
+  picker.addEventListener("change", async () => {
+    const file = picker.files?.[0];
+    picker.remove();
+    if (!file) return;
+    if (
+      !window.confirm(
+        localeText(
+          "Importing will replace the entire price list with the contents of this file. Continue?",
+          "Import erstatter hele den nuværende prisliste med indholdet af denne fil. Fortsæt?",
+        ),
+      )
+    )
+      return;
+    const status = $("#price-catalog-status");
+    if (status) {
+      status.className = "muted small";
+      status.textContent = localeText("Importing…", "Importerer…");
+    }
+    try {
+      const data = new FormData();
+      data.append("file", file);
+      const result = await request("/price-catalog/import", {
+        method: "POST",
+        body: data,
+        feedback: false,
+      });
+      priceCatalog = result.items || [];
+      renderPriceCatalogAdmin(priceCatalog);
+      const count = result.imported ?? priceCatalog.length;
+      if (status) {
+        status.className = "muted small";
+        status.textContent = localeText(`Imported ${count} prices.`, `Importerede ${count} priser.`);
+      }
+      showToast(
+        localeText("The price list has been imported.", "Prislisten er importeret."),
+        "success",
+      );
+    } catch (e) {
+      if (status) {
+        status.className = "error small";
+        status.textContent = e.message;
+      }
+      showToast(e.message, "error");
+    }
+  });
+  picker.click();
+});
+$("#clear-price-catalog").addEventListener("click", async () => {
+  if (
+    !window.confirm(
+      localeText(
+        "Delete the entire price list? This cannot be undone.",
+        "Slet hele prislisten? Dette kan ikke fortrydes.",
+      ),
+    )
+  )
+    return;
+  const status = $("#price-catalog-status");
+  try {
+    await request("/price-catalog/clear", { method: "POST", feedback: false });
+    priceCatalog = [];
+    renderPriceCatalogAdmin(priceCatalog);
+    if (status) {
+      status.className = "muted small";
+      status.textContent = localeText("The price list has been cleared.", "Prislisten er tømt.");
+    }
+  } catch (e) {
+    if (status) {
+      status.className = "error small";
+      status.textContent = e.message;
+    }
+  }
+});
+
+// --- Settings: Quote letter template card ---
+$("#open-quote-template-defaults").addEventListener("click", () =>
+  $("#quote-template-defaults-dialog").showModal(),
+);
+$("#close-quote-template-defaults").addEventListener("click", () =>
+  $("#quote-template-defaults-dialog").close(),
+);
+$("#add-template-phase").addEventListener("click", () => {
+  $("#template-phases").insertAdjacentHTML("beforeend", phaseRowTemplate());
+});
+$("#add-template-include").addEventListener("click", () => {
+  $("#template-includes").insertAdjacentHTML("beforeend", includeRowTemplate());
+});
+$("#template-phases").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-remove-row]");
+  if (button) button.closest("[data-phase-row]").remove();
+});
+$("#template-includes").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-remove-row]");
+  if (button) button.closest("[data-include-row]").remove();
+});
+$("#save-quote-template").addEventListener("click", async () => {
+  const status = $("#quote-template-status");
+  if (status) status.textContent = localeText("Saving…", "Gemmer…");
+  try {
+    const payload = {
+      history_intro: $("#template-history-intro").value,
+      offer_intro: $("#template-offer-intro").value,
+      default_phases: readPhaseRepeater("#template-phases"),
+      default_includes: readIncludeRepeater("#template-includes"),
+    };
+    quoteTemplateDefaults = (await request("/quote-template", { method: "PATCH", body: JSON.stringify(payload), feedback: false })).template;
+    if (status) status.textContent = localeText("Saved.", "Gemt.");
+  } catch (e) {
+    if (status) status.textContent = e.message;
+  }
+});
+$("#quote-preview").addEventListener("click", async () => {
+  // A brand-new quote has no public_id yet, so there is nothing to render a
+  // PDF for - save it first (same "save the draft, then preview" pattern
+  // already used for invoices) and only continue if that save succeeded.
+  if (!activeQuote) {
+    const form = $("#quote-form");
+    if (!form.reportValidity()) return;
+    await saveQuote(false);
+    if (!activeQuote) return;
+  }
+  $("#quote-preview-frame").src = `${DOCUMENT_BASE.replace("/invoices", "/quotes")}/${activeQuote.public_id}/preview`;
+  $("#quote-preview-dialog").showModal();
+});
+$("#close-quote-preview").addEventListener("click", () => $("#quote-preview-dialog").close());
+$("#quote-preview-dialog").addEventListener("close", () => {
+  $("#quote-preview-frame").src = "about:blank";
+});
+async function performSendQuote() {
+  try {
+    activeQuote = await request(
+      `/quotes/${activeQuote.public_id}/transition`,
+      { method: "POST", body: JSON.stringify({ status: "sent" }) },
+    );
+    await Promise.all([loadQuotes(), loadLeads(), loadCustomers()]);
+    fillQuote(await request(`/quotes/${activeQuote.public_id}`));
+  } catch (e) {
+    $("#quote-error").textContent = e.message;
+    $("#quote-error").hidden = false;
+  }
+}
+$("#confirm-send-quote").addEventListener("click", async () => {
+  $("#confirm-send-quote-dialog").close();
+  await performSendQuote();
+});
+$("#cancel-send-quote").addEventListener("click", () => $("#confirm-send-quote-dialog").close());
+$("#close-confirm-send-quote").addEventListener("click", () => $("#confirm-send-quote-dialog").close());
+$("#quote-lifecycle-actions").addEventListener("click", async (event) => {
+  const action = event.target.dataset.quoteAction;
+  if (!action || !activeQuote) return;
+  try {
+    if (action === "send") {
+      $("#confirm-send-quote-dialog").showModal();
+      return;
+    }
+    if (["duplicate", "revision"].includes(action)) {
+      activeQuote = await request(
+        `/quotes/${activeQuote.public_id}/${action}`,
+        { method: "POST", body: "{}" },
+      );
+      await loadQuotes();
+      fillQuote(activeQuote);
+      return;
+    }
+    activeQuote = await request(`/quotes/${activeQuote.public_id}/transition`, {
+      method: "POST",
+      body: JSON.stringify({ status: action }),
+    });
+    await Promise.all([loadQuotes(), loadLeads(), loadCustomers()]);
+    fillQuote(await request(`/quotes/${activeQuote.public_id}`));
+  } catch (e) {
+    $("#quote-error").textContent = e.message;
+    $("#quote-error").hidden = false;
+  }
+});
+$("#quote-jobs-section")?.addEventListener("click", async (event) => {
+  const create = event.target.closest("#quote-create-job");
+  const jobButton = event.target.closest("[data-quote-job-id]");
+  if (!activeQuote || (!create && !jobButton)) return;
+  const quote = activeQuote;
+  $("#quote-dialog").close();
+  if (jobButton) {
+    await openJob({ public_id: jobButton.dataset.quoteJobId });
+    return;
+  }
+  await openJob({
+    title: quote.title || "",
+    customer_id: quote.customer_id || "",
+    lead_id: quote.lead_id || "",
+    quote_id: quote.public_id,
+    status: "planned",
+    priority: "normal",
+    work_address: quote.work_address || "",
+    description: quote.introduction || "",
+  });
+});
+
+async function uploadTemporaryQuoteDocument(file, localId) {
+  const status = $("#quote-document-status");
+  try {
+    status.textContent = "Uploading document…";
+    status.className = "muted small";
+    status.hidden = false;
+    const data = new FormData();
+    data.append("file", file);
+    const body = await request("/quotes/documents/temporary", {
+      method: "POST",
+      body: data,
+      feedback: false,
+    });
+    if (!body?.token)
+      throw new Error(
+        tr("The upload completed, but the document response was invalid."),
+      );
+    const item = pendingQuoteDocuments.find(
+      (document) => document.local_id === localId,
+    );
+    if (item) Object.assign(item, body, { status: "ready" });
+    status.textContent =
+      "Document uploaded and ready to attach when the quote is saved.";
+    showToast("The document has been uploaded.", "success");
+  } catch (error) {
+    const item = pendingQuoteDocuments.find(
+      (document) => document.local_id === localId,
+    );
+    if (item) Object.assign(item, { status: "error", error: error.message });
+    status.textContent = error.message;
+    status.className = "error small";
+    status.hidden = false;
+    showToast(error.message, "error");
+  }
+  renderQuoteDocuments(
+    activeQuote?.documents || [],
+    activeQuote?.status !== "draft",
+  );
+}
+$("#quote-document-select").addEventListener("click", () => {
+  const picker = document.createElement("input");
+  picker.type = "file";
+  picker.multiple = true;
+  picker.hidden = true;
+  picker.setAttribute("aria-hidden", "true");
+  document.body.appendChild(picker);
+  let handled = false;
+  const handleSelection = () => {
+    if (handled) return;
+    const files = Array.from(picker.files || []);
+    if (!files.length) {
+      picker.remove();
+      return;
+    }
+    handled = true;
+    const status = $("#quote-document-status");
+    status.textContent = "Documents selected. Upload starting…";
+    status.className = "muted small";
+    status.hidden = false;
+    for (const file of files) {
+      const localId = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      const item = {
+        local_id: localId,
+        filename: file.name,
+        size_bytes: file.size,
+        status: "uploading",
+      };
+      pendingQuoteDocuments.push(item);
+      item.promise = uploadTemporaryQuoteDocument(file, localId);
+    }
+    renderQuoteDocuments(
+      activeQuote?.documents || [],
+      activeQuote?.status !== "draft",
+    );
+    picker.remove();
+  };
+  picker.addEventListener("input", handleSelection);
+  picker.addEventListener("change", handleSelection);
+  picker.click();
+});
+$("#quote-documents").addEventListener("change", async (event) => {
+  if (!event.target.dataset.docInclude) return;
+  await request(
+    `/quotes/${activeQuote.public_id}/documents/${event.target.dataset.docInclude}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ include_on_send: event.target.checked }),
+    },
+  );
+});
+$("#quote-documents").addEventListener("click", async (event) => {
+  const id = event.target.dataset.docDelete;
+  if (!id) return;
+  await request(`/quotes/${activeQuote.public_id}/documents/${id}`, {
+    method: "DELETE",
+    body: "{}",
+  });
+  activeQuote = await request(`/quotes/${activeQuote.public_id}`);
+  renderQuoteDocuments(activeQuote.documents, false);
+});
+$("#quote-documents").addEventListener("click", async (event) => {
+  const localId = event.target.dataset.tempDocDelete;
+  if (!localId) return;
+  const item = pendingQuoteDocuments.find(
+    (document) => document.local_id === localId,
+  );
+  if (item?.token)
+    await request(`/quotes/documents/temporary/${item.token}`, {
+      method: "DELETE",
+      body: "{}",
+    });
+  pendingQuoteDocuments = pendingQuoteDocuments.filter(
+    (document) => document.local_id !== localId,
+  );
+  renderQuoteDocuments(
+    activeQuote?.documents || [],
+    activeQuote?.status !== "draft",
+  );
+});
+$("#new-job").addEventListener("click", () => openJob(null));
+$("#job-search").addEventListener("input", renderJobs);
+$("#job-status-filter").addEventListener("change", renderJobs);
+$("#job-user-filter").addEventListener("change", renderJobs);
+$("#invoice-status-filter")?.addEventListener("change", renderInvoices);
+$("#job-rows").addEventListener("click", (e) => {
+  const row = e.target.closest("[data-job]");
+  if (row) openJob(jobs.find((j) => j.public_id === row.dataset.job));
+});
+const closeJobDialog = () => {
+  jobDialogSequence += 1;
+  activeJob = null;
+  const form = $("#job-form");
+  form.dataset.mode = "create";
+  form.dataset.jobId = "";
+  form.dataset.jobUpdatedAt = "";
+  form.elements.public_id.value = "";
+  $("#job-dialog").close();
+};
+$("#close-job").addEventListener("click", closeJobDialog);
+$("#cancel-job").addEventListener("click", closeJobDialog);
+$("#job-dialog").addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeJobDialog();
+});
+$("#job-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.currentTarget,
+    close = e.submitter?.dataset.close === "1",
+    error = $("#job-error");
+  error.hidden = true;
+  if (!confirmJobLinks(f)) return;
+  try {
+    const isEdit = f.dataset.mode === "edit";
+    const wasCreatedNow = !isEdit;
+    const id = isEdit ? String(f.dataset.jobId || "") : "";
+    if (isEdit && (!id || id !== f.elements.public_id.value)) {
+      throw new Error(localeText("The job form is no longer linked to the record that was opened. Reload the job before saving.", "Opgaveformularen er ikke længere knyttet til den post, der blev åbnet. Genindlæs opgaven før du gemmer."));
+    }
+    activeJob = await request(isEdit ? `/jobs/${id}` : "/jobs", {
+      method: isEdit ? "PATCH" : "POST",
+      body: JSON.stringify(jobPayload(f)),
+    });
+    await Promise.all([loadJobs(), loadNotifications()]);
+    if (close) {
+      closeJobDialog();
+      if (wasCreatedNow) setView("jobs");
+    } else {
+      openJob(activeJob);
+      $("#job-save-status").textContent = localeText("Saved", "Gemt");
+    }
+  } catch (x) {
+    error.textContent = x.message;
+    error.hidden = false;
+  }
+});
+$("#job-invoice-list").addEventListener("click", async (event) => {
+  const item = event.target.closest(".job-invoice-item");
+  if (!item) return;
+  closeJobDialog();
+  await openInvoice(item.dataset.invoiceId);
+});
+$("#job-create-invoice").addEventListener("click", async (event) => {
+  const form = $("#job-form");
+  const button = event.currentTarget;
+  const error = $("#job-error");
+  error.hidden = true;
+  if (!form.reportValidity()) return;
+  if (!confirmJobLinks(form)) return;
+  button.disabled = true;
+  button.textContent = "Saving…";
+  try {
+    const isEdit = form.dataset.mode === "edit";
+    const currentId = isEdit ? String(form.dataset.jobId || "") : "";
+    if (isEdit && (!currentId || currentId !== form.elements.public_id.value)) {
+      throw new Error(localeText("The job form is no longer linked to the record that was opened. Reload the job before saving.", "Opgaveformularen er ikke længere knyttet til den post, der blev åbnet. Genindlæs opgaven før du gemmer."));
+    }
+    activeJob = await request(isEdit ? `/jobs/${currentId}` : "/jobs", {
+      method: isEdit ? "PATCH" : "POST",
+      body: JSON.stringify(jobPayload(form)),
+    });
+    form.dataset.mode = "edit";
+    form.dataset.jobId = String(activeJob.public_id || "");
+    form.dataset.jobUpdatedAt = String(activeJob.updated_at || "");
+    form.elements.public_id.value = activeJob.public_id;
+    button.textContent = "Creating…";
+    const invoice = await request(`/jobs/${activeJob.public_id}/invoices`, {
+      method: "POST",
+      body: "{}",
+    });
+    await Promise.all([loadInvoices(), loadJobs(), loadCustomers()]);
+    closeJobDialog();
+    await openInvoice(invoice.public_id, invoice, { newDraft: true });
+  } catch (exception) {
+    error.textContent = exception.message;
+    error.hidden = false;
+  } finally {
+    button.disabled = false;
+    button.textContent = "Create invoice";
+  }
+});
+$("#delete-job").addEventListener("click", () =>
+  deleteRecord({
+    entity: "jobs",
+    id: activeJob?.public_id,
+    label: localeText("the job", "opgaven"),
+    dialog: "#job-dialog",
+    error: "#job-error",
+    reload: [loadJobs, loadInvoices],
+  }),
+);
+$("#add-job-note").addEventListener("click", async () => {
+  const note = $("#job-note").value.trim();
+  if (!activeJob || !note) return;
+  activeJob = await request(`/jobs/${activeJob.public_id}/notes`, {
+    method: "POST",
+    body: JSON.stringify({ note }),
+  });
+  $("#job-note").value = "";
+  renderJobTimeline(activeJob.timeline || []);
+});
+
+["#completed-search", "#completed-from", "#completed-to"].forEach((selector) =>
+  $(selector).addEventListener("input", renderCompleted),
+);
+["#completed-type", "#completed-status"].forEach((selector) =>
+  $(selector)?.addEventListener("change", renderCompleted),
+);
+$("#completed-rows").addEventListener("click", (event) => {
+  const row = event.target.closest("[data-completed-id]");
+  if (row)
+    openCompletedItem(row.dataset.completedType, row.dataset.completedId);
+});
+$("#completed-rows").addEventListener("keydown", (event) => {
+  if (!["Enter", " "].includes(event.key)) return;
+  const row = event.target.closest("[data-completed-id]");
+  if (row) {
+    event.preventDefault();
+    openCompletedItem(row.dataset.completedType, row.dataset.completedId);
+  }
+});
+
+$("#audit-refresh").addEventListener("click", () => loadAudit(1));
+[
+  "#audit-user",
+  "#audit-entity",
+  "#audit-action",
+  "#audit-result",
+  "#audit-from",
+  "#audit-to",
+].forEach((selector) =>
+  $(selector).addEventListener("change", () => loadAudit(1)),
+);
+$("#audit-prev").addEventListener("click", () => loadAudit(auditPage - 1));
+$("#audit-next").addEventListener("click", () => loadAudit(auditPage + 1));
+
+$("#refresh-report").addEventListener("click", loadReports);
+$("#export-report").addEventListener("click", exportReport);
+
+$("#notification-button").addEventListener("click", () => {
+  const panel = $("#notification-panel"),
+    open = panel.hidden;
+  panel.hidden = !open;
+  $("#notification-button").setAttribute("aria-expanded", String(open));
+  if (open) loadNotifications();
+});
+$("#notification-read-all").addEventListener("click", async () => {
+  const data = await request("/notifications/read-all", {
+    method: "POST",
+    body: "{}",
+  });
+  notifications = data.items || [];
+  renderNotifications(Number(data.unread || 0));
+});
+$("#notification-clear-all").addEventListener("click", async () => {
+  const data = await request("/notifications/dismiss-all", {
+    method: "POST",
+    body: "{}",
+    successMessage: tr("Notifications cleared."),
+  });
+  notifications = data.items || [];
+  renderNotifications(Number(data.unread || 0));
+});
+$("#notification-list").addEventListener("click", async (event) => {
+  const dismiss = event.target.closest(".notification-dismiss");
+  if (dismiss) {
+    event.stopPropagation();
+    const data = await request("/notifications/dismiss", {
+      method: "POST",
+      body: JSON.stringify({ keys: [dismiss.dataset.key] }),
+      feedback: false,
+    });
+    notifications = data.items || [];
+    renderNotifications(Number(data.unread || 0));
+    return;
+  }
+  const item = event.target.closest(".notification-item");
+  if (!item) return;
+  const data = await request("/notifications/read", {
+    method: "POST",
+    body: JSON.stringify({ keys: [item.dataset.key] }),
+  });
+  notifications = data.items || [];
+  renderNotifications(Number(data.unread || 0));
+  $("#notification-panel").hidden = true;
+  setView(item.dataset.view);
+});
+
+
+const easySetupDialog = $("#easy-setup-dialog");
+$("#run-easy-setup")?.addEventListener("click", async () => {
+  if (!onboardingData) await loadOnboarding(false);
+  await startEasySetup();
+});
+$("#easy-setup-skip")?.addEventListener("click", skipEasySetup);
+$("#easy-setup-back")?.addEventListener("click", () => {
+  onboardingStep = Math.max(1, onboardingStep - 1);
+  renderEasySetup();
+});
+$("#easy-setup-next")?.addEventListener("click", advanceEasySetup);
+easySetupDialog?.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  void skipEasySetup();
+});
+
+bootstrap();
+
+const notificationPollTimer = window.setInterval(() => {
+  if (currentUser && !document.hidden) void loadNotifications();
+}, 90000);
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && currentUser) void loadNotifications(true);
+});
+
+window.addEventListener("beforeunload", () => {
+  window.clearInterval(notificationPollTimer);
+});
+
+// A long description is unreadable in a six-row box. The button beside the
+// label opens the same value in a full-height window; saving writes it back and
+// fires an input event, so anything listening (previews, unsaved-state) reacts
+// exactly as if it had been typed in place.
+let expandedTextTarget = null;
+
+function openTextExpander(button) {
+  const form = button.closest("form");
+  const field = form?.elements?.namedItem?.(button.dataset.expandFor || "");
+  if (!field) return;
+  const dialog = $("#text-expand-dialog");
+  const editor = $("#text-expand-value");
+  const title = $("#text-expand-title");
+  if (!dialog || !editor) return;
+  expandedTextTarget = field;
+  editor.value = String(field.value ?? "");
+  editor.readOnly = Boolean(field.readOnly || field.disabled);
+  $("#save-text-expand").hidden = editor.readOnly;
+  const head = button.closest(".field-head");
+  if (title) title.textContent = (head?.firstChild?.textContent || "").trim() || localeText("Description", "Beskrivelse");
+  dialog.showModal();
+  editor.focus();
+}
+
+function closeTextExpander(save) {
+  const dialog = $("#text-expand-dialog");
+  const editor = $("#text-expand-value");
+  if (save && expandedTextTarget && editor && !editor.readOnly) {
+    expandedTextTarget.value = editor.value;
+    expandedTextTarget.dispatchEvent(new Event("input", { bubbles: true }));
+    expandedTextTarget.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  expandedTextTarget = null;
+  if (editor) editor.value = "";
+  dialog?.close();
+}
+
+document.addEventListener("click", (event) => {
+  const button = event.target.closest?.(".expand-text");
+  if (!button) return;
+  event.preventDefault();
+  openTextExpander(button);
+});
+
+$("#save-text-expand")?.addEventListener("click", () => closeTextExpander(true));
+$("#cancel-text-expand")?.addEventListener("click", () => closeTextExpander(false));
+$("#close-text-expand")?.addEventListener("click", () => closeTextExpander(false));
+// Escape closes a <dialog> on its own; drop the reference so a later save
+// cannot write into a field the user has moved on from.
+$("#text-expand-dialog")?.addEventListener("close", () => {
+  expandedTextTarget = null;
+});
+
+// "Create quote" in the enquiry header: opens a new quote with this customer
+// and this enquiry already selected, so the link is never left to chance.
+$("#detail-new-quote")?.addEventListener("click", async () => {
+  const lead = activeLead;
+  const customerId = lead?.contact?.public_id || "";
+  // The header stays visible while the next enquiry loads, so refuse to act on
+  // a stale activeLead rather than quoting the previous customer.
+  if (!lead?.public_id || !customerId || $("#detail-content")?.hidden) return;
+  $("#detail-dialog").close();
+  await openQuote(null, customerId, lead.public_id);
+});
+
+// Documents the user uploads themselves — most often a quote they wrote in
+// Word. Stored outside the web root and served only through an authenticated
+// route, so the list links to that route rather than to a public file URL.
+const DOCUMENT_DOWNLOAD_BASE = DOCUMENT_BASE.replace(/\/invoices$/, "/documents");
+const documentsByScope = { lead: [], customer: [] };
+const documentRequestIds = { lead: 0, customer: 0 };
+
+function documentScopeId(scope) {
+  return scope === "lead"
+    ? String(activeLead?.public_id || "")
+    : String(activeCustomer?.customer?.public_id || "");
+}
+
+function formatFileSize(bytes) {
+  const size = Number(bytes || 0);
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${Math.round(size / 1024)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function renderDocuments(scope) {
+  const list = document.querySelector(`[data-document-list="${scope}"]`);
+  const section = document.querySelector(`[data-documents="${scope}"]`);
+  if (!list || !section) return;
+  const items = documentsByScope[scope] || [];
+  const empty = section.querySelector(".document-empty");
+  if (empty) empty.hidden = items.length > 0;
+  list.innerHTML = items
+    .map(
+      (item) =>
+        `<div class="document-item"><a class="document-name" href="${escapeHtml(DOCUMENT_DOWNLOAD_BASE)}/${escapeHtml(item.public_id)}" target="_blank" rel="noopener">${escapeHtml(item.filename)}</a>` +
+        `<span class="muted small">${escapeHtml(formatFileSize(item.size_bytes))} · ${escapeHtml(formatDateTime(item.created_at))}</span>` +
+        `<button type="button" class="icon document-remove" data-document-id="${escapeHtml(item.public_id)}" data-document-scope="${escapeHtml(scope)}" aria-label="${escapeHtml(localeText("Delete document", "Slet dokument"))}">×</button></div>`,
+    )
+    .join("");
+}
+
+async function loadDocuments(scope) {
+  const id = documentScopeId(scope);
+  if (!id) {
+    documentsByScope[scope] = [];
+    renderDocuments(scope);
+    return;
+  }
+  // Opening a second record before the first list arrives must not leave the
+  // wrong documents on screen — and deletable.
+  const request_id = (documentRequestIds[scope] = (documentRequestIds[scope] || 0) + 1);
+  const key = scope === "lead" ? "lead_id" : "customer_id";
+  let items = [];
+  try {
+    const data = await request(`/documents?${key}=${encodeURIComponent(id)}`, { feedback: false });
+    items = Array.isArray(data.items) ? data.items : [];
+  } catch (error) {
+    items = [];
+  }
+  if (request_id !== documentRequestIds[scope] || documentScopeId(scope) !== id) return;
+  documentsByScope[scope] = items;
+  renderDocuments(scope);
+}
+
+async function uploadDocument(scope, file) {
+  const id = documentScopeId(scope);
+  if (!id || !file) return;
+  const body = new FormData();
+  body.append("file", file);
+  body.append(scope === "lead" ? "lead_id" : "customer_id", id);
+  body.append("kind", "quote");
+  await request("/documents", {
+    method: "POST",
+    body,
+    successMessage: localeText("The document was uploaded.", "Dokumentet blev uploadet."),
+  });
+  await loadDocuments(scope);
+}
+
+document.addEventListener("click", (event) => {
+  const uploadButton = event.target.closest?.(".document-upload-button");
+  if (uploadButton) {
+    event.preventDefault();
+    uploadButton.closest(".document-upload")?.querySelector(".document-file")?.click();
+    return;
+  }
+  const removeButton = event.target.closest?.(".document-remove");
+  if (!removeButton) return;
+  event.preventDefault();
+  const scope = removeButton.dataset.documentScope;
+  if (!window.confirm(localeText("Delete this document?", "Slet dette dokument?"))) return;
+  void (async () => {
+    try {
+      await request(`/documents/${removeButton.dataset.documentId}`, { method: "DELETE" });
+      await loadDocuments(scope);
+    } catch (error) {
+      /* request() already surfaced the failure. */
+    }
+  })();
+});
+
+document.addEventListener("change", (event) => {
+  const input = event.target.closest?.(".document-file");
+  if (!input) return;
+  const file = input.files?.[0];
+  // Clear first: picking the same file twice must still fire a change event.
+  input.value = "";
+  if (!file) return;
+  void uploadDocument(input.dataset.documentsScope, file).catch(() => {
+    /* request() already showed the failure. */
+  });
+});
+
+
+document.addEventListener("click", (event) => {
+  const section = event.target.closest?.("[data-settings-target]");
+  if (section) { event.preventDefault(); activateSettingsPanel(section.dataset.settingsTarget || "general"); return; }
+  if (event.target.closest?.("#download-invoice-archive")) { event.preventDefault(); downloadInvoiceArchive($("#invoice-archive-year")?.value); return; }
+  if (event.target.closest?.("#settings-download-archive")) { event.preventDefault(); downloadInvoiceArchive($("#archive-year")?.value); return; }
+});
+
+neutraliseAddressFormSubmission();
+initTermsDocument();
+clearAddressFieldsOnClose();
+initThemeToggle();
+
+/* ------------------------------------------------------------------ *
+ * Roles and access
+ *
+ * The server decides what a consultant may reach; this only stops the
+ * interface from offering journeys that end in a 403. Anything hidden here is
+ * also refused there, and nothing here is load-bearing for security.
+ * ------------------------------------------------------------------ */
+
+const ACCESS_CONSULTANT_VIEWS = [
+  "leads",
+  "quotes",
+  "customers",
+  "jobs",
+  "completed",
+  "calendar",
+  "settings",
+];
+
+function ltcRoleOf(user) {
+  return String((user && (user.ltc_role || user.role)) || "");
+}
+
+function applyAccessRole(user) {
+  const role = ltcRoleOf(user);
+  const isConsultant = role === "consultant";
+  const isAdmin = Boolean(user && (user.is_ltc_admin || role === "admin"));
+
+  document.querySelectorAll(".nav-item[data-view]").forEach((button) => {
+    if (isConsultant && !ACCESS_CONSULTANT_VIEWS.includes(button.dataset.view || "")) {
+      button.hidden = true;
+    }
+  });
+
+  document.querySelectorAll("[data-settings-target]").forEach((tab) => {
+    const target = tab.dataset.settingsTarget || "";
+    if (isConsultant) tab.hidden = target !== "profile";
+    else if (target === "access") tab.hidden = !isAdmin;
+  });
+
+  document.querySelectorAll('[data-settings-panel="access"]').forEach((panel) => {
+    panel.hidden = !isAdmin || isConsultant;
+  });
+
+  const roleCaption = document.getElementById("current-user-role");
+  if (roleCaption && isConsultant) {
+    roleCaption.textContent = localeText("Consultant", "Konsulent");
+  }
+
+  if (isConsultant) {
+    const active = document.querySelector(".nav-item.is-active[data-view]");
+    if (!active || active.hidden) {
+      const landing =
+        document.querySelector('.nav-item[data-view="jobs"]:not([hidden])') ||
+        document.querySelector(".nav-item[data-view]:not([hidden])");
+      if (landing) landing.click();
+    }
+  }
+
+  if (isAdmin) initAccessPanel();
+}
+
+let accessPanelLoaded = false;
+
+function accessLabelFor(item) {
+  if (!item || typeof item !== "object") return "";
+  const candidates = [
+    item.display_name,
+    item.name,
+    item.company_name,
+    item.contact_name,
+    item.customer_name,
+    item.title,
+    item.subject,
+    item.job_number,
+    item.reference,
+  ];
+  const found = candidates.find((value) => typeof value === "string" && value.trim() !== "");
+  return found ? String(found).trim() : "";
+}
+
+function accessRoleChoices() {
+  return [
+    ["user", localeText("User", "Bruger")],
+    ["consultant", localeText("Consultant", "Konsulent")],
+    ["admin", localeText("Admin", "Administrator")],
+  ];
+}
+
+function accessFillRoles(select, selected) {
+  select.innerHTML = "";
+  accessRoleChoices().forEach(([value, label]) => {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    if (selected === value) option.selected = true;
+    select.appendChild(option);
+  });
+}
+
+function accessFillOptions(select, items, fallbackPrefix) {
+  select.innerHTML = "";
+  items.forEach((item) => {
+    const publicId = String(item.public_id || "");
+    if (!publicId) return;
+    const option = document.createElement("option");
+    option.value = publicId;
+    option.textContent = accessLabelFor(item) || `${fallbackPrefix} ${publicId.slice(0, 8)}`;
+    select.appendChild(option);
+  });
+}
+
+async function initAccessPanel() {
+  const root = document.getElementById("access-users");
+  if (!root || accessPanelLoaded) return;
+  accessPanelLoaded = true;
+
+  const status = document.getElementById("access-status");
+  const say = (text) => {
+    if (status) status.textContent = text;
+  };
+
+  let users = [];
+  let customers = [];
+  let jobs = [];
+
+  /*
+   * Inviting from here is the same act as creating a user on the WordPress
+   * users screen, and the server runs both through one service. No password is
+   * chosen here: the new user gets WordPress' own "set your password" mail, so
+   * an administrator never handles somebody else's password.
+   */
+  const invite = document.createElement("form");
+  invite.className = "access-invite";
+  invite.autocomplete = "off";
+
+  const inviteName = document.createElement("input");
+  inviteName.type = "text";
+  inviteName.autocomplete = "off";
+  inviteName.placeholder = localeText("Name", "Navn");
+  inviteName.setAttribute("aria-label", localeText("Name", "Navn"));
+
+  const inviteEmail = document.createElement("input");
+  inviteEmail.type = "email";
+  inviteEmail.required = true;
+  inviteEmail.autocomplete = "off";
+  inviteEmail.placeholder = localeText("Email address", "E-mailadresse");
+  inviteEmail.setAttribute("aria-label", localeText("Email address", "E-mailadresse"));
+
+  const inviteRole = document.createElement("select");
+  accessFillRoles(inviteRole, "consultant");
+  inviteRole.setAttribute("aria-label", localeText("Lead to Cash role", "Lead to Cash-rolle"));
+
+  const inviteButton = document.createElement("button");
+  inviteButton.type = "submit";
+  inviteButton.className = "secondary compact";
+  inviteButton.textContent = localeText("Invite", "Inviter");
+
+  let inviting = false;
+  invite.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    // The button being disabled does not stop Enter in the email field.
+    if (inviting) return;
+    const email = inviteEmail.value.trim();
+    if (!email) {
+      say(localeText("Enter an email address.", "Indtast en e-mailadresse."));
+      return;
+    }
+
+    inviting = true;
+    inviteButton.disabled = true;
+    try {
+      await request("/access/users", {
+        method: "POST",
+        body: JSON.stringify({
+          email,
+          display_name: inviteName.value.trim(),
+          role: inviteRole.value,
+        }),
+        feedback: false,
+      });
+      inviteName.value = "";
+      inviteEmail.value = "";
+      // Back to the narrowest role, so a one-off Admin invitation does not
+      // become the default for the next one.
+      accessFillRoles(inviteRole, "consultant");
+      say(
+        localeText(
+          "Invitation sent. The new user receives an email to choose a password.",
+          "Invitationen er sendt. Brugeren modtager en e-mail for at vælge adgangskode.",
+        ),
+      );
+      await load();
+    } catch (error) {
+      // The server says why - a taken address, an invalid role, a login that
+      // could not be derived. Replacing all of it with one guess is how a
+      // broken route hides behind a plausible-sounding message.
+      const reason = (error && (error.message || error.code)) || "";
+      say(
+        reason
+          ? reason
+          : localeText("The invitation could not be sent.", "Invitationen kunne ikke sendes."),
+      );
+    } finally {
+      inviting = false;
+      inviteButton.disabled = false;
+    }
+  });
+
+  invite.append(inviteName, inviteEmail, inviteRole, inviteButton);
+  // A failed first load lets this run again; never leave two forms behind.
+  root.parentNode.querySelectorAll(".access-invite").forEach((old) => old.remove());
+  root.parentNode.insertBefore(invite, root);
+
+
+  async function load() {
+    const [access, customerList, jobList] = await Promise.all([
+      request("/access/users", { feedback: false }),
+      request("/customers", { feedback: false }).catch(() => null),
+      request("/jobs", { feedback: false }).catch(() => null),
+    ]);
+    users = (access && access.users) || [];
+    customers = (customerList && (customerList.items || customerList.customers || customerList)) || [];
+    jobs = (jobList && (jobList.items || jobList.jobs || jobList)) || [];
+    if (!Array.isArray(customers)) customers = [];
+    if (!Array.isArray(jobs)) jobs = [];
+    render();
+  }
+
+  function render() {
+    root.innerHTML = "";
+    if (users.length === 0) {
+      // A paragraph, not a bare text node: the card grid gives an element the
+      // full row, and a stray text node would sit in the first column.
+      const none = document.createElement("p");
+      none.className = "muted small";
+      none.textContent = localeText("No Lead to Cash users yet.", "Ingen Lead to Cash-brugere endnu.");
+      root.appendChild(none);
+      return;
+    }
+
+    users.forEach((user) => {
+      const row = document.createElement("div");
+      row.className = "access-user";
+
+      const head = document.createElement("div");
+      head.className = "access-user-head";
+      const who = document.createElement("div");
+      who.innerHTML = `<strong></strong><br><span class="muted small"></span>`;
+      who.querySelector("strong").textContent = user.display_name || "";
+      who.querySelector("span").textContent = user.email || "";
+      head.appendChild(who);
+
+      const roleSelect = document.createElement("select");
+      accessFillRoles(roleSelect, user.role);
+      roleSelect.addEventListener("change", async () => {
+        try {
+          await request(`/access/users/${user.id}`, {
+            method: "PATCH",
+            body: JSON.stringify({ role: roleSelect.value }),
+            feedback: false,
+          });
+          say(localeText("Role saved.", "Rolle gemt."));
+          await load();
+        } catch (error) {
+          roleSelect.value = user.role;
+          say(
+            localeText(
+              "The role could not be changed. An installation must keep one administrator.",
+              "Rollen kunne ikke ændres. En installation skal have mindst én administrator.",
+            ),
+          );
+        }
+      });
+      head.appendChild(roleSelect);
+      row.appendChild(head);
+
+      if (user.role === "consultant") {
+        const grants = document.createElement("ul");
+        grants.className = "access-grants";
+        (user.grants || []).forEach((grant) => {
+          const item = document.createElement("li");
+          const source = grant.type === "job" ? jobs : grant.type === "lead" ? [] : customers;
+          const match = source.find((candidate) => String(candidate.public_id || "") === grant.public_id);
+          const typeLabel =
+            grant.type === "job"
+              ? localeText("Job", "Opgave")
+              : grant.type === "lead"
+                ? localeText("Enquiry", "Henvendelse")
+                : localeText("Customer", "Kunde");
+          const label = document.createElement("span");
+          label.textContent = `${typeLabel}: ${accessLabelFor(match) || grant.public_id.slice(0, 8)}`;
+          item.appendChild(label);
+
+          if (grant.completed) {
+            const done = document.createElement("span");
+            done.className = "access-grant-completed";
+            done.textContent = localeText("completed", "afsluttet");
+            item.appendChild(done);
+          }
+
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "text-button";
+          remove.textContent = localeText("Remove", "Fjern");
+          remove.addEventListener("click", async () => {
+            await request("/access/grants", {
+              method: "DELETE",
+              body: JSON.stringify({ user_id: user.id, type: grant.type, public_id: grant.public_id }),
+              feedback: false,
+            });
+            say(localeText("Access removed.", "Adgang fjernet."));
+            await load();
+          });
+          item.appendChild(remove);
+          grants.appendChild(item);
+        });
+
+        if ((user.grants || []).length === 0) {
+          const none = document.createElement("li");
+          none.className = "muted small";
+          none.textContent = localeText("Nothing assigned — this user sees nothing.", "Intet tildelt — denne bruger ser ingenting.");
+          grants.appendChild(none);
+        }
+        row.appendChild(grants);
+
+        const adder = document.createElement("div");
+        adder.className = "access-add";
+        const typeSelect = document.createElement("select");
+        [
+          ["contact", localeText("Customer", "Kunde")],
+          ["job", localeText("Job", "Opgave")],
+        ].forEach(([value, label]) => {
+          const option = document.createElement("option");
+          option.value = value;
+          option.textContent = label;
+          typeSelect.appendChild(option);
+        });
+        const itemSelect = document.createElement("select");
+        const refresh = () => {
+          accessFillOptions(
+            itemSelect,
+            typeSelect.value === "job" ? jobs : customers,
+            typeSelect.value === "job" ? localeText("Job", "Opgave") : localeText("Customer", "Kunde"),
+          );
+        };
+        typeSelect.addEventListener("change", refresh);
+        refresh();
+
+        const add = document.createElement("button");
+        add.type = "button";
+        add.className = "secondary compact";
+        add.textContent = localeText("Assign", "Tildel");
+        add.addEventListener("click", async () => {
+          if (!itemSelect.value) return;
+          await request("/access/grants", {
+            method: "POST",
+            body: JSON.stringify({ user_id: user.id, type: typeSelect.value, public_id: itemSelect.value }),
+            feedback: false,
+          });
+          say(localeText("Access granted.", "Adgang tildelt."));
+          await load();
+        });
+
+        adder.append(typeSelect, itemSelect, add);
+        row.appendChild(adder);
+      }
+
+      root.appendChild(row);
+    });
+  }
+
+  try {
+    await load();
+  } catch (error) {
+    accessPanelLoaded = false;
+    root.textContent = localeText("The user list could not be loaded.", "Brugerlisten kunne ikke hentes.");
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * Backup & restore: plan, destinations, history.
+ * Shared verbatim between Lead to Cash and Lead to Cash Pro.
+ * ------------------------------------------------------------------ */
+/*
+ * Which destinations exist is the server's to say, not this file's.
+ *
+ * Taking a backup and keeping it here is Lead to Cash's own. Sending it to
+ * Dropbox, Google Drive, OneDrive, an SFTP server or a webhook is what Pro
+ * adds, and the code that speaks to those services lives there. Without Pro
+ * the list arrives empty, the choices are hidden, and a backup stays on the
+ * server - which is where it started.
+ *
+ * The markup keeps all of them so this file stays identical in both plugins.
+ */
+let backupDestinations = {};
+let backupConnections = {};
+let backupSettingsState = {};
+
+function backupProviderIds() {
+  return Object.keys(backupDestinations || {});
+}
+
+function backupProviderLabel(id) {
+  if (id === 'local') return localeText('Server only', 'Kun server');
+  return (backupDestinations && backupDestinations[id]) || id;
+}
+
+/** Hides every destination the server did not offer. */
+function applyBackupDestinations() {
+  const offered = backupDestinations || {};
+  const any = backupProviderIds().length > 0;
+
+  const select = document.querySelector('#backup-provider');
+  if (select) {
+    select.querySelectorAll('option').forEach((option) => {
+      if (option.value !== 'local') option.hidden = !offered[option.value];
+    });
+    if (select.value !== 'local' && !offered[select.value]) select.value = 'local';
+  }
+
+  document.querySelectorAll('[data-backup-provider]').forEach((button) => {
+    button.hidden = !offered[button.dataset.backupProvider];
+  });
+  document.querySelectorAll('[data-backup-folder]').forEach((field) => {
+    if (!offered[field.dataset.backupFolder]) field.hidden = true;
+  });
+
+  // The whole "Where backups can go" card is pointless with nowhere to go.
+  const grid = document.querySelector('.backup-destinations');
+  const card = grid ? grid.closest('section') : null;
+  if (card) card.classList.toggle('is-unavailable', !any);
+}
+function renderBackupList(items) {
+  const root = $("#backup-list"); if (!root) return;
+  if (!items?.length) { root.innerHTML = `<p class="muted">${escapeHtml(localeText('No backups yet.', 'Ingen backups endnu.'))}</p>`; return; }
+  root.innerHTML = items.map((item) => `<div class="backup-row"><div><strong>${escapeHtml(item.filename)}</strong><span class="muted small">${escapeHtml(formatDateTime(item.created_at))} · ${escapeHtml(formatFileSize(item.size))}</span></div><button type="button" class="secondary backup-restore danger" data-backup-file="${escapeHtml(item.filename)}">${escapeHtml(localeText('Restore', 'Gendan'))}</button></div>`).join("");
+}
+function renderBackupFolderFields() {
+  const provider = $("#backup-provider")?.value || 'local';
+  $$('[data-backup-folder]').forEach((el) => { el.hidden = el.dataset.backupFolder !== provider; });
+  const note = $("#backup-destination-note");
+  if (note) {
+    const ready = provider === 'local' || Boolean(backupConnections[`${provider}_configured`]);
+    note.textContent = provider === 'local'
+      ? localeText('Backups stay on this server. Download them or choose a destination to keep a copy elsewhere.', 'Backups bliver på denne server. Vælg en destination for at have en kopi et andet sted.')
+      : ready
+        ? (backupConnections[`${provider}_verified_at`] ? localeText('Connection tested.', 'Forbindelsen er testet.') : localeText('Set up, but not tested yet. Use Test connection below.', 'Sat op, men ikke testet endnu. Brug Test forbindelse nedenfor.'))
+        : localeText('This destination is not set up yet. Set it up under Destinations below.', 'Destinationen er ikke sat op endnu. Sæt den op under Destinationer nedenfor.');
+    note.classList.toggle('error', !ready);
+  }
+}
+function renderBackupProviderButtons() {
+  backupProviderIds().forEach((id) => {
+    const button = document.querySelector(`[data-backup-provider="${id}"]`);
+    if (!button) return;
+    const configured = Boolean(backupConnections[`${id}_configured`]);
+    const verified = Boolean(backupConnections[`${id}_verified_at`]);
+    button.classList.toggle('is-active', configured && verified);
+    const status = button.querySelector('[data-backup-provider-status]');
+    if (status) status.textContent = configured ? (verified ? localeText('Tested', 'Testet') : localeText('Not tested', 'Ikke testet')) : localeText('Set up', 'Opsæt');
+  });
+  renderBackupFolderFields();
+}
+async function loadBackup() {
+  const [data, conn] = await Promise.all([
+    request('/backup', { feedback: false }),
+    request('/backup/connections', { feedback: false }).catch(() => ({ connections: {} })),
+  ]);
+  backupConnections = conn.connections || {};
+  backupDestinations = data.destinations || {};
+  applyBackupDestinations();
+  const s = data.settings || {};
+  backupSettingsState = s;
+  if ($("#backup-enabled")) $("#backup-enabled").checked = Boolean(s.enabled);
+  if ($("#backup-provider")) $("#backup-provider").value = backupDestinations[s.provider] ? (s.provider || 'local') : 'local';
+  if ($("#backup-interval")) $("#backup-interval").value = s.interval || 'daily';
+  if ($("#backup-time")) $("#backup-time").value = s.time || '03:00';
+  if ($("#backup-retention")) $("#backup-retention").value = s.retention || 30;
+  if ($("#backup-dropbox-path")) $("#backup-dropbox-path").value = s.dropbox_path || '/Backup';
+  if ($("#backup-onedrive-path")) $("#backup-onedrive-path").value = s.onedrive_path || 'Backup';
+  if ($("#backup-sftp-path")) $("#backup-sftp-path").value = s.sftp_path || '/backup';
+  const indicator = $("#backup-active-indicator"); if (indicator) indicator.hidden = !s.enabled;
+  const status = $("#backup-status");
+  if (status) status.textContent = s.last_backup ? `${localeText('Last', 'Seneste')}: ${s.last_backup} · ${s.last_status === 'ok' ? localeText('OK', 'OK') : s.last_status}` : '';
+  renderBackupProviderButtons();
+  renderBackupList(data.backups || []);
+}
+async function saveBackupSettings() {
+  await request('/backup', { method: 'PATCH', body: JSON.stringify({
+    enabled: $("#backup-enabled")?.checked,
+    provider: $("#backup-provider")?.value,
+    interval: $("#backup-interval")?.value,
+    time: $("#backup-time")?.value,
+    retention: Number($("#backup-retention")?.value || 30),
+    dropbox_path: $("#backup-dropbox-path")?.value || '/Backup',
+    onedrive_path: $("#backup-onedrive-path")?.value || 'Backup',
+    sftp_path: $("#backup-sftp-path")?.value || '/backup',
+  }) });
+  const status = $("#backup-status"); if (status) status.textContent = localeText('Backup plan saved.', 'Backupplan gemt.');
+  await loadBackup();
+}
+async function runBackup() {
+  const button = $("#backup-run"); if (button) button.disabled = true;
+  const status = $("#backup-status"); if (status) status.textContent = localeText('Taking a backup…', 'Tager backup…');
+  try {
+    const data = await request('/backup/run', { method: 'POST', body: '{}', timeoutMs: 300000 });
+    const remote = data.backup?.remote_path;
+    showToast(remote ? `${localeText('Backup sent to', 'Backup sendt til')} ${remote}` : localeText('Backup saved on the server.', 'Backup gemt på serveren.'));
+  } finally {
+    if (button) button.disabled = false;
+    await loadBackup().catch(() => null);
+  }
+}
+async function restoreBackup(filename) {
+  if (!window.confirm(localeText(`Restore ${filename}? A safety backup of the current state is taken first.`, `Gendan ${filename}? Der oprettes først en sikkerhedsbackup af den nuværende tilstand.`))) return;
+  await request('/backup/restore', { method: 'POST', body: JSON.stringify({ filename }), timeoutMs: 300000 });
+  window.location.reload();
+}
+async function importBackupFile(file) {
+  if (!file) return;
+  const status = $("#backup-import-status");
+  if (status) status.textContent = localeText('Loading and checking the backup…', 'Indlæser og kontrollerer backup…');
+  const form = new FormData(); form.append('backup_file', file, file.name);
+  try {
+    const data = await request('/backup/import', { method: 'POST', body: form, timeoutMs: 300000, successMessage: localeText('The backup file has been loaded.', 'Backupfilen er indlæst.') });
+    renderBackupList(data.backups || []);
+    const b = data.backup || {};
+    if (status) status.textContent = `${localeText('Ready to restore', 'Klar til gendannelse')}${b.source_version ? ' · LTC ' + b.source_version : ''}${b.table_count ? ' · ' + b.table_count + ' ' + localeText('tables', 'tabeller') : ''}`;
+  } catch (error) {
+    if (status) status.textContent = error?.message || localeText('The backup file could not be loaded.', 'Backupfilen kunne ikke indlæses.');
+  } finally {
+    const input = $("#backup-import-file"); if (input) input.value = '';
+  }
+}
+
+/* The destination dialogs. Secrets are never sent back: a saved one shows as a
+ * hint (four characters and a length) and an empty field keeps it. */
+function backupSecretField(id, name, label, opts = {}) {
+  const c = backupConnections;
+  const set = Boolean(c[`${name}_set`]);
+  const hint = c[`${name}_hint`] || '';
+  const placeholder = set ? `${localeText('Saved', 'Gemt')}: ${hint} — ${localeText('leave empty to keep it', 'lad feltet være tomt for at beholde den')}` : (opts.placeholder || '');
+  const input = opts.textarea
+    ? `<textarea id="${id}" rows="${opts.rows || 6}" spellcheck="false" autocomplete="off" placeholder="${escapeHtml(placeholder)}"></textarea>`
+    : `<input id="${id}" type="password" autocomplete="new-password" spellcheck="false" placeholder="${escapeHtml(placeholder)}">`;
+  return `<label>${escapeHtml(label)}${input}${opts.help ? `<small class="muted">${escapeHtml(opts.help)}</small>` : ''}</label>`;
+}
+function backupTextField(id, name, label, opts = {}) {
+  const value = backupConnections[name] ?? opts.fallback ?? '';
+  return `<label>${escapeHtml(label)}<input id="${id}" ${opts.type ? `type="${opts.type}"` : ''} value="${escapeHtml(String(value))}" autocomplete="off" spellcheck="false" ${opts.placeholder ? `placeholder="${escapeHtml(opts.placeholder)}"` : ''}>${opts.help ? `<small class="muted">${escapeHtml(opts.help)}</small>` : ''}</label>`;
+}
+function backupProviderBody(provider) {
+  const c = backupConnections;
+  if (provider === 'dropbox') return `
+    <p class="muted small">${escapeHtml(localeText('Create an app at dropbox.com/developers with the files.content.write permission, authorise it with token_access_type=offline, and paste the app key, app secret and refresh token. The connection then renews itself.', 'Opret en app på dropbox.com/developers med rettigheden files.content.write, godkend den med token_access_type=offline, og indsæt app key, app secret og refresh token. Så fornyer forbindelsen sig selv.'))}</p>
+    <div class="provider-grid">${backupTextField('bp-dropbox-key', 'dropbox_app_key', 'App key')}${backupSecretField('bp-dropbox-secret', 'dropbox_app_secret', 'App secret')}</div>
+    ${backupSecretField('bp-dropbox-refresh', 'dropbox_refresh_token', 'Refresh token')}
+    ${backupSecretField('bp-dropbox-token', 'dropbox_token', localeText('Access token (optional)', 'Adgangstoken (valgfrit)'), { help: localeText('Only without a refresh token. A Dropbox access token expires after four hours.', 'Kun uden refresh token. Et Dropbox-adgangstoken udløber efter fire timer.') })}`;
+  if (provider === 'google_drive') return `
+    <label>${escapeHtml(localeText('Sign in with', 'Log ind med'))}<select id="bp-google-auth"><option value="oauth" ${c.google_auth === 'oauth' ? 'selected' : ''}>${escapeHtml(localeText('OAuth – a personal Google account', 'OAuth – en almindelig Google-konto'))}</option><option value="service_account" ${c.google_auth !== 'oauth' ? 'selected' : ''}>${escapeHtml(localeText('Service account – a shared drive in Google Workspace', 'Servicekonto – et delt drev i Google Workspace'))}</option></select></label>
+    ${backupTextField('bp-google-folder', 'google_folder_id', localeText('Folder ID', 'Mappe-ID'), { help: localeText('The last part of the folder\'s address in Google Drive.', 'Den sidste del af mappens adresse i Google Drive.') })}
+    <div data-google-auth="oauth"><div class="provider-grid">${backupTextField('bp-google-client', 'google_client_id', 'Client ID')}${backupSecretField('bp-google-client-secret', 'google_client_secret', 'Client secret')}</div>${backupSecretField('bp-google-refresh', 'google_refresh_token', 'Refresh token', { help: localeText('From an OAuth client with the Google Drive API enabled and the drive scope.', 'Fra en OAuth-klient med Google Drive API slået til og drive-scope.') })}</div>
+    <div data-google-auth="service_account">${backupSecretField('bp-google-sa', 'google_service_account', localeText('Service account key (JSON)', 'Servicekontoens nøgle (JSON)'), { textarea: true, help: localeText('The folder must be in a shared drive the service account is a member of. Google gives service accounts no storage of their own.', 'Mappen skal ligge i et delt drev, som servicekontoen er medlem af. Google giver ikke servicekonti egen lagerplads.') })}</div>`;
+  if (provider === 'onedrive') return `
+    <p class="muted small">${escapeHtml(localeText('An app registration in Microsoft Entra with the Files.ReadWrite.All application permission and admin consent.', 'En app-registrering i Microsoft Entra med applikationsrettigheden Files.ReadWrite.All og administratorgodkendelse.'))}</p>
+    <div class="provider-grid">${backupTextField('bp-ms-tenant', 'microsoft_tenant_id', 'Tenant ID')}${backupTextField('bp-ms-client', 'microsoft_client_id', 'Client ID')}</div>
+    ${backupSecretField('bp-ms-secret', 'microsoft_client_secret', 'Client secret')}
+    ${backupTextField('bp-ms-user', 'microsoft_user', localeText('User (OneDrive)', 'Bruger (OneDrive)'), { placeholder: 'navn@firma.dk', help: localeText('Whose OneDrive to use. Leave empty and give a drive ID for a SharePoint library, or leave both empty for the root SharePoint site.', 'Hvis OneDrive der bruges. Lad feltet stå tomt og angiv et drive-ID til et SharePoint-bibliotek, eller lad begge stå tomme for rod-SharePoint-sitet.') })}
+    ${backupTextField('bp-ms-drive', 'microsoft_drive_id', localeText('Drive ID (optional)', 'Drive-ID (valgfrit)'))}`;
+  if (provider === 'sftp') return `
+    <div class="provider-grid">${backupTextField('bp-sftp-host', 'sftp_host', 'Host')}${backupTextField('bp-sftp-port', 'sftp_port', 'Port', { type: 'number', fallback: '22' })}</div>
+    ${backupTextField('bp-sftp-user', 'sftp_username', localeText('Username', 'Brugernavn'))}
+    ${backupSecretField('bp-sftp-password', 'sftp_password', localeText('Password (or key passphrase)', 'Adgangskode (eller nøglens adgangssætning)'))}
+    ${backupSecretField('bp-sftp-key', 'sftp_private_key', localeText('Private key (optional)', 'Privat nøgle (valgfri)'), { textarea: true, rows: 4, help: localeText('OpenSSH or PEM format. With a key, the password field unlocks the key.', 'OpenSSH- eller PEM-format. Med en nøgle bruges adgangskodefeltet til at låse nøglen op.') })}
+    <label>${escapeHtml(localeText('Server key', 'Servernøgle'))}<input id="bp-sftp-hostkey" value="${escapeHtml(c.sftp_host_key || '')}" autocomplete="off" spellcheck="false" placeholder="${escapeHtml(localeText('Saved automatically on the first successful test', 'Gemmes automatisk ved første vellykkede test'))}"><small class="muted">${escapeHtml(localeText('Later connections must present the same key. Clear the field only if the server was replaced on purpose.', 'Senere forbindelser skal vise den samme nøgle. Ryd kun feltet, hvis serveren er skiftet med vilje.'))}</small></label>`;
+  return `
+    <p class="muted small">${escapeHtml(localeText('Each backup is posted as multipart/form-data to this address: the ZIP in the field "backup", with filename, created_at, sha256 and site. It must use https.', 'Hver backup sendes som multipart/form-data til denne adresse: ZIP-filen i feltet "backup", sammen med filename, created_at, sha256 og site. Adressen skal bruge https.'))}</p>
+    ${backupTextField('bp-webhook-url', 'webhook_url', 'URL', { type: 'url', placeholder: 'https://' })}
+    ${backupSecretField('bp-webhook-token', 'webhook_token', localeText('Bearer token (optional)', 'Bearer-token (valgfrit)'))}`;
+}
+function backupProviderPayload(provider) {
+  const v = (id) => $(`#${id}`)?.value ?? '';
+  if (provider === 'dropbox') return { dropbox_app_key: v('bp-dropbox-key'), dropbox_app_secret: v('bp-dropbox-secret'), dropbox_refresh_token: v('bp-dropbox-refresh'), dropbox_token: v('bp-dropbox-token') };
+  if (provider === 'google_drive') return { google_auth: v('bp-google-auth'), google_folder_id: v('bp-google-folder'), google_client_id: v('bp-google-client'), google_client_secret: v('bp-google-client-secret'), google_refresh_token: v('bp-google-refresh'), google_service_account: v('bp-google-sa') };
+  if (provider === 'onedrive') return { microsoft_tenant_id: v('bp-ms-tenant'), microsoft_client_id: v('bp-ms-client'), microsoft_client_secret: v('bp-ms-secret'), microsoft_user: v('bp-ms-user'), microsoft_drive_id: v('bp-ms-drive') };
+  if (provider === 'sftp') return { sftp_host: v('bp-sftp-host'), sftp_port: v('bp-sftp-port') || '22', sftp_username: v('bp-sftp-user'), sftp_password: v('bp-sftp-password'), sftp_private_key: v('bp-sftp-key'), sftp_host_key: v('bp-sftp-hostkey') };
+  return { webhook_url: v('bp-webhook-url'), webhook_token: v('bp-webhook-token') };
+}
+function syncGoogleAuthFields() {
+  const mode = $('#bp-google-auth')?.value || 'oauth';
+  $$('[data-google-auth]').forEach((el) => { el.hidden = el.dataset.googleAuth !== mode; });
+}
+function openBackupProviderModal(provider) {
+  closeBackupProviderModal();
+  const html = `<div class="archive-provider-modal backup-provider-modal" role="dialog" aria-modal="true" data-backup-modal="${escapeHtml(provider)}"><div class="archive-provider-dialog"><div class="archive-provider-head"><div><span class="settings-kicker">${escapeHtml(localeText('Backup destination', 'Backupdestination'))}</span><h2>${escapeHtml(backupProviderLabel(provider))}</h2></div><button type="button" class="archive-provider-close" data-backup-modal-close aria-label="${escapeHtml(localeText('Close', 'Luk'))}">×</button></div><div class="archive-provider-body">${backupProviderBody(provider)}</div><div class="archive-provider-footer"><span class="muted small" id="backup-provider-status" aria-live="polite"></span><div><button type="button" class="secondary" data-backup-provider-test="${escapeHtml(provider)}">${escapeHtml(localeText('Test connection', 'Test forbindelse'))}</button><button type="button" data-backup-provider-save="${escapeHtml(provider)}">${escapeHtml(localeText('Save', 'Gem'))}</button></div></div></div></div>`;
+  document.body.insertAdjacentHTML('beforeend', html);
+  syncGoogleAuthFields();
+}
+function closeBackupProviderModal() { document.querySelector('.backup-provider-modal')?.remove(); }
+async function saveBackupProvider(provider, close = false) {
+  const status = $('#backup-provider-status'); if (status) status.textContent = localeText('Saving…', 'Gemmer…');
+  const data = await request('/backup/connections', { method: 'PATCH', body: JSON.stringify(backupProviderPayload(provider)) });
+  backupConnections = data.connections || {};
+  renderBackupProviderButtons();
+  // Redraw from what was stored: secrets empty again, with their new hints, so
+  // a second Save or Test does not send (and re-encrypt) them a second time.
+  const body = document.querySelector('.backup-provider-modal .archive-provider-body');
+  if (body) { body.innerHTML = backupProviderBody(provider); syncGoogleAuthFields(); }
+  if (status) status.textContent = localeText('Saved.', 'Gemt.');
+  if (close) closeBackupProviderModal();
+}
+async function testBackupProvider(provider) {
+  const status = $('#backup-provider-status');
+  try {
+    await saveBackupProvider(provider);
+    if (status) status.textContent = localeText('Testing…', 'Tester…');
+    const data = await request(`/backup/test/${provider}`, { method: 'POST', body: '{}', timeoutMs: 60000, feedback: false });
+    backupConnections = data.connections || backupConnections;
+    renderBackupProviderButtons();
+    if (status) { status.textContent = data.message || 'OK'; status.classList.remove('error'); }
+    const hostKey = $('#bp-sftp-hostkey'); if (hostKey && backupConnections.sftp_host_key) hostKey.value = backupConnections.sftp_host_key;
+    showToast(data.message || 'OK');
+  } catch (error) {
+    if (status) { status.textContent = error?.message || String(error); status.classList.add('error'); }
+    await request('/backup/connections', { feedback: false }).then((d) => { backupConnections = d.connections || backupConnections; renderBackupProviderButtons(); }).catch(() => null);
+  }
+}
+document.addEventListener('change', (event) => {
+  if (event.target?.id === 'backup-import-file') { void importBackupFile(event.target.files?.[0]); return; }
+  if (event.target?.id === 'backup-provider') { renderBackupFolderFields(); return; }
+  if (event.target?.id === 'bp-google-auth') { syncGoogleAuthFields(); }
+});
+document.addEventListener('click', (event) => {
+  const t = event.target;
+  if (t.closest?.('#backup-save')) { event.preventDefault(); void saveBackupSettings(); return; }
+  if (t.closest?.('#backup-run')) { event.preventDefault(); void runBackup(); return; }
+  if (t.closest?.('#backup-import-select')) { event.preventDefault(); $("#backup-import-file")?.click(); return; }
+  const restore = t.closest?.('.backup-restore'); if (restore) { event.preventDefault(); void restoreBackup(restore.dataset.backupFile); return; }
+  const open = t.closest?.('[data-backup-provider]'); if (open) { event.preventDefault(); openBackupProviderModal(open.dataset.backupProvider); return; }
+  if (t.closest?.('[data-backup-modal-close]') || t.classList?.contains('backup-provider-modal')) { event.preventDefault(); closeBackupProviderModal(); return; }
+  const save = t.closest?.('[data-backup-provider-save]'); if (save) { event.preventDefault(); void saveBackupProvider(save.dataset.backupProviderSave, true); return; }
+  const test = t.closest?.('[data-backup-provider-test]'); if (test) { event.preventDefault(); void testBackupProvider(test.dataset.backupProviderTest); }
+});
+document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && document.querySelector('.backup-provider-modal')) closeBackupProviderModal(); });
+
+/* A lead or quote that already belongs to another job (or a lead that already has
+ * another quote) is usually a mistake, but not always - a second job or a revised
+ * quote on the same enquiry is legitimate. So ask, once, and only when the link is
+ * new: re-saving a record that was already linked this way does not ask again. */
+function otherRecordsLinked(list, field, value, selfId) {
+  if (!value) return [];
+  return (list || []).filter((item) => String(item?.[field] || '') === String(value)
+    && String(item?.public_id || '') !== String(selfId || '')
+    && item?.status !== 'cancelled');
+}
+function confirmJobLinks(form) {
+  const selfId = form.dataset.mode === 'edit' ? String(form.dataset.jobId || '') : '';
+  const original = selfId ? (jobs.find((job) => String(job.public_id) === selfId) || {}) : {};
+  const lines = [];
+  const leadId = form.elements.lead_id?.value || '';
+  if (leadId && leadId !== String(original.lead_id || '')) {
+    const others = otherRecordsLinked(jobs, 'lead_id', leadId, selfId);
+    if (others.length) lines.push(localeText(
+      `The enquiry is already linked to ${others.map((j) => j.job_number || j.title).join(', ')}.`,
+      `Henvendelsen er allerede tilknyttet ${others.map((j) => j.job_number || j.title).join(', ')}.`,
+    ));
+  }
+  const quoteId = form.elements.quote_id?.value || '';
+  if (quoteId && quoteId !== String(original.quote_id || '')) {
+    const others = otherRecordsLinked(jobs, 'quote_id', quoteId, selfId);
+    if (others.length) lines.push(localeText(
+      `The quote is already linked to ${others.map((j) => j.job_number || j.title).join(', ')}.`,
+      `Tilbuddet er allerede tilknyttet ${others.map((j) => j.job_number || j.title).join(', ')}.`,
+    ));
+  }
+  if (!lines.length) return true;
+  return window.confirm(`${lines.join('\n')}\n\n${selfId
+    ? localeText('Save the job with this link anyway?', 'Vil du gemme opgaven med denne tilknytning alligevel?')
+    : localeText('Are you sure you want to create the job?', 'Er du sikker på, at du vil oprette opgaven?')}`);
+}
+async function confirmQuoteLead(form) {
+  const leadId = form.elements.lead_id?.value || '';
+  const selfId = String(activeQuote?.public_id || '');
+  if (!leadId || leadId === String(activeQuote?.lead_id || '')) return true;
+  if (!quotes.length) await loadQuotes().catch(() => null);
+  const others = otherRecordsLinked(quotes, 'lead_id', leadId, selfId);
+  if (!others.length) return true;
+  const names = others.map((q) => q.quote_number || q.title || localeText('a draft', 'en kladde')).join(', ');
+  return window.confirm(`${localeText(`The enquiry is already linked to quote ${names}.`, `Henvendelsen er allerede tilknyttet tilbud ${names}.`)}\n\n${selfId
+    ? localeText('Save the quote with this link anyway?', 'Vil du gemme tilbuddet med denne tilknytning alligevel?')
+    : localeText('Are you sure you want to create the quote?', 'Er du sikker på, at du vil oprette tilbuddet?')}`);
+}
+
+/* ------------------------------------------------------------------ *
+ * Overdue next actions: when an enquiry's meeting, call or follow-up
+ * has passed, the responsible user has to say what happened before
+ * carrying on - done, or moved to a new day. Nothing else closes it.
+ * Shared verbatim between Lead to Cash and Lead to Cash Pro.
+ * ------------------------------------------------------------------ */
+let overdueCheckedAt = 0;
+let overdueCheckRunning = false;
+const OVERDUE_RECHECK_MS = 10 * 60 * 1000;
+
+function overdueQuestion(action) {
+  const questions = {
+    meeting: localeText('Was the meeting held?', 'Blev mødet afholdt?'),
+    inspection: localeText('Was the inspection carried out?', 'Blev besigtigelsen gennemført?'),
+    phone: localeText('Was the call made?', 'Blev opkaldet foretaget?'),
+    email: localeText('Was the e-mail sent?', 'Blev e-mailen sendt?'),
+    followup: localeText('Was the follow-up done?', 'Blev opfølgningen gjort?'),
+  };
+  return questions[action.action_type] || localeText(`Was "${action.title}" done?`, `Blev "${action.title}" gjort?`);
+}
+function overdueYesLabel(action) {
+  const labels = {
+    meeting: localeText('Yes, held', 'Ja, afholdt'),
+    inspection: localeText('Yes, done', 'Ja, gennemført'),
+    phone: localeText('Yes, called', 'Ja, ringet'),
+    email: localeText('Yes, sent', 'Ja, sendt'),
+  };
+  return labels[action.action_type] || localeText('Yes, done', 'Ja, gjort');
+}
+function overdueRowHtml(action) {
+  const who = [action.customer_name, action.lead_subject].filter(Boolean).map(escapeHtml).join(' · ');
+  const days = [1, 2, 3, 7, 14].map((d) => `<option value="${d}">${d === 1 ? localeText('1 day', '1 dag') : localeText(`${d} days`, `${d} dage`)}</option>`).join('');
+  return `<li class="overdue-action" data-lead-id="${escapeHtml(action.lead_public_id)}" data-action-id="${escapeHtml(action.public_id)}">
+    <div class="overdue-action-head"><strong>${escapeHtml(labelForActionType(action.action_type) || action.title)}</strong><span class="overdue-action-due">${escapeHtml(formatDateTime(action.scheduled_at))}</span></div>
+    <div class="overdue-action-who">${who}</div>
+    ${action.note ? `<div class="overdue-action-note muted small">${escapeHtml(action.note)}</div>` : ''}
+    <p class="overdue-action-question">${escapeHtml(overdueQuestion(action))}</p>
+    <div class="overdue-action-buttons">
+      <button type="button" class="action-success" data-overdue-op="done">${escapeHtml(overdueYesLabel(action))}</button>
+      <span class="overdue-postpone"><span class="muted small">${escapeHtml(localeText('No - postpone', 'Nej – udsæt'))}</span><select data-overdue-days aria-label="${escapeHtml(localeText('Postpone by', 'Udsæt med'))}">${days}</select><button type="button" class="secondary" data-overdue-op="postpone">${escapeHtml(localeText('Postpone', 'Udsæt'))}</button></span>
+    </div>
+    <p class="error small" data-overdue-error hidden></p>
+  </li>`;
+}
+function renderOverdueDialog(items) {
+  let dialog = document.querySelector('#overdue-actions-dialog');
+  if (!dialog) {
+    document.body.insertAdjacentHTML('beforeend', `<dialog id="overdue-actions-dialog" class="overdue-actions-dialog" aria-labelledby="overdue-actions-title"><div class="overdue-actions-body"><div class="eyebrow">${escapeHtml(localeText('Next actions', 'Næste handlinger'))}</div><h2 id="overdue-actions-title"></h2><p class="muted small">${escapeHtml(localeText('These dates have passed. Say what happened to each one before you continue.', 'Disse tidspunkter er passeret. Tag stilling til hver enkelt, før du fortsætter.'))}</p><ul class="overdue-actions-list"></ul></div></dialog>`);
+    dialog = document.querySelector('#overdue-actions-dialog');
+    // No way out but an answer: Escape does nothing.
+    dialog.addEventListener('cancel', (event) => event.preventDefault());
+    dialog.addEventListener('click', onOverdueClick);
+  }
+  dialog.querySelector('.overdue-actions-list').innerHTML = items.map(overdueRowHtml).join('');
+  updateOverdueTitle(dialog);
+  if (!dialog.open) dialog.showModal();
+}
+function updateOverdueTitle(dialog) {
+  const count = dialog.querySelectorAll('.overdue-action').length;
+  dialog.querySelector('#overdue-actions-title').textContent = count === 1
+    ? localeText('1 action has passed its date', '1 handling er gået over tid')
+    : localeText(`${count} actions have passed their date`, `${count} handlinger er gået over tid`);
+}
+async function onOverdueClick(event) {
+  const button = event.target.closest('[data-overdue-op]');
+  if (!button) return;
+  const row = button.closest('.overdue-action');
+  const dialog = row.closest('dialog');
+  const error = row.querySelector('[data-overdue-error]');
+  const payload = button.dataset.overdueOp === 'done'
+    ? { completed: true }
+    : { postpone_days: Number(row.querySelector('[data-overdue-days]')?.value || 1) };
+  row.querySelectorAll('button, select').forEach((el) => { el.disabled = true; });
+  error.hidden = true;
+  try {
+    await request(`/leads/${row.dataset.leadId}/actions/${row.dataset.actionId}`, { method: 'PATCH', body: JSON.stringify(payload), feedback: false });
+    row.remove();
+    if (!dialog.querySelector('.overdue-action')) {
+      dialog.close();
+      void Promise.allSettled([loadLeads(), loadDashboard(true), loadNavigationCounts()]);
+    } else {
+      updateOverdueTitle(dialog);
+    }
+  } catch (exception) {
+    error.textContent = exception?.message || String(exception);
+    error.hidden = false;
+    row.querySelectorAll('button, select').forEach((el) => { el.disabled = false; });
+  }
+}
+async function checkOverdueActions(force = false) {
+  if (!currentUser || overdueCheckRunning) return;
+  if (!force && Date.now() - overdueCheckedAt < OVERDUE_RECHECK_MS) return;
+  if (document.querySelector('#overdue-actions-dialog')?.open) return;
+  // First-run setup gets the screen to itself; the check runs when it closes.
+  const setup = document.querySelector('#easy-setup-dialog');
+  if (setup?.open) {
+    if (!setup.dataset.overdueHooked) {
+      setup.dataset.overdueHooked = '1';
+      setup.addEventListener('close', () => void checkOverdueActions(true));
+    }
+    return;
+  }
+  overdueCheckRunning = true;
+  try {
+    const data = await request('/lead-actions/overdue', { feedback: false });
+    overdueCheckedAt = Date.now();
+    const items = Array.isArray(data?.items) ? data.items : [];
+    if (items.length) renderOverdueDialog(items);
+  } catch (_) {
+    // A failed check is tried again on the next return to the app.
+  } finally {
+    overdueCheckRunning = false;
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') void checkOverdueActions();
+});
+
+// --- Email address check ----------------------------------------------------
+// A misspelt address sends every mail to nobody, and nothing tells you: the
+// customer simply never hears from you. Each email field is checked when it is
+// left, and every form that holds one asks once more before it is submitted.
+// The server looks for a misspelt common domain (gmial.com, hotmail.con,
+// gmail.dk) and whether the domain can receive mail at all. It cannot see a
+// missing letter before the @ - no check can - so the address is shown in the
+// question, where a person can.
+const emailCheckCache = new Map();
+
+async function checkEmailAddress(value) {
+  const email = String(value || "").trim();
+  if (!email) return null;
+  if (emailCheckCache.has(email)) return emailCheckCache.get(email);
+  try {
+    const result = await request(`/email-check?email=${encodeURIComponent(email)}`, { feedback: false, timeoutMs: 6000 });
+    emailCheckCache.set(email, result);
+    return result;
+  } catch (e) {
+    // Offline, or an older server: never block on it - and do not ask again
+    // on every submit for the next minute.
+    emailCheckCache.set(email, null);
+    setTimeout(() => {
+      if (emailCheckCache.get(email) === null) emailCheckCache.delete(email);
+    }, 60000);
+    return null;
+  }
+}
+
+function emailCheckProblem(result) {
+  if (!result || !["warning", "invalid"].includes(result.status)) return "";
+  const issues = Array.isArray(result.issues) ? result.issues : [];
+  const domain = String(result.domain || "");
+  const parts = [];
+  if (issues.includes("bounced")) parts.push(emailBounceText(result.bounce || {}));
+  if (issues.includes("syntax")) parts.push(localeText("This is not a valid email address.", "Det er ikke en gyldig emailadresse."));
+  if (issues.includes("typo")) parts.push(localeText(`Did you mean ${result.suggestion}?`, `Mente du ${result.suggestion}?`));
+  else if (issues.includes("syntax") && result.suggestion) parts.push(localeText(`Did you mean ${result.suggestion}?`, `Mente du ${result.suggestion}?`));
+  if (issues.includes("no_domain")) parts.push(localeText(`The domain ${domain} does not exist, so mail cannot arrive.`, `Domænet ${domain} findes ikke, så mail kan ikke komme frem.`));
+  if (issues.includes("no_mail")) parts.push(localeText(`${domain} cannot receive email.`, `${domain} kan ikke modtage mail.`));
+  return parts.join(" ");
+}
+
+/** "Mail to this address came back on 12-09-2026: the address does not exist." */
+function emailBounceText(bounce) {
+  const status = String(bounce.status || "");
+  const when = bounce.at ? formatDateTime(bounce.at) : "";
+  const why = /^5\.1\.[16]/.test(status)
+    ? localeText("the address does not exist", "adressen findes ikke")
+    : /^5\.(1\.2|4\.4)/.test(status)
+      ? localeText("the domain does not exist", "domænet findes ikke")
+      : /^5\.2\.2/.test(status)
+        ? localeText("the mailbox is full", "indbakken er fuld")
+        : /^5\.7\./.test(status)
+          ? localeText("the recipient's server refused it", "modtagerens server afviste den")
+          : localeText("it could not be delivered", "den kunne ikke leveres");
+  return when
+    ? localeText(`Mail to this address came back on ${when}: ${why}.`, `Mail til denne adresse kom retur ${when}: ${why}.`)
+    : localeText(`Mail to this address came back: ${why}.`, `Mail til denne adresse kom retur: ${why}.`);
+}
+
+function emailHintFor(input, create = true) {
+  let hint = input.parentElement?.querySelector(":scope > .email-check-hint");
+  if (!hint && create) {
+    hint = document.createElement("small");
+    hint.className = "email-check-hint";
+    hint.setAttribute("aria-live", "polite");
+    input.insertAdjacentElement("afterend", hint);
+  }
+  return hint;
+}
+
+function renderEmailHint(input, result) {
+  const problem = emailCheckProblem(result);
+  const hint = emailHintFor(input, problem !== "");
+  if (!hint) return;
+  /*
+   * Unchanged: leave it be. Rebuilding it would replace the "Use ..." button
+   * between the mousedown that leaves the field and the click on it, and the
+   * click would land on nothing.
+   */
+  const key = problem ? `${result.email}|${problem}` : "";
+  if (hint.dataset.key === key && hint.hidden === (problem === "")) return;
+  hint.dataset.key = key;
+  hint.hidden = problem === "";
+  hint.classList.toggle("is-bounced", Array.isArray(result?.issues) && result.issues.includes("bounced"));
+  hint.innerHTML = "";
+  if (!problem) return;
+  hint.append(document.createTextNode(`${problem} `));
+  if (result.suggestion) {
+    const fix = document.createElement("button");
+    fix.type = "button";
+    fix.className = "link-button email-check-fix";
+    fix.textContent = localeText(`Use ${result.suggestion}`, `Brug ${result.suggestion}`);
+    fix.addEventListener("click", () => {
+      input.value = result.suggestion;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      checkEmailAddress(input.value).then((next) => renderEmailHint(input, next));
+    });
+    hint.append(fix);
+  }
+}
+
+function isCheckedEmailInput(target) {
+  return target instanceof HTMLInputElement && target.type === "email" && !target.readOnly && !target.disabled;
+}
+
+document.addEventListener("focusout", (event) => {
+  const input = event.target;
+  if (!isCheckedEmailInput(input)) return;
+  const value = input.value.trim();
+  if (!value) {
+    renderEmailHint(input, null);
+    return;
+  }
+  checkEmailAddress(value).then((result) => {
+    if (input.value.trim() === value) renderEmailHint(input, result);
+  });
+});
+
+document.addEventListener("input", (event) => {
+  const input = event.target;
+  if (!isCheckedEmailInput(input)) return;
+  const hint = emailHintFor(input, false);
+  if (hint && !hint.contains(document.activeElement)) {
+    hint.hidden = true;
+    hint.dataset.key = "";
+  }
+  delete input.dataset.emailAccepted;
+});
+
+/*
+ * Before a form with an email address is submitted. Runs in the capture phase,
+ * ahead of the form's own handler; when the address looks wrong, the person is
+ * asked, and the submit is replayed (with the same button, so "Save and send"
+ * stays "Save and send") once they have answered.
+ */
+document.addEventListener(
+  "submit",
+  async (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    if (form.dataset.emailCheckPassed === "1") {
+      delete form.dataset.emailCheckPassed;
+      return;
+    }
+    // A second click while the address is being checked: swallow it, or the
+    // form would be sent twice once the check comes back.
+    if (form.dataset.emailChecking === "1") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
+    const inputs = [...form.querySelectorAll('input[type="email"]')].filter(
+      (input) => isCheckedEmailInput(input) && input.value.trim() && input.dataset.emailAccepted !== input.value.trim(),
+    );
+    if (!inputs.length) return;
+    const pending = inputs.some((input) => !emailCheckCache.has(input.value.trim()));
+    const known = inputs.map((input) => emailCheckCache.get(input.value.trim()));
+    if (!pending && !known.some((result) => emailCheckProblem(result))) return;
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const submitter = event.submitter && form.contains(event.submitter) ? event.submitter : null;
+    form.dataset.emailChecking = "1";
+    const wasDisabled = submitter ? submitter.disabled : false;
+    if (submitter) submitter.disabled = true;
+    let proceed = true;
+    try {
+      for (const input of inputs) {
+        const value = input.value.trim();
+        const result = await checkEmailAddress(value);
+        const problem = emailCheckProblem(result);
+        renderEmailHint(input, result);
+        if (!problem) continue;
+        const question = localeText(
+          `Check the email address: ${value}\n\n${problem}\n\nContinue with this address anyway?`,
+          `Tjek emailadressen: ${value}\n\n${problem}\n\nFortsæt alligevel med denne adresse?`,
+        );
+        if (!window.confirm(question)) {
+          proceed = false;
+          input.focus();
+          break;
+        }
+        input.dataset.emailAccepted = value;
+      }
+    } finally {
+      delete form.dataset.emailChecking;
+      if (submitter) submitter.disabled = wasDisabled;
+    }
+    if (!proceed) return;
+    /*
+     * Replayed as the app itself submits these forms: a synthetic submit
+     * event, which the form's own handler takes as usual. Never form.submit()
+     * or requestSubmit(): those are real browser submits, and on a form
+     * without an action the first would put every field in the address bar.
+     */
+    form.dataset.emailCheckPassed = "1";
+    try {
+      const replay = typeof SubmitEvent === "function"
+        ? new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter })
+        : new Event("submit", { bubbles: true, cancelable: true });
+      form.dispatchEvent(replay);
+    } finally {
+      delete form.dataset.emailCheckPassed;
+    }
+  },
+  true,
+);
+
+/** For sends that have no form of their own (a payment reminder): '' when fine, otherwise what is wrong. */
+async function emailProblemFor(address) {
+  const value = String(address || "").trim();
+  if (!value) return "";
+  return emailCheckProblem(await checkEmailAddress(value));
+}
+
+// A form that is reset for a new record starts without the last one's warning.
+document.addEventListener(
+  "reset",
+  (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    form.querySelectorAll(".email-check-hint").forEach((hint) => {
+      hint.hidden = true;
+      hint.dataset.key = "";
+    });
+    form.querySelectorAll('input[type="email"]').forEach((input) => delete input.dataset.emailAccepted);
+  },
+  true,
+);
+
+/*
+ * A record opened for work shows its address's problems straight away - a
+ * customer whose mail keeps coming back is exactly the one nobody is looking
+ * at the email field for. Wraps the functions that fill the customer, invoice
+ * and quote forms.
+ */
+function checkEmailInputsIn(root) {
+  if (!root) return;
+  root.querySelectorAll('input[type="email"]').forEach((input) => {
+    const value = input.value.trim();
+    if (!isCheckedEmailInput(input) || !value) {
+      renderEmailHint(input, null);
+      return;
+    }
+    checkEmailAddress(value).then((result) => {
+      if (input.value.trim() === value) renderEmailHint(input, result);
+    });
+  });
+}
+for (const [name, selector] of [["fillCustomer", "#customer-detail-form"], ["fillInvoice", "#invoice-form"], ["fillQuote", "#quote-form"]]) {
+  const original = globalThis[name] ?? (typeof window !== "undefined" ? window[name] : undefined);
+  if (typeof original !== "function") continue;
+  const wrapped = function (...args) {
+    const out = original.apply(this, args);
+    Promise.resolve(out).finally(() => setTimeout(() => checkEmailInputsIn(document.querySelector(selector)), 0));
+    return out;
+  };
+  if (name === "fillCustomer") fillCustomer = wrapped;
+  if (name === "fillInvoice") fillInvoice = wrapped;
+  if (name === "fillQuote") fillQuote = wrapped;
+}

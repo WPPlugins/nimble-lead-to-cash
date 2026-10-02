@@ -1,0 +1,232 @@
+=== Nimble Lead to Cash ===
+Contributors: nimbleplugin
+Tags: crm, leads, sales pipeline, customers, enquiries
+Requires at least: 6.5
+Tested up to: 7.1
+Requires PHP: 8.1
+Stable tag: 1.37.6
+License: GPLv2 or later
+License URI: https://www.gnu.org/licenses/gpl-2.0.html
+
+Manage enquiries, customers, quotes, jobs, invoices and reports in a self-hosted WordPress workflow.
+
+== Description ==
+
+Lead to Cash by NimblePlugins is a self-hosted workflow for service businesses that want to manage the path from enquiry to invoice inside WordPress.
+
+The Free plugin includes:
+
+* Enquiries and manual lead creation
+* Customers
+* Quotes and PDF documents
+* Jobs and completed work
+* Invoices and payment tracking
+* Standard reports and an audit log
+* In-app notifications
+* Search and export tools
+* Local encryption of sensitive fields
+* WordPress personal-data export and erasure integration
+* English as the default product language
+* Danish language and economic defaults
+* A searchable Help & FAQ centre in English and Danish
+* Lead to Cash user administration in WordPress
+* Scheduled backups of Lead to Cash data, kept on the server, with restore and import of a saved backup file
+
+Lead to Cash contains no licence check, no account requirement and no time limit. A product key applies only to the separately installed Lead to Cash Pro add-on, whose code is not part of this plugin.
+
+Your operational data is stored in dedicated tables in your WordPress database, and backups are kept there too. It leaves the server only when you ask it to: see External services.
+
+Product information: https://nimbleplugins.com/lead-to-cash/
+
+== Installation ==
+
+1. Install the ZIP through Plugins > Add New > Upload Plugin, or upload the `nimble-lead-to-cash` folder to `/wp-content/plugins/`.
+2. Activate Lead to Cash by NimblePlugins.
+3. Open Lead to Cash in the WordPress admin menu.
+4. Configure language and company settings.
+5. Open the private Lead to Cash app from the admin menu.
+
+== Frequently Asked Questions ==
+
+= Is Pro required? =
+
+No. The workflow for enquiries, customers, quotes, jobs, invoices, reports and exports is complete on its own.
+
+= Where is customer data stored? =
+
+In dedicated tables in the site's WordPress database. Sensitive contact and activity fields are encrypted with a local installation key.
+
+= Does the Free plugin send telemetry? =
+
+No. Lead to Cash sends no analytics or telemetry.
+
+= Where is the encryption key stored? =
+
+Sensitive fields are encrypted locally with a key that is never sent anywhere. The key is read from the constant NIMBLE_LTC_ENCRYPTION_KEY_B64 in wp-config.php if you define one, and otherwise from an option in the database.
+
+Defining it in wp-config.php is recommended. It keeps the key out of the database, so a database copy on its own — a support export, a shared dump, or a vulnerability in another plugin — cannot decrypt your customer data. Lead to Cash > Overview shows the exact line to add and can remove the database copy once it is in place.
+
+= Does the plugin contact an external service? =
+
+Only when you use a feature that needs one: the VAT-number lookup, or a logo or QR image you point at by web address. Nothing is sent to NimblePlugins, and nothing is sent at all until a user asks for it. Backups stay on this server. See External services for the details.
+
+= What happens if I deactivate the plugin? =
+
+Data is preserved. Deactivation does not remove customer or pipeline data.
+
+= Can I delete all plugin data on uninstall? =
+
+Yes. This is opt-in under Lead to Cash settings. If enabled before uninstalling Free, plugin-owned database tables, settings, private storage, local backups and the encryption key are removed. Leave the option disabled to preserve records.
+
+= Can I export or erase personal data? =
+
+Yes. The plugin integrates with WordPress Tools > Export Personal Data and Erase Personal Data.
+
+= What changes when Danish is selected? =
+
+New documents use Danish defaults such as DKK, 25% VAT, CVR labels and Danish document prefixes. Existing saved documents keep their historical values.
+
+== External services ==
+
+Lead to Cash runs on your own server and never contacts NimblePlugins. It contacts the services below, and only for the feature named.
+
+= Danish company register, CVR (only when a user looks up a CVR number) =
+
+When a user enters a Danish CVR number on a customer card and asks for the details, the eight-digit number is sent to cvrapi.dk to fetch the registered company name and address. The request also carries this site's host name in the User-Agent header, because cvrapi.dk rejects anonymous calls. Nothing else is sent, and no customer data leaves the site. An answer is cached for twelve hours, so looking the same number up again does not call out again.
+
+Service: https://cvrapi.dk/ - Terms: https://cvrapi.dk/terms - What data they hold and why: https://cvrapi.dk/help
+
+= VAT-number lookup (only when a user clicks it) =
+
+When a user looks up a customer's VAT number, the country code and the number are sent to the European Commission's VIES service (ec.europa.eu) to fetch the registered company name and address. Nothing else is sent. Service: https://ec.europa.eu/taxation_customs/vies/ - Legal notice: https://commission.europa.eu/legal-notice_en - Privacy: https://commission.europa.eu/privacy-policy-websites-managed-european-commission_en
+
+= Logo and payment QR image =
+
+If the company logo or payment QR code is given as a web address, Lead to Cash downloads that image to place it in PDF documents. Only the address you enter is requested, and nothing about your data is sent. Normally this is an image in your own media library.
+
+= Backup destinations (only with the separate Pro add-on) =
+
+Lead to Cash takes backups and keeps them on this server. Sending a copy somewhere else is what Pro adds: Pro registers the destinations, and without Pro there are none, so a backup stays where it was made.
+
+This package does contain the Dropbox client class, because Pro builds on it rather than carrying its own copy. It is never reached without Pro: every path to it runs through a destination, and no destination exists until Pro registers one.
+
+With Pro installed and a destination configured, the backup archive is uploaded to the destination you chose, each time a backup runs. The archive contains all Lead to Cash data, so choose a destination you would trust with the database itself.
+
+Dropbox: https://www.dropbox.com/ - Terms: https://www.dropbox.com/terms - Privacy: https://www.dropbox.com/privacy
+
+Google Drive: https://www.google.com/drive/ - Terms: https://policies.google.com/terms - Privacy: https://policies.google.com/privacy
+
+OneDrive and SharePoint: https://www.microsoft.com/microsoft-365/onedrive - Terms: https://www.microsoft.com/servicesagreement - Privacy: https://www.microsoft.com/en-us/privacy/privacystatement
+
+SFTP and webhook destinations go to an address you enter yourself; no third party is involved beyond the one you choose.
+
+== Source code ==
+
+Lead to Cash has no build step. The JavaScript and CSS shipped in frontend/ and admin/ are the source: written by hand, not generated, bundled or minified, and they are the same files the browser loads. There is nothing to un-minify, and there are no build tools to document.
+
+== Privacy ==
+
+Lead to Cash stores contact details, enquiry details, notes, document data and activity history in the local WordPress database. Sensitive fields are encrypted locally.
+
+The plugin integrates with WordPress personal-data export and erasure tools. Site administrators remain responsible for defining suitable retention periods. Financial records may need to be retained under applicable bookkeeping rules.
+
+Lead to Cash does not contact NimblePlugins. Backups sent to a destination contain all Lead to Cash data; choose a destination you would trust with the database itself.
+
+== Screenshots ==
+
+1. The dashboard: today's work, what is overdue and where money is waiting, on one screen.
+2. The same screen in light mode. Each user picks the theme on their own device.
+3. Enquiries as they arrive, with source, owner, status and the next step for each.
+4. Actions that have passed their date are raised before you start: done, or moved to a new one.
+5. Quotes from draft to sent, with value and expiry date on every line.
+6. A quote being written: customer, addresses, introduction and line items.
+7. The customer directory, with enquiries, invoices and outstanding amount per customer.
+8. A customer record: details, figures, enquiries and documents, with the activity history beside it.
+9. Jobs with owner, deadline, priority, economy and time booked.
+10. Invoices from draft to paid, including credit notes and what is overdue.
+11. An invoice with its lifecycle, payment terms and the actions it allows.
+12. Completed jobs, newest first, with the invoices linked to them.
+13. Reports: enquiries, win rate, what was quoted, invoiced and paid, and how long payment took.
+14. The audit log: every change, who made it and what it touched.
+15. Plugin settings in wp-admin: language, currency, VAT and what happens on uninstall.
+16. First run: a short setup that asks only for the choices needed from day one.
+
+== Changelog ==
+
+The full history from 1.0.0 onwards is in changelog.txt, which ships with
+the plugin.
+
+= 1.37.6 =
+* A status you choose now survives an update. A one-off repair that aligned every enquiry with its newest action sat in the schema installer, which runs on every activation and every schema change - so each update quietly rolled back any status a person had set since, with nothing written to the timeline to say it had happened. It now runs once: an installation that already has a schema version is marked as done rather than repaired again, and only a fresh install, which has no enquiries to touch, reaches the query at all.
+* The same repair left only Won and Lost alone, while the two live rules also protect Quote sent. A sent quote could therefore be rolled back to "Meeting" by an update. The three are now treated the same in all three places.
+* An invoice notification arrives on the due date, not three days early. The query asked for everything due within three days; it now asks for what is due. Quotes keep their three days' notice - a quote expires by itself and there is something to do before it does, while an invoice needs nothing until it is actually due.
+
+= 1.37.5 =
+* The readme now documents every external service the plugin can reach, with
+  what is sent, when, and links to each service's terms and privacy policy.
+* Corrected the readme and a code comment that said the code for off-site
+  backup destinations ships with the Pro add-on. The Dropbox client class
+  ships here; Pro builds on it. Without Pro it is never reached.
+* The Danish translation files are no longer bundled. Translations now come
+  from translate.wordpress.org, which keeps them current without a release.
+
+= 1.37.4 =
+* The report CSV export was written in Danish throughout, even when the app was
+  set to English, so an English user got a Danish file from an English screen.
+  Every row label is now translated; the Danish wording is unchanged.
+* Two dashboard tiles counted invoices with the Danish word "fakturaer" in the
+  English interface. They now say "invoice" or "invoices".
+
+= 1.37.3 =
+* Two labels were written in Danish directly in the template, so they stayed
+  Danish whatever language the app was set to: the "Create credit note" button
+  on an invoice, and the default quote introduction field in settings. Both are
+  English now, with the Danish kept in the translation dictionary, so a Danish
+  user sees no change.
+
+= 1.37.2 =
+* The Easy Setup screen drew its mark as the letter N in a coloured box rather
+  than using the plugin's own icon. It now shows the icon itself.
+
+= 1.37.1 =
+* The app icon was the family's blue, which belongs to Nimble Security. Lead to
+  Cash is indigo. The icon in the browser tab, on the sign-in screen, in the
+  sidebar and on the installed app now matches the plugin's own colour, and so
+  does the mark on the Easy Setup screen, which had the old blue written into
+  the stylesheet rather than taking it from the icon.
+
+= 1.37.0 =
+* The enquiry, customer and job screens are now laid out the same way. Activity
+  sits in a column on the right in all three, so nothing moves when an enquiry
+  becomes a customer, and the save bar stays at the foot of the window however
+  long the record is.
+* The same screens are considerably shorter. Fields are tighter, a postcode,
+  city and country share one line, and a billing address that matches the work
+  address is a single line instead of a repeated form. A customer record that
+  needed 2,944 pixels of scrolling now needs 1,645.
+* Every section is a card with its own heading, so the seams between contact
+  details, actions, documents, invoices and activity are visible at a glance.
+* Documents on an enquiry were nested inside the actions panel and looked like
+  part of it. It is its own section now.
+
+= 1.36.3 =
+* Renamed TermsAttachment::prepare() to attachment(). Plugin Check treats every
+  call named prepare() as $wpdb->prepare() and reads its first parameter, which
+  a method without parameters does not have; the check crashed on the file
+  rather than reporting anything about it. Behaviour is unchanged.
+
+= 1.36.2 =
+* Five repository files were missing the note that explains their access-scope
+  clauses, so the report still listed them. No code changed.
+
+== Upgrade Notice ==
+
+= 1.4.46 =
+The encryption key moves out of wp-content automatically. If you have defined NIMBLE_LTC_ENCRYPTION_KEY_B64 in wp-config.php, nothing changes at all. Do not roll back to an older version after updating.
+
+= 1.4.45 =
+Removes the licence client entirely. Every feature is unchanged.
+
+= 1.4.18 =
+
+Small dashboard navigation styling refinement only.
