@@ -714,7 +714,15 @@ else :
 	</dialog>
 
 	<?php
-	wp_register_script( 'nimble-ltc-i18n', $assetBase . 'i18n.js', array(), $nimble_ltc_asset_version, array( 'strategy' => 'defer' ) );
+	wp_register_script( 'nimble-ltc-i18n', $assetBase . 'i18n.js', array( 'wp-i18n' ), $nimble_ltc_asset_version, array( 'strategy' => 'defer' ) );
+	/*
+	 * Without this, wp.i18n.__() hands the original string straight back and
+	 * every frontend translation on translate.wordpress.org is decorative. No
+	 * path is passed, so WordPress reads the JSON catalog it installs in
+	 * WP_LANG_DIR itself - nothing is bundled, which is what the directory
+	 * asks of us, and an approved translation arrives without a release.
+	 */
+	wp_set_script_translations( 'nimble-ltc-i18n', 'nimble-lead-to-cash' );
 	if ( $nimble_ltc_faq ) {
 		wp_register_script( 'nimble-ltc-faq', $assetBase . 'faq.js', array( 'nimble-ltc-i18n' ), $nimble_ltc_asset_version, array( 'strategy' => 'defer' ) );
 	}

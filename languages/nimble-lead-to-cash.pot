@@ -1,2271 +1,2341 @@
-# Copyright (C) 2026 NimblePlugins
-# This file is distributed under the GPLv2 or later.
+# Copyright (C) NimblePlugins
+# This file is distributed under the GPL-2.0-or-later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Lead to Cash 1.4.46\n"
-"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/lead-to-cash/\n"
-"POT-Creation-Date: 2026-08-30 13:00+0000\n"
+"Project-Id-Version: Nimble Lead to Cash 1.37.7\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
-"X-Domain: lead-to-cash\n"
+"X-Generator: tools/build/make-pot.py\n"
+"X-Domain: nimble-lead-to-cash\n"
 
-#: frontend/translation-catalog.js
-msgid " · protected"
+#. Author URI of the plugin
+msgid "https://nimbleplugins.com/"
 msgstr ""
 
-#: frontend/translation-catalog.js
-msgid "+ Add action"
+#. Author of the plugin
+msgid "NimblePlugins"
 msgstr ""
 
-#: frontend/translation-catalog.js
-msgid "1 day before"
+#. Description of the plugin
+msgid "Turn WordPress enquiries into customers with a simple, self-hosted sales pipeline."
 msgstr ""
 
-#: frontend/translation-catalog.js
-msgid "1 hour before"
+#. Plugin Name of the plugin
+msgid "Nimble Lead to Cash"
 msgstr ""
 
-#: frontend/translation-catalog.js
-msgid "15 minutes before"
+#. Plugin URI of the plugin
+msgid "https://nimbleplugins.com/lead-to-cash/"
 msgstr ""
 
-#: frontend/translation-catalog.js
-msgid ""
-"A contact becomes a customer when an enquiry is won. The full history is "
-"collected on one customer record."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Accent colour"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Accepted"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Accounting"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Accounting integration"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Accounting system"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Action"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Actions"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Actions and activity"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Active"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Active enquiries"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Activity and notes"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Add line"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Add meetings, phone calls or other follow-ups."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Add note"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Address"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Affected item"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "All"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "All actions"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "All areas"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "All completed"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "All marked as read"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "All sources"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "All statuses"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "All types"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "All users"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "All-day event"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Amount"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Amount before VAT"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Amount incl. VAT"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "An action failed and needs attention."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "An encrypted credential is stored. Leave the field empty to keep it."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "API address"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "API credential"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Archive"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Area"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "At start"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Attempts"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Audit log"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Average rating"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Awaiting acceptance"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Awaiting customer"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "BILL TO"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Billing address"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Budget excl. VAT"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Calendar"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Calendar event"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Cancel"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Cancelled"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Changed fields"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Changed status of"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Close menu"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Colour"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid ""
-"Combined history of completed jobs, enquiries, quotes and paid invoices."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Company"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Company address"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Company/agreement ID"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Completed"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Completed at"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Connection"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Contact"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Contact details"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Contact form"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Contacted"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Conversion"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Copied"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Copy to new draft"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Create a sender"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Create, send and track quotes from draft to customer decision."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Created"
-msgstr ""
-
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:100
 msgid "Created a new version of"
 msgstr ""
 
-#: frontend/translation-catalog.js
-msgid ""
-"Credentials depend on the selected system and are completed with the "
-"adapter."
+#: frontend/translation-catalog.js:101
+msgid "Credentials depend on the selected system and are completed with the adapter."
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:105
 msgid "Current enquiries by status."
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:106
 msgid "Current website enquiries and manually created leads."
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:11
+msgid "Accent colour"
+msgstr ""
+
+#: frontend/translation-catalog.js:110
 msgid "Customer"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:111
 msgid "Customer and dates"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:112
 msgid "Customer and job"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:113
 msgid "Customer enquiry"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:114
 msgid "Customer invoices"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:115
 msgid "Customer meeting"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:116
 msgid "Customer satisfaction"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:117
 msgid "Customer, job, address or contact details"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:118
 msgid "customers"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:119
 msgid "Customers"
 msgstr ""
 
-#: frontend/translation-catalog.js
-msgid ""
-"Customers with a completed job or paid invoice and no recorded request."
+#: frontend/translation-catalog.js:12
+msgid "Accepted"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:120
+msgid "Customers with a completed job or paid invoice and no recorded request."
+msgstr ""
+
+#: frontend/translation-catalog.js:124
 msgid "Daily"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:125
 msgid "Date and time"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:126
 msgid "Day"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:127
 msgid "Default message"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:128
 msgid "Default subject"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:129
 msgid "Delete"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:13
+msgid "Accounting"
+msgstr ""
+
+#: frontend/translation-catalog.js:130
 msgid "Delete customer"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:131
 msgid "Delete enquiry"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:132
 msgid "Delete invoice"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:133
 msgid "Delete job"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:134
 msgid "Delete quote"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:135
 msgid "Delete the calendar event?"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:136
 msgid "Delete the receipt permanently?"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:137
 msgid "Deleted"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:138
 msgid "Delivery"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:139
 msgid "Description"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:14
+msgid "Accounting integration"
+msgstr ""
+
+#: frontend/translation-catalog.js:140
 msgid "Direct flows changed"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:141
 msgid "Discount %"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:142
 msgid "Display name"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:143
 msgid "Display name and colours are used on new invoices and PDF previews."
 msgstr ""
 
-#: frontend/translation-catalog.js
-msgid "Document uploaded."
-msgstr ""
-
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:147
 msgid "Documents"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:148
 msgid "Done"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:149
 msgid "Draft"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:15
+msgid "Accounting system"
+msgstr ""
+
+#: frontend/translation-catalog.js:150
 msgid "DRAFT"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:151
 msgid "Drafts"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:152
 msgid "Drafts are frozen after creation. Select Save and send."
 msgstr ""
 
-#: frontend/translation-catalog.js
-msgid ""
-"Drag the cards into the desired order. The order is saved only for your "
-"user."
+#: frontend/translation-catalog.js:156
+msgid "Drag the cards into the desired order. The order is saved only for your user."
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:16
+msgid "Action"
+msgstr ""
+
+#: frontend/translation-catalog.js:160
 msgid "Drag to move"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:161
 msgid "Due"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:162
 msgid "Due date"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:163
 msgid "Due within 14 days"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:164 src/Admin/UsersPage.php:106 src/Admin/UsersPage.php:169
 msgid "Email"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:165
 msgid "Email delivery"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:166
 msgid "Employee"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:167
 msgid "Enable PWA notifications"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:168
 msgid "End"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:169
 msgid "End time"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:17 src/Admin/UsersPage.php:110
+msgid "Actions"
+msgstr ""
+
+#: frontend/translation-catalog.js:170
 msgid "Enquiries"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:171
 msgid "Enquiries and quotes"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:172
 msgid "Enquiries by source"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:173
 msgid "enquiries shown"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:174
 msgid "Enquiries with an overdue next action"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:175
 msgid "Enquiry"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:176
 msgid "Estimated time (min.)"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:177
 msgid "Event type"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:178
 msgid "Events, inspections, follow-ups and system deadlines in one place."
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:18
+msgid "Actions and activity"
+msgstr ""
+
+#: frontend/translation-catalog.js:182
 msgid "Excl. VAT"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:183
 msgid "Expired"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:184
 msgid "Export history"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:185
 msgid "External ID"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:186
 msgid "Failed"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:187
 msgid "Finalise invoice"
 msgstr ""
 
-#: frontend/translation-catalog.js
-msgid ""
-"Finalise the invoice? It will receive an invoice number and can no longer be"
-" edited."
+#: frontend/translation-catalog.js:188
+msgid "Finalise the invoice? It will receive an invoice number and can no longer be edited."
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:19
+msgid "Add multiple upcoming actions. The newest action also becomes the enquiry status."
+msgstr ""
+
+#: frontend/translation-catalog.js:192
 msgid "Finalised"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:193
 msgid "Finalised and sent"
 msgstr ""
 
-#: frontend/translation-catalog.js
-msgid ""
-"Finalised invoices retain their historical branding. The logo URL is stored "
-"for the graphical PDF logo update; this version still uses a text logo in "
-"PDFs."
+#: frontend/translation-catalog.js:194
+msgid "Finalised invoices retain their historical branding. The logo URL is stored for the graphical PDF logo update; this version still uses a text logo in PDFs."
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:198
 msgid "Finance"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:199
 msgid "Follow-up"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:2
+msgid " · protected"
+msgstr ""
+
+#: frontend/translation-catalog.js:20
+msgid "Text / note"
+msgstr ""
+
+#: frontend/translation-catalog.js:200
 msgid "Follow-ups and invoices with deadlines."
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:201
 msgid "Forms changed"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:202
 msgid "From"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:203
 msgid "FROM"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:204
 msgid "From date"
 msgstr ""
 
-#: frontend/translation-catalog.js
-msgid ""
-"Hello {customer_name}\n"
-"\n"
-"Please find invoice {invoice_number} attached.\n"
-"\n"
-"Kind regards\n"
-"{company_name}"
+#: frontend/translation-catalog.js:205
+msgid "Hello {customer_name}\n\nPlease find invoice {invoice_number} attached.\n\nKind regards\n{company_name}"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:209
 msgid "High"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:21
+msgid "Save action"
+msgstr ""
+
+#: frontend/translation-catalog.js:210
 msgid "How was your experience with us?"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:211
 msgid "In progress"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:212
 msgid "Insights"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:213
 msgid "Inspection"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:214
 msgid "Inspection scheduled"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:215
 msgid "Install app"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:216
 msgid "Intake changed"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:217
 msgid "Internal"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:218
 msgid "Internal event"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:219
 msgid "Internal note"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:22
+msgid "No actions yet."
+msgstr ""
+
+#: frontend/translation-catalog.js:220
 msgid "Internal note added."
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:221
 msgid "Introduction"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:222
 msgid "Invalid security token."
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:223
 msgid "Invoice"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:224
 msgid "INVOICE"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:225
 msgid "Invoice {invoice_number} from {company_name}"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:226
 msgid "Invoice basis"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:227
 msgid "Invoice branding"
 msgstr ""
 
-#: frontend/translation-catalog.js
-msgid ""
-"Invoice branding, company details, payment and email. More settings areas "
-"can be added later."
+#: frontend/translation-catalog.js:228
+msgid "Invoice branding, company details, payment and email. More settings areas can be added later."
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:23
+msgid "All actions from the customer's enquiries."
+msgstr ""
+
+#: frontend/translation-catalog.js:232
 msgid "Invoice copied to a new draft."
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:233
 msgid "Invoice date"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:234
 msgid "Invoice delivery"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:235
 msgid "Invoice drafts"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:236
 msgid "Invoice endpoint"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:237
 msgid "Invoice history"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:238
 msgid "Invoice lifecycle"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:239
 msgid "Invoice lines"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:24
+msgid "Activity history"
+msgstr ""
+
+#: frontend/translation-catalog.js:240
 msgid "Invoice note"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:241
 msgid "Invoice number"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:242
 msgid "Invoice sent"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:243
 msgid "Invoiced"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:244
 msgid "Invoiced and paid"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:245
 msgid "Invoiced this month"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:246 src/Privacy/PrivacyIntegration.php:127
 msgid "Invoices"
 msgstr ""
 
-#: frontend/translation-catalog.js
-msgid ""
-"Invoices belong to the customer. An invoice can also be linked to this "
-"enquiry."
+#: frontend/translation-catalog.js:247
+msgid "Invoices belong to the customer. An invoice can also be linked to this enquiry."
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:25
+msgid "Enquiry and customer activity is kept as one traceable history."
+msgstr ""
+
+#: frontend/translation-catalog.js:251
 msgid "Invoices due soon"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:252
 msgid "Job"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:253
 msgid "Job number, customer or title"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:254
 msgid "Jobs"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:255
 msgid "Key rotated"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:256
 msgid "KPI cards can be moved by drag and drop. The order is saved per user."
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:26
+msgid "No actions."
+msgstr ""
+
+#: frontend/translation-catalog.js:260
 msgid "KPI order"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:261
 msgid "Latest"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:262
 msgid "Latest activity"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:263
 msgid "Latest enquiries"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:264
 msgid "Lead to Cash Pro is not activated"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:265
 msgid "Legal company name"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:266
 msgid "Linked enquiry"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:267
 msgid "Linked quote"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:268
 msgid "Loading customer record…"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:269
 msgid "Loading invoice draft…"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:27 src/Admin/UsersPage.php:142
+msgid "Active"
+msgstr ""
+
+#: frontend/translation-catalog.js:270
 msgid "Loading invoice…"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:271
 msgid "Loading Lead to Cash…"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:272
 msgid "Loading…"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:273
 msgid "Logged time (min.)"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:274
 msgid "Logo URL (preview)"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:275
 msgid "Lost"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:276
 msgid "Low"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:277
 msgid "Main menu"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:278
 msgid "Manage licence"
 msgstr ""
 
-#: frontend/translation-catalog.js
-msgid "Manual"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Mark all as read"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Meeting"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Message"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Missing"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Month"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Monthly"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Name"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Name, email, phone or address"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Needs attention"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "New"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "New action"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "New customer enquiry"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "New enquiries"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "New enquiry"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "New event"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "New invoice draft"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "New job"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "New quote"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "New request"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "New review request"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Next"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Next 7 days"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "next action"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Next action"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "No"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "No activity yet."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "No audit entries match the filters."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "No completed records match the filters."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "No customers are awaiting follow-up."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "No customers yet. A won enquiry appears here automatically."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "No data in this period."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "No documents."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "No enquiries match the filters."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "No enquiries yet."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "No enquiries."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "No enquiry reference"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "No events need your attention."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "No invoices available"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "No invoices have been queued yet."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "No invoices match the filters."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "No invoices yet. Open an enquiry and select “New invoice draft”."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "No jobs match the filters."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "No quotes match the filters."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "No receipts yet."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "No review requests match the filter."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "No sender available"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "No upcoming invoice due dates."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "None"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Not finalised"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "not overdue"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Not processed yet"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Not provided"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Not supported on this device"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Not won or lost"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Notes and terms"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Notifications"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Number and title"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Number, title or customer"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "One idempotent export flow per invoice and selected accounting system."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Only finalised, sent or paid invoices can be selected."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Open"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Open enquiries"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Open menu"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Other"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Other form"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Outstanding"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "overdue"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Overdue"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Overdue follow-ups"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Overdue invoices"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Overview"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Owner"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Paid"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Paid at"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Paid this month"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Password"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Payment and email"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Payment details"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Payment terms"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Payment time"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Performed an action"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Phone"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid ""
-"Photograph a receipt. It is automatically filed in the month it is uploaded."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Plan owners, deadlines, time and progress for customer deliveries."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Planned"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Planning"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Prepare and track API transfers of finalised invoices."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Prepare export"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Prepared"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Preparing…"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Previous"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Price excl. VAT"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Primary colour"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Priority"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "PWA installation is not available."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "PWA notifications are enabled"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Quantity"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Queue invoice"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Quote"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Quote date"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Quote delivery"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Quote drafting"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Quote lines"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Quote number"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Quote number, customer or title"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Quote sent"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Quote value"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Rating"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Rating from 1 to 5 (leave empty if unknown):"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Read-only audit log of changes and important actions in Lead to Cash."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Ready"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Ready for follow-up"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Ready to prepare"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Receipt name"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Receipts"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Received"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Recipient"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "records shown"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Recurrence"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Referral"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Rejected"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Relationship"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Relationship ID"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Relationship type"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Relationships"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Reminder"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Remove"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Remove action"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Remove line"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Repeat until"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Reports"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Required"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Requires follow-up later"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Resent"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Reset order"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Result"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid ""
-"Revenue, conversion, pipeline and payment time based on Lead to Cash data."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Review"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Review link"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Reviews"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Sales"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Sales pipeline"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Save"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Save and close"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Save and send"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Save draft"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Save enquiry"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Save settings"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Saved"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Saving…"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Search"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Search customer directory"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid ""
-"Select an accounting system. The API key is stored encrypted and is never "
-"shown again."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Select customer"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Send invoice"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Send quote"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Send with PDF"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Sender"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Sender details"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Sender email"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Sender name"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Sent"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Sent at"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Settings"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Sign in"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Sign out"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Sign-in required."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Simplified preview of the invoice appearance."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Skipped"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "SMTP changed"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Source"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Start time"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Status can only move forward in the order shown."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Status changes, sends and resends."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Subject"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "System status"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Take photo / upload"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Test API address"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Tested"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid ""
-"Thank you for working with us. We would greatly appreciate it if you shared "
-"your experience."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "The browser blocked the PDF window. Allow pop-ups and try again."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "The default order has been restored"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "The document could not be uploaded."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid ""
-"The document was uploaded, but could not be found when the quote was "
-"refreshed."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "The five most recently created."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "The integration is active"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid ""
-"The invoice is attached as a PDF. Its status changes to Sent only after "
-"WordPress accepts the email."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "The order could not be saved."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "The quantity must be greater than zero."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "The receipt could not be opened."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "The request failed."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "The session security token is missing."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "The settings could not be loaded."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "The unit is required."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "The untouched invoice draft was closed and removed."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "The upload completed, but the document response was invalid."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid ""
-"This is an encrypted preparation field. The final adapter determines whether"
-" the system requires an API key, OAuth or multiple tokens."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid ""
-"This version provides secure configuration, an invoice queue, idempotency "
-"and traceable status. The selected provider adapter is activated only after "
-"API access is validated."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Time"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Title"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "To"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "To date"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Today"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Total amount"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Total value"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Track each invoice from draft to finalised, sent and paid."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Track review requests from completed job to received rating."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid ""
-"Transfer automatically on finalisation (prepared, not enabled in this "
-"version)"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Transferred"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Transferred manually"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Transferred to Dinero"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Transferring"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Unassigned"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Unit"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Unit price"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Unknown"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Unpaid invoices sorted by due date."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Untitled"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Upcoming follow-ups"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Upcoming invoice due dates"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Update"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Updated"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Uploading document…"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Urgent"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "User"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Username"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Valid until"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Value"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "VAT"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "View all"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "View PDF"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Waiting"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "was provided"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Website"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Week"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Weekly"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "With invoice"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "within 14 days"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Won"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Work address"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Write an internal note"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Write an internal note…"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Yes"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "You can add multiple"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid ""
-"Pro features are unavailable until the Pro add-on is installed and a valid "
-"product key is activated. Free features remain fully available."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "You do not have permission."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Your company"
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid "Your complete pipeline from new enquiry to paid invoice."
-msgstr ""
-
-#: frontend/translation-catalog.js
-msgid ""
-"Your private workflow for enquiries, customers, quotes, jobs and invoices."
-msgstr ""
-
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:279
 msgid "Mark as sent"
 msgstr ""
 
-#: frontend/translation-catalog.js
+#: frontend/translation-catalog.js:28
+msgid "Active enquiries"
+msgstr ""
+
+#: frontend/translation-catalog.js:280
+msgid "Manual"
+msgstr ""
+
+#: frontend/translation-catalog.js:281
+msgid "Mark all as read"
+msgstr ""
+
+#: frontend/translation-catalog.js:282
+msgid "Meeting"
+msgstr ""
+
+#: frontend/translation-catalog.js:283
+msgid "Message"
+msgstr ""
+
+#: frontend/translation-catalog.js:284
+msgid "Missing"
+msgstr ""
+
+#: frontend/translation-catalog.js:285
+msgid "Month"
+msgstr ""
+
+#: frontend/translation-catalog.js:286
+msgid "Monthly"
+msgstr ""
+
+#: frontend/translation-catalog.js:287
+msgid "Name"
+msgstr ""
+
+#: frontend/translation-catalog.js:288
+msgid "Name, email, phone or address"
+msgstr ""
+
+#: frontend/translation-catalog.js:289
+msgid "Needs attention"
+msgstr ""
+
+#: frontend/translation-catalog.js:29
+msgid "Activity and notes"
+msgstr ""
+
+#: frontend/translation-catalog.js:290
+msgid "New"
+msgstr ""
+
+#: frontend/translation-catalog.js:291
+msgid "New action"
+msgstr ""
+
+#: frontend/translation-catalog.js:292
+msgid "New customer enquiry"
+msgstr ""
+
+#: frontend/translation-catalog.js:293
+msgid "New enquiries"
+msgstr ""
+
+#: frontend/translation-catalog.js:294
+msgid "New enquiry"
+msgstr ""
+
+#: frontend/translation-catalog.js:295
+msgid "New event"
+msgstr ""
+
+#: frontend/translation-catalog.js:296
+msgid "New invoice draft"
+msgstr ""
+
+#: frontend/translation-catalog.js:297
+msgid "New job"
+msgstr ""
+
+#: frontend/translation-catalog.js:298
+msgid "New quote"
+msgstr ""
+
+#: frontend/translation-catalog.js:299
+msgid "New request"
+msgstr ""
+
+#: frontend/translation-catalog.js:3
+msgid "+ Add action"
+msgstr ""
+
+#: frontend/translation-catalog.js:30
+msgid "Add line"
+msgstr ""
+
+#: frontend/translation-catalog.js:300
+msgid "New review request"
+msgstr ""
+
+#: frontend/translation-catalog.js:301
+msgid "Next"
+msgstr ""
+
+#: frontend/translation-catalog.js:302
+msgid "Next 7 days"
+msgstr ""
+
+#: frontend/translation-catalog.js:303
+msgid "next action"
+msgstr ""
+
+#: frontend/translation-catalog.js:304
+msgid "Next action"
+msgstr ""
+
+#: frontend/translation-catalog.js:305
+msgid "No"
+msgstr ""
+
+#: frontend/translation-catalog.js:306
+msgid "No activity yet."
+msgstr ""
+
+#: frontend/translation-catalog.js:307
+msgid "No audit entries match the filters."
+msgstr ""
+
+#: frontend/translation-catalog.js:308
+msgid "No completed records match the filters."
+msgstr ""
+
+#: frontend/translation-catalog.js:309
+msgid "No customers are awaiting follow-up."
+msgstr ""
+
+#: frontend/translation-catalog.js:31
+msgid "Add meetings, phone calls or other follow-ups."
+msgstr ""
+
+#: frontend/translation-catalog.js:310
+msgid "No customers yet. A won enquiry appears here automatically."
+msgstr ""
+
+#: frontend/translation-catalog.js:314
+msgid "No data in this period."
+msgstr ""
+
+#: frontend/translation-catalog.js:315
+msgid "No documents."
+msgstr ""
+
+#: frontend/translation-catalog.js:316
+msgid "Uploading document…"
+msgstr ""
+
+#: frontend/translation-catalog.js:317
+msgid "Document uploaded."
+msgstr ""
+
+#: frontend/translation-catalog.js:318
+msgid "The document could not be uploaded."
+msgstr ""
+
+#: frontend/translation-catalog.js:319
+msgid "The upload completed, but the document response was invalid."
+msgstr ""
+
+#: frontend/translation-catalog.js:32
+msgid "Add note"
+msgstr ""
+
+#: frontend/translation-catalog.js:323
+msgid "The document was uploaded, but could not be found when the quote was refreshed."
+msgstr ""
+
+#: frontend/translation-catalog.js:327
+msgid "No enquiries match the filters."
+msgstr ""
+
+#: frontend/translation-catalog.js:328
+msgid "No enquiries yet."
+msgstr ""
+
+#: frontend/translation-catalog.js:329
+msgid "No enquiries."
+msgstr ""
+
+#: frontend/translation-catalog.js:33
+msgid "Address"
+msgstr ""
+
+#: frontend/translation-catalog.js:330
+msgid "No enquiry reference"
+msgstr ""
+
+#: frontend/translation-catalog.js:331
+msgid "No events need your attention."
+msgstr ""
+
+#: frontend/translation-catalog.js:332
+msgid "No invoices available"
+msgstr ""
+
+#: frontend/translation-catalog.js:333
+msgid "No invoices have been queued yet."
+msgstr ""
+
+#: frontend/translation-catalog.js:334
+msgid "No invoices match the filters."
+msgstr ""
+
+#: frontend/translation-catalog.js:335
+msgid "No invoices yet. Open an enquiry and select “New invoice draft”."
+msgstr ""
+
+#: frontend/translation-catalog.js:339
+msgid "No jobs match the filters."
+msgstr ""
+
+#: frontend/translation-catalog.js:34
+msgid "Affected item"
+msgstr ""
+
+#: frontend/translation-catalog.js:340
+msgid "No quotes match the filters."
+msgstr ""
+
+#: frontend/translation-catalog.js:341
+msgid "No receipts yet."
+msgstr ""
+
+#: frontend/translation-catalog.js:342
+msgid "No review requests match the filter."
+msgstr ""
+
+#: frontend/translation-catalog.js:343
+msgid "No sender available"
+msgstr ""
+
+#: frontend/translation-catalog.js:344
+msgid "No upcoming invoice due dates."
+msgstr ""
+
+#: frontend/translation-catalog.js:345
+msgid "None"
+msgstr ""
+
+#: frontend/translation-catalog.js:346
+msgid "Not finalised"
+msgstr ""
+
+#: frontend/translation-catalog.js:347
+msgid "not overdue"
+msgstr ""
+
+#: frontend/translation-catalog.js:348
+msgid "Not processed yet"
+msgstr ""
+
+#: frontend/translation-catalog.js:349
+msgid "Not provided"
+msgstr ""
+
+#: frontend/translation-catalog.js:35
+msgid "All"
+msgstr ""
+
+#: frontend/translation-catalog.js:350
+msgid "Not supported on this device"
+msgstr ""
+
+#: frontend/translation-catalog.js:351
+msgid "Not won or lost"
+msgstr ""
+
+#: frontend/translation-catalog.js:352
+msgid "Notes and terms"
+msgstr ""
+
+#: frontend/translation-catalog.js:353
+msgid "Notifications"
+msgstr ""
+
+#: frontend/translation-catalog.js:354
+msgid "Number and title"
+msgstr ""
+
+#: frontend/translation-catalog.js:355
+msgid "Number, title or customer"
+msgstr ""
+
+#: frontend/translation-catalog.js:356
+msgid "One idempotent export flow per invoice and selected accounting system."
+msgstr ""
+
+#: frontend/translation-catalog.js:36
+msgid "All actions"
+msgstr ""
+
+#: frontend/translation-catalog.js:360
+msgid "Only finalised, sent or paid invoices can be selected."
+msgstr ""
+
+#: frontend/translation-catalog.js:364
+msgid "Open"
+msgstr ""
+
+#: frontend/translation-catalog.js:365
+msgid "Open enquiries"
+msgstr ""
+
+#: frontend/translation-catalog.js:366
+msgid "Open menu"
+msgstr ""
+
+#: frontend/translation-catalog.js:367
+msgid "Other"
+msgstr ""
+
+#: frontend/translation-catalog.js:368
+msgid "Other form"
+msgstr ""
+
+#: frontend/translation-catalog.js:369
+msgid "Outstanding"
+msgstr ""
+
+#: frontend/translation-catalog.js:37
+msgid "All areas"
+msgstr ""
+
+#: frontend/translation-catalog.js:370
+msgid "overdue"
+msgstr ""
+
+#: frontend/translation-catalog.js:371
+msgid "Overdue"
+msgstr ""
+
+#: frontend/translation-catalog.js:372
+msgid "Overdue follow-ups"
+msgstr ""
+
+#: frontend/translation-catalog.js:373
+msgid "Overdue invoices"
+msgstr ""
+
+#: frontend/translation-catalog.js:374 src/Admin/AdminPage.php:13 src/Admin/AdminPage.php:13
+msgid "Overview"
+msgstr ""
+
+#: frontend/translation-catalog.js:375
+msgid "Owner"
+msgstr ""
+
+#: frontend/translation-catalog.js:376
+msgid "Paid"
+msgstr ""
+
+#: frontend/translation-catalog.js:377
+msgid "Paid at"
+msgstr ""
+
+#: frontend/translation-catalog.js:378
+msgid "Paid this month"
+msgstr ""
+
+#: frontend/translation-catalog.js:379 src/Admin/UsersPage.php:186
+msgid "Password"
+msgstr ""
+
+#: frontend/translation-catalog.js:38
+msgid "All completed"
+msgstr ""
+
+#: frontend/translation-catalog.js:380
+msgid "Payment and email"
+msgstr ""
+
+#: frontend/translation-catalog.js:381
+msgid "Payment details"
+msgstr ""
+
+#: frontend/translation-catalog.js:382
+msgid "Payment terms"
+msgstr ""
+
+#: frontend/translation-catalog.js:383
+msgid "Payment time"
+msgstr ""
+
+#: frontend/translation-catalog.js:384
+msgid "Performed an action"
+msgstr ""
+
+#: frontend/translation-catalog.js:385
+msgid "Phone"
+msgstr ""
+
+#: frontend/translation-catalog.js:386
+msgid "Photograph a receipt. It is automatically filed in the month it is uploaded."
+msgstr ""
+
+#: frontend/translation-catalog.js:39
+msgid "All marked as read"
+msgstr ""
+
+#: frontend/translation-catalog.js:390
+msgid "Plan owners, deadlines, time and progress for customer deliveries."
+msgstr ""
+
+#: frontend/translation-catalog.js:394
+msgid "Planned"
+msgstr ""
+
+#: frontend/translation-catalog.js:395
+msgid "Planning"
+msgstr ""
+
+#: frontend/translation-catalog.js:396
+msgid "Prepare and track API transfers of finalised invoices."
+msgstr ""
+
+#: frontend/translation-catalog.js:4
+msgid "1 day before"
+msgstr ""
+
+#: frontend/translation-catalog.js:40
+msgid "All sources"
+msgstr ""
+
+#: frontend/translation-catalog.js:400
+msgid "Prepare export"
+msgstr ""
+
+#: frontend/translation-catalog.js:401
+msgid "Prepared"
+msgstr ""
+
+#: frontend/translation-catalog.js:402
+msgid "Preparing…"
+msgstr ""
+
+#: frontend/translation-catalog.js:403
+msgid "Previous"
+msgstr ""
+
+#: frontend/translation-catalog.js:404
+msgid "Price excl. VAT"
+msgstr ""
+
+#: frontend/translation-catalog.js:405
+msgid "Primary colour"
+msgstr ""
+
+#: frontend/translation-catalog.js:406
+msgid "Priority"
+msgstr ""
+
+#: frontend/translation-catalog.js:407
+msgid "PWA installation is not available."
+msgstr ""
+
+#: frontend/translation-catalog.js:408
+msgid "PWA notifications are enabled"
+msgstr ""
+
+#: frontend/translation-catalog.js:409
+msgid "Quantity"
+msgstr ""
+
+#: frontend/translation-catalog.js:41
+msgid "All statuses"
+msgstr ""
+
+#: frontend/translation-catalog.js:410
+msgid "Queue invoice"
+msgstr ""
+
+#: frontend/translation-catalog.js:411
+msgid "Quote"
+msgstr ""
+
+#: frontend/translation-catalog.js:412
+msgid "Quote date"
+msgstr ""
+
+#: frontend/translation-catalog.js:413
+msgid "Quote delivery"
+msgstr ""
+
+#: frontend/translation-catalog.js:414
+msgid "Quote drafting"
+msgstr ""
+
+#: frontend/translation-catalog.js:415
+msgid "Quote lines"
+msgstr ""
+
+#: frontend/translation-catalog.js:416
+msgid "Quote number"
+msgstr ""
+
+#: frontend/translation-catalog.js:417
+msgid "Quote number, customer or title"
+msgstr ""
+
+#: frontend/translation-catalog.js:418
+msgid "Quote sent"
+msgstr ""
+
+#: frontend/translation-catalog.js:419
+msgid "Quote value"
+msgstr ""
+
+#: frontend/translation-catalog.js:42
+msgid "All types"
+msgstr ""
+
+#: frontend/translation-catalog.js:420
+msgid "Rating"
+msgstr ""
+
+#: frontend/translation-catalog.js:421
+msgid "Rating from 1 to 5 (leave empty if unknown):"
+msgstr ""
+
+#: frontend/translation-catalog.js:422
+msgid "Read-only audit log of changes and important actions in Lead to Cash."
+msgstr ""
+
+#: frontend/translation-catalog.js:426
+msgid "Ready"
+msgstr ""
+
+#: frontend/translation-catalog.js:427
+msgid "Ready for follow-up"
+msgstr ""
+
+#: frontend/translation-catalog.js:428
+msgid "Ready to prepare"
+msgstr ""
+
+#: frontend/translation-catalog.js:429
+msgid "Receipt name"
+msgstr ""
+
+#: frontend/translation-catalog.js:43
+msgid "All users"
+msgstr ""
+
+#: frontend/translation-catalog.js:430
+msgid "Receipts"
+msgstr ""
+
+#: frontend/translation-catalog.js:431
+msgid "Received"
+msgstr ""
+
+#: frontend/translation-catalog.js:432
+msgid "Recipient"
+msgstr ""
+
+#: frontend/translation-catalog.js:433
+msgid "records shown"
+msgstr ""
+
+#: frontend/translation-catalog.js:434
+msgid "Recurrence"
+msgstr ""
+
+#: frontend/translation-catalog.js:435
+msgid "Referral"
+msgstr ""
+
+#: frontend/translation-catalog.js:436
+msgid "Rejected"
+msgstr ""
+
+#: frontend/translation-catalog.js:437
+msgid "Relationship"
+msgstr ""
+
+#: frontend/translation-catalog.js:438
+msgid "Relationship ID"
+msgstr ""
+
+#: frontend/translation-catalog.js:439
+msgid "Relationship type"
+msgstr ""
+
+#: frontend/translation-catalog.js:44
+msgid "All-day event"
+msgstr ""
+
+#: frontend/translation-catalog.js:440
+msgid "Relationships"
+msgstr ""
+
+#: frontend/translation-catalog.js:441
+msgid "Reminder"
+msgstr ""
+
+#: frontend/translation-catalog.js:442
+msgid "Remove"
+msgstr ""
+
+#: frontend/translation-catalog.js:443
+msgid "Remove action"
+msgstr ""
+
+#: frontend/translation-catalog.js:444
+msgid "Remove line"
+msgstr ""
+
+#: frontend/translation-catalog.js:445
+msgid "Repeat until"
+msgstr ""
+
+#: frontend/translation-catalog.js:446
+msgid "Reports"
+msgstr ""
+
+#: frontend/translation-catalog.js:447
+msgid "Required"
+msgstr ""
+
+#: frontend/translation-catalog.js:448
+msgid "Requires follow-up later"
+msgstr ""
+
+#: frontend/translation-catalog.js:449
+msgid "Resent"
+msgstr ""
+
+#: frontend/translation-catalog.js:45
+msgid "Amount"
+msgstr ""
+
+#: frontend/translation-catalog.js:450
+msgid "Reset order"
+msgstr ""
+
+#: frontend/translation-catalog.js:451
+msgid "Result"
+msgstr ""
+
+#: frontend/translation-catalog.js:452
+msgid "Revenue, conversion, pipeline and payment time based on Lead to Cash data."
+msgstr ""
+
+#: frontend/translation-catalog.js:456
+msgid "Review"
+msgstr ""
+
+#: frontend/translation-catalog.js:457
+msgid "Review link"
+msgstr ""
+
+#: frontend/translation-catalog.js:458
+msgid "Reviews"
+msgstr ""
+
+#: frontend/translation-catalog.js:459
+msgid "Sales"
+msgstr ""
+
+#: frontend/translation-catalog.js:46
+msgid "Amount before VAT"
+msgstr ""
+
+#: frontend/translation-catalog.js:460
+msgid "Sales pipeline"
+msgstr ""
+
+#: frontend/translation-catalog.js:461 src/Admin/UsersPage.php:125 src/Admin/UsersPage.php:139
+msgid "Save"
+msgstr ""
+
+#: frontend/translation-catalog.js:462
+msgid "Save and close"
+msgstr ""
+
+#: frontend/translation-catalog.js:463
+msgid "Save and send"
+msgstr ""
+
+#: frontend/translation-catalog.js:464
+msgid "Save draft"
+msgstr ""
+
+#: frontend/translation-catalog.js:465
+msgid "Save enquiry"
+msgstr ""
+
+#: frontend/translation-catalog.js:466 src/Admin/AdminPage.php:71
+msgid "Save settings"
+msgstr ""
+
+#: frontend/translation-catalog.js:467
+msgid "Saved"
+msgstr ""
+
+#: frontend/translation-catalog.js:468
+msgid "Saving…"
+msgstr ""
+
+#: frontend/translation-catalog.js:469
+msgid "Search"
+msgstr ""
+
+#: frontend/translation-catalog.js:47
+msgid "Amount incl. VAT"
+msgstr ""
+
+#: frontend/translation-catalog.js:470
+msgid "Search customer directory"
+msgstr ""
+
+#: frontend/translation-catalog.js:471
+msgid "Select an accounting system. The API key is stored encrypted and is never shown again."
+msgstr ""
+
+#: frontend/translation-catalog.js:475
+msgid "Select customer"
+msgstr ""
+
+#: frontend/translation-catalog.js:476
+msgid "Send invoice"
+msgstr ""
+
+#: frontend/translation-catalog.js:477
+msgid "Send quote"
+msgstr ""
+
+#: frontend/translation-catalog.js:478
+msgid "Send with PDF"
+msgstr ""
+
+#: frontend/translation-catalog.js:479
+msgid "Sender"
+msgstr ""
+
+#: frontend/translation-catalog.js:48
+msgid "An action failed and needs attention."
+msgstr ""
+
+#: frontend/translation-catalog.js:480
+msgid "Sender details"
+msgstr ""
+
+#: frontend/translation-catalog.js:481
+msgid "Sender email"
+msgstr ""
+
+#: frontend/translation-catalog.js:482
+msgid "Sender name"
+msgstr ""
+
+#: frontend/translation-catalog.js:483
+msgid "Sent"
+msgstr ""
+
+#: frontend/translation-catalog.js:484
+msgid "Sent at"
+msgstr ""
+
+#: frontend/translation-catalog.js:485
+msgid "Settings"
+msgstr ""
+
+#: frontend/translation-catalog.js:486
+msgid "Sign in"
+msgstr ""
+
+#: frontend/translation-catalog.js:487
+msgid "Sign out"
+msgstr ""
+
+#: frontend/translation-catalog.js:488
+msgid "Sign-in required."
+msgstr ""
+
+#: frontend/translation-catalog.js:489
+msgid "Simplified preview of the invoice appearance."
+msgstr ""
+
+#: frontend/translation-catalog.js:49
+msgid "An encrypted credential is stored. Leave the field empty to keep it."
+msgstr ""
+
+#: frontend/translation-catalog.js:490
+msgid "Skipped"
+msgstr ""
+
+#: frontend/translation-catalog.js:491
+msgid "SMTP changed"
+msgstr ""
+
+#: frontend/translation-catalog.js:492
+msgid "Source"
+msgstr ""
+
+#: frontend/translation-catalog.js:493
+msgid "Start time"
+msgstr ""
+
+#: frontend/translation-catalog.js:494
+msgid "Status can only move forward in the order shown."
+msgstr ""
+
+#: frontend/translation-catalog.js:495
+msgid "Status changes, sends and resends."
+msgstr ""
+
+#: frontend/translation-catalog.js:496
+msgid "Subject"
+msgstr ""
+
+#: frontend/translation-catalog.js:497
+msgid "System status"
+msgstr ""
+
+#: frontend/translation-catalog.js:498
+msgid "Take photo / upload"
+msgstr ""
+
+#: frontend/translation-catalog.js:499
+msgid "Test API address"
+msgstr ""
+
+#: frontend/translation-catalog.js:5
+msgid "1 hour before"
+msgstr ""
+
+#: frontend/translation-catalog.js:500
+msgid "Tested"
+msgstr ""
+
+#: frontend/translation-catalog.js:501
+msgid "Thank you for working with us. We would greatly appreciate it if you shared your experience."
+msgstr ""
+
+#: frontend/translation-catalog.js:505
+msgid "The browser blocked the PDF window. Allow pop-ups and try again."
+msgstr ""
+
+#: frontend/translation-catalog.js:509
+msgid "The default order has been restored"
+msgstr ""
+
+#: frontend/translation-catalog.js:510
+msgid "The five most recently created."
+msgstr ""
+
+#: frontend/translation-catalog.js:511
+msgid "The integration is active"
+msgstr ""
+
+#: frontend/translation-catalog.js:512
+msgid "The invoice is attached as a PDF. Its status changes to Sent only after WordPress accepts the email."
+msgstr ""
+
+#: frontend/translation-catalog.js:516
+msgid "The order could not be saved."
+msgstr ""
+
+#: frontend/translation-catalog.js:517
+msgid "The quantity must be greater than zero."
+msgstr ""
+
+#: frontend/translation-catalog.js:518
+msgid "The receipt could not be opened."
+msgstr ""
+
+#: frontend/translation-catalog.js:519
+msgid "The request failed."
+msgstr ""
+
+#: frontend/translation-catalog.js:520
+msgid "The session security token is missing."
+msgstr ""
+
+#: frontend/translation-catalog.js:521
+msgid "The settings could not be loaded."
+msgstr ""
+
+#: frontend/translation-catalog.js:522
+msgid "The unit is required."
+msgstr ""
+
+#: frontend/translation-catalog.js:523
+msgid "The untouched invoice draft was closed and removed."
+msgstr ""
+
+#: frontend/translation-catalog.js:527
+msgid "This is an encrypted preparation field. The final adapter determines whether the system requires an API key, OAuth or multiple tokens."
+msgstr ""
+
+#: frontend/translation-catalog.js:53
+msgid "API address"
+msgstr ""
+
+#: frontend/translation-catalog.js:531
+msgid "This version provides secure configuration, an invoice queue, idempotency and traceable status. The selected provider adapter is activated only after API access is validated."
+msgstr ""
+
+#: frontend/translation-catalog.js:535
+msgid "Time"
+msgstr ""
+
+#: frontend/translation-catalog.js:536
+msgid "Title"
+msgstr ""
+
+#: frontend/translation-catalog.js:537
+msgid "To"
+msgstr ""
+
+#: frontend/translation-catalog.js:538
+msgid "To date"
+msgstr ""
+
+#: frontend/translation-catalog.js:539
+msgid "Today"
+msgstr ""
+
+#: frontend/translation-catalog.js:54
+msgid "API credential"
+msgstr ""
+
+#: frontend/translation-catalog.js:540
+msgid "Total amount"
+msgstr ""
+
+#: frontend/translation-catalog.js:541
+msgid "Total value"
+msgstr ""
+
+#: frontend/translation-catalog.js:542
+msgid "Track each invoice from draft to finalised, sent and paid."
+msgstr ""
+
+#: frontend/translation-catalog.js:546
+msgid "Track review requests from completed job to received rating."
+msgstr ""
+
+#: frontend/translation-catalog.js:55
+msgid "Archive"
+msgstr ""
+
+#: frontend/translation-catalog.js:550
+msgid "Transfer automatically on finalisation (prepared, not enabled in this version)"
+msgstr ""
+
+#: frontend/translation-catalog.js:554
+msgid "Transferred"
+msgstr ""
+
+#: frontend/translation-catalog.js:555
+msgid "Transferred manually"
+msgstr ""
+
+#: frontend/translation-catalog.js:556
+msgid "Transferred to Dinero"
+msgstr ""
+
+#: frontend/translation-catalog.js:557
+msgid "Transferring"
+msgstr ""
+
+#: frontend/translation-catalog.js:558
+msgid "Unassigned"
+msgstr ""
+
+#: frontend/translation-catalog.js:559
+msgid "Unit"
+msgstr ""
+
+#: frontend/translation-catalog.js:56
+msgid "Area"
+msgstr ""
+
+#: frontend/translation-catalog.js:560
+msgid "Unit price"
+msgstr ""
+
+#: frontend/translation-catalog.js:561
+msgid "Unknown"
+msgstr ""
+
+#: frontend/translation-catalog.js:562
+msgid "Unpaid invoices sorted by due date."
+msgstr ""
+
+#: frontend/translation-catalog.js:563
+msgid "Untitled"
+msgstr ""
+
+#: frontend/translation-catalog.js:564
+msgid "Upcoming follow-ups"
+msgstr ""
+
+#: frontend/translation-catalog.js:565
+msgid "Upcoming invoice due dates"
+msgstr ""
+
+#: frontend/translation-catalog.js:566
+msgid "Update"
+msgstr ""
+
+#: frontend/translation-catalog.js:567
+msgid "Updated"
+msgstr ""
+
+#: frontend/translation-catalog.js:568
+msgid "Urgent"
+msgstr ""
+
+#: frontend/translation-catalog.js:569 src/Auth/AccessRole.php:25
+msgid "User"
+msgstr ""
+
+#: frontend/translation-catalog.js:57
+msgid "At start"
+msgstr ""
+
+#: frontend/translation-catalog.js:570 src/Admin/UsersPage.php:104 src/Admin/UsersPage.php:165
+msgid "Username"
+msgstr ""
+
+#: frontend/translation-catalog.js:571
+msgid "Valid until"
+msgstr ""
+
+#: frontend/translation-catalog.js:572
+msgid "Value"
+msgstr ""
+
+#: frontend/translation-catalog.js:573
+msgid "VAT"
+msgstr ""
+
+#: frontend/translation-catalog.js:574
+msgid "View all"
+msgstr ""
+
+#: frontend/translation-catalog.js:575
+msgid "View PDF"
+msgstr ""
+
+#: frontend/translation-catalog.js:576
+msgid "Waiting"
+msgstr ""
+
+#: frontend/translation-catalog.js:577
+msgid "was provided"
+msgstr ""
+
+#: frontend/translation-catalog.js:578
+msgid "Website"
+msgstr ""
+
+#: frontend/translation-catalog.js:579
+msgid "Week"
+msgstr ""
+
+#: frontend/translation-catalog.js:58
+msgid "Attempts"
+msgstr ""
+
+#: frontend/translation-catalog.js:580
+msgid "Weekly"
+msgstr ""
+
+#: frontend/translation-catalog.js:581
+msgid "With invoice"
+msgstr ""
+
+#: frontend/translation-catalog.js:582
+msgid "within 14 days"
+msgstr ""
+
+#: frontend/translation-catalog.js:583
+msgid "Won"
+msgstr ""
+
+#: frontend/translation-catalog.js:584
+msgid "Work address"
+msgstr ""
+
+#: frontend/translation-catalog.js:585
+msgid "Write an internal note"
+msgstr ""
+
+#: frontend/translation-catalog.js:586
+msgid "Write an internal note…"
+msgstr ""
+
+#: frontend/translation-catalog.js:587
+msgid "Yes"
+msgstr ""
+
+#: frontend/translation-catalog.js:588
+msgid "You can add multiple"
+msgstr ""
+
+#: frontend/translation-catalog.js:589
+msgid "You can still view and export existing Pro data, but new or changed Pro records require an active licence."
+msgstr ""
+
+#: frontend/translation-catalog.js:59
+msgid "Audit log"
+msgstr ""
+
+#: frontend/translation-catalog.js:593
+msgid "You do not have permission."
+msgstr ""
+
+#: frontend/translation-catalog.js:594
+msgid "Your company"
+msgstr ""
+
+#: frontend/translation-catalog.js:595
+msgid "Your complete pipeline from new enquiry to paid invoice."
+msgstr ""
+
+#: frontend/translation-catalog.js:599
+msgid "Your private workflow for enquiries, customers, quotes, jobs and invoices."
+msgstr ""
+
+#: frontend/translation-catalog.js:6
+msgid "15 minutes before"
+msgstr ""
+
+#: frontend/translation-catalog.js:60
+msgid "Average rating"
+msgstr ""
+
+#: frontend/translation-catalog.js:603
+msgid "New customers from won enquiries"
+msgstr ""
+
+#: frontend/translation-catalog.js:604
+msgid "Jobs past their deadline"
+msgstr ""
+
+#: frontend/translation-catalog.js:605
+msgid "Invoices due"
+msgstr ""
+
+#: frontend/translation-catalog.js:606
+msgid "Newly completed jobs"
+msgstr ""
+
+#: frontend/translation-catalog.js:607
+msgid "The job has changed since it was opened. Reload it before saving."
+msgstr ""
+
+#: frontend/translation-catalog.js:609
 msgid "Dismiss notice"
 msgstr ""
 
-#: lead-to-cash.php:84 src/Admin/AdminPage.php:18 src/Admin/UsersPage.php:29
-#: src/Frontend/AppPage.php:30
-msgid "Access denied."
+#: frontend/translation-catalog.js:61
+msgid "Awaiting acceptance"
 msgstr ""
 
-#: lead-to-cash.php:157
+#: frontend/translation-catalog.js:610
+msgid "Create credit note"
+msgstr ""
+
+#: frontend/translation-catalog.js:611
+msgid "Quote introduction, default"
+msgstr ""
+
+#: frontend/translation-catalog.js:62
+msgid "Awaiting customer"
+msgstr ""
+
+#: frontend/translation-catalog.js:63
+msgid "BILL TO"
+msgstr ""
+
+#: frontend/translation-catalog.js:64
+msgid "Billing address"
+msgstr ""
+
+#: frontend/translation-catalog.js:65
+msgid "Budget excl. VAT"
+msgstr ""
+
+#: frontend/translation-catalog.js:66
+msgid "Projected economy"
+msgstr ""
+
+#: frontend/translation-catalog.js:67
+msgid "Expected revenue for this job."
+msgstr ""
+
+#: frontend/translation-catalog.js:68
+msgid "Expected revenue (excl. VAT)"
+msgstr ""
+
+#: frontend/translation-catalog.js:69
+msgid "Calendar"
+msgstr ""
+
+#: frontend/translation-catalog.js:7
+msgid "A contact becomes a customer when an enquiry is won. The full history is collected on one customer record."
+msgstr ""
+
+#: frontend/translation-catalog.js:70
+msgid "Calendar event"
+msgstr ""
+
+#: frontend/translation-catalog.js:71
+msgid "Cancel"
+msgstr ""
+
+#: frontend/translation-catalog.js:72
+msgid "Cancelled"
+msgstr ""
+
+#: frontend/translation-catalog.js:73
+msgid "Changed fields"
+msgstr ""
+
+#: frontend/translation-catalog.js:74
+msgid "Changed status of"
+msgstr ""
+
+#: frontend/translation-catalog.js:75
+msgid "Close menu"
+msgstr ""
+
+#: frontend/translation-catalog.js:76
+msgid "Colour"
+msgstr ""
+
+#: frontend/translation-catalog.js:77
+msgid "Combined history of completed jobs, enquiries, quotes and paid invoices."
+msgstr ""
+
+#: frontend/translation-catalog.js:81
+msgid "Company"
+msgstr ""
+
+#: frontend/translation-catalog.js:82
+msgid "Company address"
+msgstr ""
+
+#: frontend/translation-catalog.js:83
+msgid "Company/agreement ID"
+msgstr ""
+
+#: frontend/translation-catalog.js:84
+msgid "Completed"
+msgstr ""
+
+#: frontend/translation-catalog.js:85
+msgid "Completed at"
+msgstr ""
+
+#: frontend/translation-catalog.js:86
+msgid "Connection"
+msgstr ""
+
+#: frontend/translation-catalog.js:87
+msgid "Contact"
+msgstr ""
+
+#: frontend/translation-catalog.js:88
+msgid "Contact details"
+msgstr ""
+
+#: frontend/translation-catalog.js:89
+msgid "Contact form"
+msgstr ""
+
+#: frontend/translation-catalog.js:90
+msgid "Contacted"
+msgstr ""
+
+#: frontend/translation-catalog.js:91
+msgid "Conversion"
+msgstr ""
+
+#: frontend/translation-catalog.js:92
+msgid "Copied"
+msgstr ""
+
+#: frontend/translation-catalog.js:93
+msgid "Copy to new draft"
+msgstr ""
+
+#: frontend/translation-catalog.js:94
+msgid "Create a sender"
+msgstr ""
+
+#: frontend/translation-catalog.js:95
+msgid "Create, send and track quotes from draft to customer decision."
+msgstr ""
+
+#: frontend/translation-catalog.js:99
+msgid "Created"
+msgstr ""
+
+#: nimble-lead-to-cash.php:166
 msgid "Lead to Cash by NimblePlugins requires PHP 8.1 or newer."
 msgstr ""
 
-#: src/Admin/AdminPage.php:42 src/Privacy/PrivacyIntegration.php:25
-#: src/Privacy/PrivacyIntegration.php:34
-#: src/Privacy/PrivacyIntegration.php:266
-msgid "Lead to Cash by NimblePlugins"
+#: nimble-lead-to-cash.php:93 src/Admin/AdminPage.php:18 src/Admin/UsersPage.php:29
+msgid "Access denied."
 msgstr ""
 
-#: src/Admin/AdminPage.php:43
-msgid ""
-"A private sales pipeline inside WordPress. Your operational data stays on "
-"this site."
+#: src/Admin/AdminPage.php:100
+msgid "Download every record this plugin holds as CSV and JSON, together with uploaded documents."
 msgstr ""
 
-#: src/Admin/AdminPage.php:47
-msgid "Settings saved."
-msgstr ""
-
-#: src/Admin/AdminPage.php:48
-msgid "From enquiry to paid invoice"
-msgstr ""
-
-#: src/Admin/AdminPage.php:48
-msgid ""
-"Free includes enquiries, customers, quotes, jobs, invoices, reports, an "
-"audit log and data export."
-msgstr ""
-
-#: src/Admin/AdminPage.php:48
-msgid "Open Lead to Cash"
-msgstr ""
-
-#: src/Admin/AdminPage.php:51
-msgid "Language and economic profile"
-msgstr ""
-
-#: src/Admin/AdminPage.php:52
-msgid ""
-"Selecting Danish applies Danish defaults for DKK, 25% VAT, CVR and Danish "
-"document numbering. Existing documents keep their saved values."
-msgstr ""
-
-#: src/Admin/AdminPage.php:54
-msgid "Backend language"
-msgstr ""
-
-#: src/Admin/AdminPage.php:54
-msgid "Follow WordPress"
-msgstr ""
-
-#: src/Admin/AdminPage.php:54
-msgid ""
-"Language of the Lead to Cash admin screens. “Follow WordPress” uses your "
-"WordPress language. Each frontend user can still pick their own language."
-msgstr ""
-
-#: src/Admin/AdminPage.php:55
-msgid "Business & document language"
-msgstr ""
-
-#: src/Admin/AdminPage.php:55
-msgid ""
-"Language and economic profile for quotes and invoices (currency, VAT, CVR). "
-"This is about the documents your customers receive, not the interface."
-msgstr ""
-
-#: src/Admin/AdminPage.php:56
-msgid "Currency"
-msgstr ""
-
-#: src/Admin/AdminPage.php:60
-msgid ""
-"Danish uses DKK. With English, you can choose the currency used for new "
-"documents."
-msgstr ""
-
-#: src/Admin/AdminPage.php:61
-msgid "Default VAT"
-msgstr ""
-
-#: src/Admin/AdminPage.php:65
-msgid ""
-"Danish uses 25% as the default VAT rate. New documents use the selected "
-"default."
-msgstr ""
-
-#: src/Admin/AdminPage.php:66
-msgid "Current economic profile"
-msgstr ""
-
-#: src/Admin/AdminPage.php:67
-msgid "Uninstall"
-msgstr ""
-
-#: src/Admin/AdminPage.php:67
-msgid ""
-"Permanently delete all Lead to Cash data when the free plugin is "
-"uninstalled."
-msgstr ""
-
-#: src/Admin/AdminPage.php:67
-msgid ""
-"Leave this off to preserve customer records. This setting does not affect "
-"deactivation."
-msgstr ""
-
-#: src/Admin/AdminPage.php:71
-msgid "Privacy and security"
-msgstr ""
-
-#: src/Admin/AdminPage.php:72
-msgid ""
-"Local encryption is ready. WordPress privacy export and erasure tools are "
-"registered."
-msgstr ""
-
-#: src/Admin/AdminPage.php:72
-msgid "The local encryption key is not ready."
-msgstr ""
-
-#: src/Admin/AdminPage.php:75
-msgid ""
-"The encryption key was removed from the database. It is now only defined in "
-"wp-config.php."
-msgstr ""
-
-#: src/Admin/AdminPage.php:77
-msgid ""
-"The key was not removed. wp-config.php must define exactly the same key "
-"first, otherwise the encrypted data could not be read again."
-msgstr ""
-
-#: src/Admin/AdminPage.php:81
-msgid "Encryption key: defined in wp-config.php."
-msgstr ""
-
-#: src/Admin/AdminPage.php:81
-msgid ""
-"This is the recommended setup. The key is not stored in the database, so a "
-"database copy on its own cannot decrypt your customer data."
-msgstr ""
-
-#: src/Admin/AdminPage.php:84
-msgid ""
-"The encryption key is stored in the database, next to the data it protects."
-msgstr ""
-
-#: src/Admin/AdminPage.php:85
-msgid ""
-"That works, but anyone who obtains a copy of the database alone — through a "
-"support ticket, a shared dump or a vulnerability in another plugin — obtains"
-" both the key and the encrypted customer data. Moving the key into wp-"
-"config.php keeps them apart."
-msgstr ""
-
-#: src/Admin/AdminPage.php:86
-msgid ""
-"Add this line to wp-config.php, above the line that says \"That's all, stop "
-"editing\":"
-msgstr ""
-
-#: src/Admin/AdminPage.php:91
-msgid "I have added it — remove the key from the database"
-msgstr ""
-
-#: src/Admin/AdminPage.php:92
-msgid "This only succeeds once wp-config.php defines the identical key."
-msgstr ""
-
-#: src/Admin/AdminPage.php:97
-msgid "Complete data export"
-msgstr ""
-
-#: src/Admin/AdminPage.php:98
-msgid ""
-"Download all available Free and Pro records as CSV and JSON, together with "
-"uploaded documents. The export remains available without an active Pro "
-"licence."
-msgstr ""
-
-#: src/Admin/AdminPage.php:99
+#: src/Admin/AdminPage.php:101
 msgid "Download complete export (ZIP)"
 msgstr ""
 
-#: src/Admin/UsersPage.php:19 src/Admin/UsersPage.php:20
-#: src/Admin/UsersPage.php:78
-msgid "Users"
+#: src/Admin/AdminPage.php:43 src/Privacy/PrivacyIntegration.php:26 src/Privacy/PrivacyIntegration.php:35 src/Privacy/PrivacyIntegration.php:262
+msgid "Lead to Cash by NimblePlugins"
 msgstr ""
 
-#: src/Admin/UsersPage.php:64
-msgid "The action could not be completed."
+#: src/Admin/AdminPage.php:44
+msgid "A private sales pipeline inside WordPress. Your operational data stays on this site."
 msgstr ""
 
-#: src/Admin/UsersPage.php:79
-msgid ""
-"Create WordPress users for Lead to Cash, grant access to existing users, or "
-"remove Lead to Cash access without deleting the WordPress account."
+#: src/Admin/AdminPage.php:48
+msgid "Settings saved."
 msgstr ""
 
-#: src/Admin/UsersPage.php:89
-msgid "Lead to Cash users"
+#: src/Admin/AdminPage.php:49
+msgid "Free includes enquiries, customers, quotes, jobs, invoices, reports, an audit log and data export."
 msgstr ""
 
-#: src/Admin/UsersPage.php:95
+#: src/Admin/AdminPage.php:49
+msgid "From enquiry to paid invoice"
+msgstr ""
+
+#: src/Admin/AdminPage.php:49
+msgid "Open Lead to Cash"
+msgstr ""
+
+#: src/Admin/AdminPage.php:52
+msgid "Language and economic profile"
+msgstr ""
+
+#: src/Admin/AdminPage.php:53
+msgid "Selecting Danish applies Danish defaults for DKK, 25% VAT, CVR and Danish document numbering. Existing documents keep their saved values."
+msgstr ""
+
+#: src/Admin/AdminPage.php:55
+msgid "Backend language"
+msgstr ""
+
+#: src/Admin/AdminPage.php:55
+msgid "Follow WordPress"
+msgstr ""
+
+#: src/Admin/AdminPage.php:55
+msgid "Language of the Lead to Cash admin screens. “Follow WordPress” uses your WordPress language. Each frontend user can still pick their own language."
+msgstr ""
+
+#: src/Admin/AdminPage.php:56
+msgid "Business & document language"
+msgstr ""
+
+#: src/Admin/AdminPage.php:56
+msgid "Language and economic profile for quotes and invoices (currency, VAT, CVR). This is about the documents your customers receive, not the interface."
+msgstr ""
+
+#: src/Admin/AdminPage.php:57
+msgid "Currency"
+msgstr ""
+
+#: src/Admin/AdminPage.php:61
+msgid "Danish uses DKK. With English, you can choose the currency used for new documents."
+msgstr ""
+
+#: src/Admin/AdminPage.php:62
+msgid "Default VAT"
+msgstr ""
+
+#: src/Admin/AdminPage.php:66
+msgid "Danish uses 25% as the default VAT rate. New documents use the selected default."
+msgstr ""
+
+#: src/Admin/AdminPage.php:67
+msgid "Current economic profile"
+msgstr ""
+
+#: src/Admin/AdminPage.php:68
+msgid "Help"
+msgstr ""
+
+#: src/Admin/AdminPage.php:68
+msgid "Hide the help button in the app."
+msgstr ""
+
+#: src/Admin/AdminPage.php:68
+msgid "The question-mark button in the corner of the app, and the help articles behind it. With this on, neither the button nor its code is loaded at all."
+msgstr ""
+
+#: src/Admin/AdminPage.php:69
+msgid "Leave this off to preserve customer records. This setting does not affect deactivation."
+msgstr ""
+
+#: src/Admin/AdminPage.php:69
+msgid "Permanently delete all Lead to Cash data when the free plugin is uninstalled."
+msgstr ""
+
+#: src/Admin/AdminPage.php:69
+msgid "Uninstall"
+msgstr ""
+
+#: src/Admin/AdminPage.php:73
+msgid "Privacy and security"
+msgstr ""
+
+#: src/Admin/AdminPage.php:74
+msgid "Local encryption is ready. WordPress privacy export and erasure tools are registered."
+msgstr ""
+
+#: src/Admin/AdminPage.php:74
+msgid "The local encryption key is not ready."
+msgstr ""
+
+#: src/Admin/AdminPage.php:77
+msgid "The encryption key was removed from the database. It is now only defined in wp-config.php."
+msgstr ""
+
+#: src/Admin/AdminPage.php:79
+msgid "The key was not removed. wp-config.php must define exactly the same key first, otherwise the encrypted data could not be read again."
+msgstr ""
+
+#: src/Admin/AdminPage.php:83
+msgid "Encryption key: defined in wp-config.php."
+msgstr ""
+
+#: src/Admin/AdminPage.php:83
+msgid "This is the recommended setup. The key is not stored in the database, so a database copy on its own cannot decrypt your customer data."
+msgstr ""
+
+#: src/Admin/AdminPage.php:86
+msgid "The encryption key is stored in the database, next to the data it protects."
+msgstr ""
+
+#: src/Admin/AdminPage.php:87
+msgid "That works, but anyone who obtains a copy of the database alone — through a support ticket, a shared dump or a vulnerability in another plugin — obtains both the key and the encrypted customer data. Moving the key into wp-config.php keeps them apart."
+msgstr ""
+
+#: src/Admin/AdminPage.php:88
+msgid "Add this line to wp-config.php, above the line that says \"That's all, stop editing\":"
+msgstr ""
+
+#: src/Admin/AdminPage.php:93
+msgid "I have added it — remove the key from the database"
+msgstr ""
+
+#: src/Admin/AdminPage.php:94
+msgid "This only succeeds once wp-config.php defines the identical key."
+msgstr ""
+
+#: src/Admin/AdminPage.php:99
+msgid "Complete data export"
+msgstr ""
+
+#: src/Admin/UsersPage.php:100
+msgid "The nickname is the name Lead to Cash shows for this person - on enquiries, jobs, notes, history and the responsible list. Documents that have already been sent keep the name they were written with."
+msgstr ""
+
+#: src/Admin/UsersPage.php:105 src/Admin/UsersPage.php:124 src/Admin/UsersPage.php:173
+msgid "Nickname"
+msgstr ""
+
+#: src/Admin/UsersPage.php:107
 msgid "WordPress role"
 msgstr ""
 
-#: src/Admin/UsersPage.php:96
+#: src/Admin/UsersPage.php:108 src/Admin/UsersPage.php:134 src/Admin/UsersPage.php:177 src/Admin/UsersPage.php:207
+msgid "Lead to Cash role"
+msgstr ""
+
+#: src/Admin/UsersPage.php:109
 msgid "Lead to Cash access"
 msgstr ""
 
-#: src/Admin/UsersPage.php:102
+#: src/Admin/UsersPage.php:115
 msgid "No Lead to Cash users yet."
 msgstr ""
 
-#: src/Admin/UsersPage.php:114
+#: src/Admin/UsersPage.php:147
 msgid "Send password reset"
 msgstr ""
 
-#: src/Admin/UsersPage.php:116
+#: src/Admin/UsersPage.php:149
 msgid "Remove Lead to Cash access for this user?"
 msgstr ""
 
-#: src/Admin/UsersPage.php:116
+#: src/Admin/UsersPage.php:149
 msgid "Remove access"
 msgstr ""
 
-#: src/Admin/UsersPage.php:130
+#: src/Admin/UsersPage.php:163
 msgid "Create new user"
 msgstr ""
 
-#: src/Admin/UsersPage.php:146
+#: src/Admin/UsersPage.php:183
+msgid "Admin is an internal Lead to Cash role and does not change the WordPress role."
+msgstr ""
+
+#: src/Admin/UsersPage.php:188
 msgid "Leave blank to generate a strong password automatically."
 msgstr ""
 
-#: src/Admin/UsersPage.php:148
+#: src/Admin/UsersPage.php:19 src/Admin/UsersPage.php:20 src/Admin/UsersPage.php:88
+msgid "Users"
+msgstr ""
+
+#: src/Admin/UsersPage.php:190
 msgid "Email the user a WordPress password-set/reset link."
 msgstr ""
 
-#: src/Admin/UsersPage.php:149
+#: src/Admin/UsersPage.php:191
 msgid "Create Lead to Cash user"
 msgstr ""
 
-#: src/Admin/UsersPage.php:154
+#: src/Admin/UsersPage.php:196
 msgid "Grant access to existing user"
 msgstr ""
 
-#: src/Admin/UsersPage.php:155
+#: src/Admin/UsersPage.php:197
 msgid "Use this when the person already has a WordPress account on this site."
 msgstr ""
 
-#: src/Admin/UsersPage.php:158
+#: src/Admin/UsersPage.php:200
 msgid "Select a WordPress user…"
 msgstr ""
 
-#: src/Admin/UsersPage.php:164
+#: src/Admin/UsersPage.php:214
 msgid "Grant Lead to Cash access"
 msgstr ""
 
-#: src/Admin/UsersPage.php:173
-msgid "Enter a valid username."
-msgstr ""
-
-#: src/Admin/UsersPage.php:176
-msgid "Enter a valid email address."
-msgstr ""
-
-#: src/Admin/UsersPage.php:179
-msgid "That username already exists."
-msgstr ""
-
-#: src/Admin/UsersPage.php:182
-msgid ""
-"That email address already belongs to a WordPress user. Use “Grant access to"
-" existing user” instead."
-msgstr ""
-
-#: src/Admin/UsersPage.php:185
-msgid ""
-"Use a password of at least 12 characters, or leave it blank to generate one."
-msgstr ""
-
-#: src/Admin/UsersPage.php:204
-msgid "The user was created but could not be loaded."
-msgstr ""
-
-#: src/Admin/UsersPage.php:213
+#: src/Admin/UsersPage.php:224
 msgid "The Lead to Cash user has been created."
 msgstr ""
 
-#: src/Admin/UsersPage.php:219
-msgid "Select a valid WordPress user."
-msgstr ""
-
-#: src/Admin/UsersPage.php:223
+#: src/Admin/UsersPage.php:230
 msgid "Lead to Cash access has been granted."
 msgstr ""
 
-#: src/Admin/UsersPage.php:228
+#: src/Admin/UsersPage.php:235
 msgid "You cannot remove your own Lead to Cash access from this screen."
 msgstr ""
 
-#: src/Admin/UsersPage.php:233 src/Admin/UsersPage.php:257
+#: src/Admin/UsersPage.php:240 src/Admin/UsersPage.php:276 src/Admin/UsersPage.php:315
 msgid "The selected user does not exist."
 msgstr ""
 
-#: src/Admin/UsersPage.php:251
-msgid ""
-"Lead to Cash access has been removed. The WordPress account was not deleted."
+#: src/Admin/UsersPage.php:243
+msgid "The last Lead to Cash Admin cannot be removed. Assign another Admin first."
 msgstr ""
 
 #: src/Admin/UsersPage.php:265
+msgid "Lead to Cash access has been removed. The WordPress account was not deleted."
+msgstr ""
+
+#: src/Admin/UsersPage.php:284 src/Admin/UsersPage.php:329
+msgid "That user does not have Lead to Cash access."
+msgstr ""
+
+#: src/Admin/UsersPage.php:287
+msgid "You are not allowed to edit that user."
+msgstr ""
+
+#: src/Admin/UsersPage.php:309
+msgid "The nickname was updated."
+msgstr ""
+
+#: src/Admin/UsersPage.php:323
 msgid "A password reset email has been sent."
 msgstr ""
 
-#: src/Database/Installer.php:18
-msgid ""
-"Lead to Cash cannot be activated because the /lead-to-cash/ URL is already "
-"used by a WordPress page."
+#: src/Admin/UsersPage.php:334
+msgid "The Lead to Cash role was updated."
 msgstr ""
 
-#: src/Database/Installer.php:19
+#: src/Admin/UsersPage.php:74
+msgid "The action could not be completed."
+msgstr ""
+
+#: src/Admin/UsersPage.php:89
+msgid "Create WordPress users for Lead to Cash, grant access to existing users, or remove Lead to Cash access without deleting the WordPress account."
+msgstr ""
+
+#: src/Admin/UsersPage.php:99
+msgid "Lead to Cash users"
+msgstr ""
+
+#: src/Auth/AccessRole.php:26
+msgid "Consultant"
+msgstr ""
+
+#: src/Auth/AccessRole.php:27
+msgid "Admin"
+msgstr ""
+
+#: src/Auth/UserProvisioning.php:178
+msgid "Select a valid Lead to Cash role."
+msgstr ""
+
+#: src/Auth/UserProvisioning.php:215
+msgid "The user was created but could not be loaded."
+msgstr ""
+
+#: src/Auth/UserProvisioning.php:242
+msgid "Enter a valid email address."
+msgstr ""
+
+#: src/Auth/UserProvisioning.php:255
+msgid "That email address already belongs to a WordPress user. Use “Grant access to existing user” instead."
+msgstr ""
+
+#: src/Auth/UserProvisioning.php:256
+msgid "That email address already belongs to a WordPress user."
+msgstr ""
+
+#: src/Auth/UserProvisioning.php:282
+msgid "A login name could not be created for that address. Use another address."
+msgstr ""
+
+#: src/Auth/UserProvisioning.php:32
+msgid "Enter a valid username."
+msgstr ""
+
+#: src/Auth/UserProvisioning.php:35
+msgid "That username already exists."
+msgstr ""
+
+#: src/Auth/UserProvisioning.php:38
+msgid "Use a password of at least 12 characters, or leave it blank to generate one."
+msgstr ""
+
+#: src/Auth/UserProvisioning.php:71
+msgid "Select a valid WordPress user."
+msgstr ""
+
+#: src/Auth/UserProvisioning.php:92
+msgid "The last Lead to Cash Admin cannot be given another role. Assign another Admin first."
+msgstr ""
+
+#: src/Database/Installer.php:188
+msgid "The encryption key could not be prepared automatically. Check the server PHP and file-permission configuration."
+msgstr ""
+
+#: src/Database/Installer.php:21
+msgid "Lead to Cash cannot be activated because the /lead-to-cash/ URL is already used by a WordPress page."
+msgstr ""
+
+#: src/Database/Installer.php:22
 msgid "URL conflict"
 msgstr ""
 
-#: src/Database/Installer.php:29
+#: src/Database/Installer.php:32
 msgid "Encryption could not be prepared"
-msgstr ""
-
-#: src/Database/Installer.php:221
-msgid ""
-"The encryption key could not be prepared automatically. Check the server PHP"
-" and file-permission configuration."
 msgstr ""
 
 #: src/Export/CompleteExport.php:23
@@ -2273,9 +2343,7 @@ msgid "You do not have permission to export Lead to Cash data."
 msgstr ""
 
 #: src/Export/CompleteExport.php:27
-msgid ""
-"The server is missing ZIP support. Ask the hosting provider to enable the "
-"PHP Zip extension."
+msgid "The server is missing ZIP support. Ask the hosting provider to enable the PHP Zip extension."
 msgstr ""
 
 #: src/Export/CompleteExport.php:31
@@ -2286,176 +2354,130 @@ msgstr ""
 msgid "The complete export could not be created."
 msgstr ""
 
-#: src/Frontend/AppPage.php:81
+#: src/Frontend/AppPage.php:104
 msgid "The Lead to Cash frontend could not be loaded."
 msgstr ""
 
-#: src/Privacy/PrivacyIntegration.php:70
-msgid "Lead to Cash contacts"
-msgstr ""
-
-#: src/Privacy/PrivacyIntegration.php:93
-msgid "Lead to Cash enquiries"
-msgstr ""
-
-#: src/Privacy/PrivacyIntegration.php:118
+#: src/Privacy/PrivacyIntegration.php:119
 msgid "Lead to Cash enquiry actions"
 msgstr ""
 
-#: src/Privacy/PrivacyIntegration.php:125
+#: src/Privacy/PrivacyIntegration.php:126
 msgid "Quotes"
 msgstr ""
 
-#: src/Privacy/PrivacyIntegration.php:187
-msgid ""
-"Financial records were retained because they may be subject to statutory "
-"bookkeeping requirements."
+#: src/Privacy/PrivacyIntegration.php:188
+msgid "Financial records were retained because they may be subject to statutory bookkeeping requirements."
 msgstr ""
 
-#: src/Privacy/PrivacyIntegration.php:190
+#: src/Privacy/PrivacyIntegration.php:191
 msgid "Anonymised contact"
 msgstr ""
 
-#: src/Privacy/PrivacyIntegration.php:268
-msgid ""
-"This Website uses Lead to Cash by NimblePlugins to manage enquiries and "
-"customers. Contact details, correspondence notes, quotes, invoices and "
-"activity history are stored in this WordPress database. Sensitive fields are"
-" encrypted locally. Lead to Cash does not contact NimblePlugins and sends no"
-" telemetry."
+#: src/Privacy/PrivacyIntegration.php:264
+msgid "This Website uses Lead to Cash by NimblePlugins to manage enquiries and customers. Contact details, correspondence notes, quotes, invoices and activity history are stored in this WordPress database. Sensitive fields are encrypted locally. Lead to Cash does not contact NimblePlugins and sends no telemetry."
 msgstr ""
 
-#: src/Privacy/PrivacyIntegration.php:269
-msgid ""
-"The site owner determines retention periods. Financial documents may need to"
-" be retained under applicable bookkeeping law. WordPress privacy export and "
-"erasure tools include Lead to Cash data."
+#: src/Privacy/PrivacyIntegration.php:265
+msgid "The site owner determines retention periods. Financial documents may need to be retained under applicable bookkeeping law. WordPress privacy export and erasure tools include Lead to Cash data."
 msgstr ""
 
-#. translators: %s is the type of related record that must be deleted first.
-#: src/REST/DeletionController.php:100
-#, php-format
+#: src/Privacy/PrivacyIntegration.php:71
+msgid "Lead to Cash contacts"
+msgstr ""
+
+#: src/Privacy/PrivacyIntegration.php:94
+msgid "Lead to Cash enquiries"
+msgstr ""
+
+#: src/REST/DeletionController.php:416
 msgid "The customer has related %s. Delete them first."
 msgstr ""
 
-#: src/Repositories/InvoiceRepository.php:54
-#: src/Repositories/InvoiceRepository.php:66
-#: src/Repositories/InvoiceRepository.php:89
-#: src/Repositories/InvoiceRepository.php:103
-#: src/Repositories/InvoiceRepository.php:137
-#: src/Repositories/InvoiceRepository.php:160
-#: src/Repositories/InvoiceRepository.php:188
+#: src/Repositories/InvoiceRepository.php:58 src/Repositories/InvoiceRepository.php:70 src/Repositories/InvoiceRepository.php:70 src/Repositories/InvoiceRepository.php:93 src/Repositories/InvoiceRepository.php:93 src/Repositories/InvoiceRepository.php:107 src/Repositories/InvoiceRepository.php:107 src/Repositories/InvoiceRepository.php:141 src/Repositories/InvoiceRepository.php:141 src/Repositories/InvoiceRepository.php:164 src/Repositories/InvoiceRepository.php:192 src/Repositories/InvoiceRepository.php:192
 msgid "Service"
 msgstr ""
 
-#. translators: %s is a comma-separated list of required company settings that
-#. are still missing.
-#: src/Repositories/InvoiceRepository.php:455
-#, php-format
-msgid ""
-"Company settings are incomplete. Complete the following before finalising "
-"the invoice: %s."
+#: src/Repositories/InvoiceRepository.php:937
+msgid "Company settings are incomplete. Complete the following before finalising the invoice: %s."
 msgstr ""
 
-#: src/Repositories/InvoiceRepository.php:819
-#: src/Repositories/InvoiceRepository.php:1202
-#: src/Repositories/QuoteRepository.php:376
-#: src/Services/InvoicePdfService.php:201
-msgid "hours"
-msgstr ""
-
-#: src/Services/CompanySettings.php:118 src/Services/CompanySettings.php:138
+#: src/Services/CompanySettings.php:307 src/Services/CompanySettings.php:327
 msgid "valid company email"
 msgstr ""
 
-#: src/Services/CompanySettings.php:127
+#: src/Services/CompanySettings.php:316
 msgid "sender name"
 msgstr ""
 
-#: src/Services/CompanySettings.php:128
+#: src/Services/CompanySettings.php:317
 msgid "sender email"
 msgstr ""
 
-#: src/Services/CompanySettings.php:141
+#: src/Services/CompanySettings.php:330
 msgid "valid sender email"
 msgstr ""
 
-#: src/Services/CompanySettings.php:172
+#: src/Services/CompanySettings.php:404
 msgid "legal company name"
 msgstr ""
 
-#: src/Services/CompanySettings.php:173
+#: src/Services/CompanySettings.php:405
 msgid "Tax ID"
 msgstr ""
 
-#: src/Services/CompanySettings.php:174
+#: src/Services/CompanySettings.php:406
 msgid "company address"
 msgstr ""
 
-#: src/Services/CompanySettings.php:175
+#: src/Services/CompanySettings.php:407
 msgid "company email"
 msgstr ""
 
-#: src/Services/CompanySettings.php:176
+#: src/Services/CompanySettings.php:408
 msgid "payment details"
 msgstr ""
 
-#: src/Admin/UsersPage.php:0
-msgid "Nickname"
+#: src/Services/CvrLookup.php:41
+msgid "A Danish CVR number has eight digits."
 msgstr ""
 
-#: src/Admin/UsersPage.php:0
-msgid "The nickname was updated."
+#: src/Services/CvrLookup.php:70
+msgid "The CVR register could not be reached."
 msgstr ""
 
-#: src/Admin/UsersPage.php:0
-msgid ""
-"The nickname is the name Lead to Cash shows for this person - on enquiries, "
-"jobs, notes, history and the responsible list. Documents that have already "
-"been sent keep the name they were written with."
+#: src/Services/CvrLookup.php:80
+msgid "The CVR register returned an unexpected response."
 msgstr ""
 
-#: src/Admin/UsersPage.php:0
-msgid "That user does not have Lead to Cash access."
+#: src/Services/VatRegistryLookup.php:144
+msgid "The company is in the Danish CVR register but has ceased trading. Check before invoicing."
 msgstr ""
 
-#: src/Admin/UsersPage.php:0
-msgid "You are not allowed to edit that user."
+#: src/Services/VatRegistryLookup.php:145
+msgid "The company is in the Danish CVR register but is not registered for VAT. Name and address have been filled in; invoice without VAT only if that is actually agreed."
 msgstr ""
 
-#: templates/app.php
-msgid "Projected economy"
+#: src/Services/VatRegistryLookup.php:166
+msgid "That VAT number is not registered in the EU VAT register."
 msgstr ""
 
-#: templates/app.php
-msgid "Expected revenue for this job."
+#: src/Services/VatRegistryLookup.php:57
+msgid "Enter a country and a VAT number."
 msgstr ""
 
-#: templates/app.php
-msgid "Expected revenue (excl. VAT)"
+#: src/Services/VatRegistryLookup.php:64
+msgid "Automatic lookup is only available for EU VAT numbers, so %s has to be filled in by hand."
 msgstr ""
 
-#. admin (auto-added)
-msgid "That email address already belongs to a WordPress user."
+#: src/Services/VatRegistryLookup.php:88
+msgid "The VAT register could not be reached. Try again, or fill the fields in by hand."
 msgstr ""
 
-#. admin (auto-added)
-msgid ""
-"A login name could not be created for that address. Use another address."
+#: src/Services/VatRegistryLookup.php:93
+msgid "The VAT register returned an unexpected response. Try again later."
 msgstr ""
 
-#: src/Admin/AdminPage.php
-msgid "Help"
-msgstr ""
-
-#: src/Admin/AdminPage.php
-msgid "Hide the help button in the app."
-msgstr ""
-
-#: src/Admin/AdminPage.php
-msgid "The question-mark button in the corner of the app, and the help articles behind it. With this on, neither the button nor its code is loaded at all."
-msgstr ""
-
-#: src/Admin/AdminPage.php
-msgid "Download every record this plugin holds as CSV and JSON, together with uploaded documents."
+#: src/Services/VatRegistryLookup.php:98
+msgid "The VAT register returned an unreadable response."
 msgstr ""

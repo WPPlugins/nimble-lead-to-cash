@@ -1676,6 +1676,10 @@ html[data-ltc-theme="dark"] .notification-dismiss{background:none;box-shadow:non
 .integration-archive-card .archive-top-row>label{min-width:0}
 .integration-archive-card .archive-top-row .archive-actions{align-self:end;padding-bottom:1px}
 @media(max-width:1180px){#settings-view .settings-layout.settings-layout--documents{grid-template-columns:1fr}#settings-view .settings-layout.settings-layout--documents .settings-side{position:static;grid-template-columns:minmax(280px,420px) 1fr}}
+/* Same trap one screen over: below 760px .settings-side is meant to be a
+   single column, but the rule above is (1,3,0) and keeps two - measured at
+   412px the second column came out 10px wide. */
+@media(max-width:760px){#settings-view .settings-layout.settings-layout--documents .settings-side{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){.integration-archive-card .archive-top-row{grid-template-columns:1fr}.integration-archive-card .archive-top-row .archive-actions{align-self:auto}}
 .integration-roadmap>.integration-provider-button{border:1px solid var(--border);border-radius:12px;padding:12px;display:flex;justify-content:space-between;align-items:center;gap:12px;background:transparent;color:inherit;width:100%;box-shadow:none;text-align:left}.integration-roadmap>.integration-provider-button:hover{border-color:var(--brand,var(--primary))}.integration-roadmap>.integration-provider-button span{color:var(--muted);font-size:12px}.integration-roadmap>.integration-provider-button.is-active{border-color:#2f9e44;background:rgba(47,158,68,.12)}.integration-roadmap>.integration-provider-button.is-active span{color:#69db7c;font-weight:700}.archive-provider-modal{position:fixed;inset:0;background:rgba(0,0,0,.62);z-index:99999;display:flex;align-items:center;justify-content:center;padding:24px}.archive-provider-dialog{width:min(760px,96vw);max-height:90vh;overflow:auto;background:var(--surface,#fff);border:1px solid var(--border);border-radius:18px;box-shadow:0 24px 80px rgba(0,0,0,.35)}.archive-provider-head,.archive-provider-footer{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:20px 22px;border-bottom:1px solid var(--border)}.archive-provider-footer{border-bottom:0;border-top:1px solid var(--border)}.archive-provider-footer>div{display:flex;gap:10px}.archive-provider-body{padding:22px;display:grid;gap:16px}.archive-provider-body label{display:grid;gap:7px}.archive-provider-body textarea{min-height:150px;resize:vertical}.archive-provider-close{font-size:28px;line-height:1;background:transparent;border:0;color:var(--muted);box-shadow:none;padding:4px 8px}.provider-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.provider-split{display:grid;grid-template-columns:1fr 1fr;gap:22px}.provider-split>div{display:grid;gap:12px;align-content:start}.provider-split h3{margin:0}@media(max-width:760px){.provider-grid,.provider-split{grid-template-columns:1fr}.archive-provider-head,.archive-provider-footer{align-items:flex-start}.archive-provider-footer{flex-direction:column}.archive-provider-footer>div{width:100%}.archive-provider-footer button{flex:1}}
 
@@ -1972,6 +1976,12 @@ html[data-ltc-theme="light"] .record-dialog>form>footer{background:var(--surface
 
 @media(max-width:760px){
   .record-dialog{width:calc(100% - 12px);max-height:calc(100vh - 12px)}
+  /* The sidebar has a 280px floor, so on a 412px phone the form column was
+     left with 114px - every field clipped to "TILSY", "Jie", "Pla". The
+     generic .detail-layout{grid-template-columns:1fr} further up cannot do it:
+     a media query adds no specificity, so (0,1,0) loses to this dialog's own
+     (0,2,0) rule. The stacking has to be stated again, at this scope. */
+  .record-dialog .detail-layout{grid-template-columns:minmax(0,1fr)}
   .record-dialog .detail-layout>section,.record-dialog .timeline-panel{padding:14px}
   .record-dialog .address-grid{grid-template-columns:1fr 1fr}
   .record-dialog .customer-detail-stats{grid-template-columns:1fr 1fr}
