@@ -609,3 +609,5 @@ wp.i18n.__("The job has changed since it was opened. Reload it before saving.", 
 wp.i18n.__("Dismiss notice", "nimble-lead-to-cash");
 wp.i18n.__("Create credit note", "nimble-lead-to-cash");
 wp.i18n.__("Quote introduction, default", "nimble-lead-to-cash");
+wp.i18n.__("Remember this device", "nimble-lead-to-cash");
+wp.i18n.__("Skips the code next time on this device. The password is still required.", "nimble-lead-to-cash");

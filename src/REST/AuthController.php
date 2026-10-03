@@ -87,7 +87,8 @@ final class AuthController {
 		$result = $this->sessions->login(
 			(string) $request->get_param( 'username' ),
 			(string) $request->get_param( 'password' ),
-			(string) ( $request->get_param( 'otp' ) ?? '' )
+			(string) ( $request->get_param( 'otp' ) ?? '' ),
+			(bool) $request->get_param( 'remember_device' )
 		);
 		if ( is_wp_error( $result ) ) {
 			return $result;

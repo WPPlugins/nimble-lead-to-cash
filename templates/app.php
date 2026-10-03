@@ -109,6 +109,16 @@ $nimble_ltc_asset_version = NIMBLE_LTC_VERSION . ( defined( 'NIMBLE_LTC_PRO_VERS
 		<label>Username<input name="username" autocomplete="username" required></label>
 		<label>Password<input name="password" type="password" autocomplete="current-password" required></label>
 		<label id="login-otp-field" hidden>Two-factor code<input name="otp" inputmode="numeric" autocomplete="one-time-code" placeholder="123456"><span class="muted small">From your authenticator app, or a recovery code.</span></label>
+		<?php
+		/*
+		 * Only offered when Nimble Security is installed AND the site has
+		 * turned remembered devices on. Without the filter answering true the
+		 * choice would be a checkbox that quietly does nothing.
+		 */
+		if ( (bool) apply_filters( 'nimble_security_trusted_devices_available', false ) ) :
+			?>
+			<label id="login-remember-device-field" class="checkbox-row" hidden><input type="checkbox" name="remember_device" value="1"><span>Remember this device<span class="muted small">Skips the code next time on this device. The password is still required.</span></span></label>
+		<?php endif; ?>
 		<button type="submit">Sign in</button>
 		<p id="login-error" class="error" hidden></p>
 		</form>

@@ -31,8 +31,25 @@ final class SessionService {
 	}
 
 	private const COOKIE = 'nimble_ltc_session';
-	private const TTL                 = 28800; // 8 hours.
-	private const LAST_SEEN_INTERVAL  = 300;   // Avoid a write on every authenticated REST check.
+
+	/*
+	 * The session slides. IDLE_TTL is how long it survives WITHOUT being used;
+	 * every authenticated request pushes it forward again, throttled to the
+	 * same five-minute interval as last_seen_at so an active hour costs one
+	 * write, not a hundred.
+	 *
+	 * Before 03-10-2026 this was a flat eight hours from the moment of signing
+	 * in, never extended - so a working day that started at eight ended with
+	 * being thrown out at four, mid-task, with a two-factor code to find. The
+	 * clock now runs from the last use, not from the sign-in.
+	 *
+	 * MAX_LIFETIME is the ceiling that sliding must not defeat: however much a
+	 * session is used, it stops being valid 90 days after it was created, and
+	 * the password and second factor are asked for again.
+	 */
+	private const IDLE_TTL            = 1209600; // 14 days without use.
+	private const MAX_LIFETIME        = 7776000; // 90 days from sign-in, used or not.
+	private const LAST_SEEN_INTERVAL  = 300;     // Avoid a write on every authenticated REST check.
 
 	/** @var array<string,mixed>|null */
 	private ?array $validatedSessionMemo = null;
@@ -46,7 +63,7 @@ final class SessionService {
 	 *                    `nimble_security_two_factor_code` filter so accounts
 	 *                    with two-factor authentication can sign in here too.
 	 */
-	public function login( string $username, string $password, string $otp = '' ): array|WP_Error {
+	public function login( string $username, string $password, string $otp = '', bool $rememberDevice = false ): array|WP_Error {
 		$rateKey  = 'nimble_ltc_login_' . hash( 'sha256', strtolower( trim( $username ) ) . '|' . $this->remoteAddressToken() );
 		$attempts = (int) get_transient( $rateKey );
 		if ( $attempts >= 8 ) {
@@ -55,11 +72,19 @@ final class SessionService {
 
 		$otp        = preg_replace( '/\s+/', '', $otp ) ?? '';
 		$otpFilter  = static fn ( mixed $code ): string => $otp !== '' ? $otp : (string) $code;
+		/*
+		 * The second factor is posted by this form, not by wp-login, so the
+		 * choice to remember the device has to travel the same way the code
+		 * does. Nimble Security decides whether it honours it.
+		 */
+		$rememberFilter = static fn ( mixed $requested ): bool => $rememberDevice ? true : (bool) $requested;
 		add_filter( 'nimble_security_two_factor_code', $otpFilter, 10, 1 );
+		add_filter( 'nimble_security_two_factor_remember_device', $rememberFilter, 10, 1 );
 		try {
 			$user = wp_authenticate( $username, $password );
 		} finally {
 			remove_filter( 'nimble_security_two_factor_code', $otpFilter, 10 );
+			remove_filter( 'nimble_security_two_factor_remember_device', $rememberFilter, 10 );
 		}
 
 		if ( is_wp_error( $user ) ) {
@@ -91,7 +116,7 @@ final class SessionService {
 		$verifier = bin2hex( random_bytes( 32 ) );
 		$csrf     = bin2hex( random_bytes( 32 ) );
 		$now      = current_time( 'mysql', true );
-		$expires  = gmdate( 'Y-m-d H:i:s', time() + self::TTL );
+		$expires  = gmdate( 'Y-m-d H:i:s', time() + self::IDLE_TTL );
 
 		global $wpdb;
 		$wpdb->insert(
@@ -108,7 +133,7 @@ final class SessionService {
 			array( '%s', '%s', '%s', '%d', '%s', '%s', '%s' )
 		);
 
-		$this->setCookie( $selector . '.' . $verifier, time() + self::TTL );
+		$this->setCookie( $selector . '.' . $verifier, time() + self::IDLE_TTL );
 		return array(
 			'user' => $user,
 			'csrf' => $csrf,
@@ -225,11 +250,43 @@ final class SessionService {
 		 */
 		$lastSeen = strtotime( (string) ( $row['last_seen_at'] ?? '' ) );
 		if ( $lastSeen === false || $lastSeen <= time() - self::LAST_SEEN_INTERVAL ) {
+			$fields = array( 'last_seen_at' => $now );
+			$format = array( '%s' );
+
+			/*
+			 * The same write renews the session. The new expiry is the idle
+			 * window from now, capped at MAX_LIFETIME from created_at, and it
+			 * is only written when it actually moves the deadline forward -
+			 * a session in its last days stops sliding rather than creeping
+			 * past the ceiling.
+			 */
+			$created = strtotime( (string) ( $row['created_at'] ?? '' ) );
+			$ceiling = $created === false ? null : $created + self::MAX_LIFETIME;
+			$renewed = time() + self::IDLE_TTL;
+			if ( $ceiling !== null && $renewed > $ceiling ) {
+				$renewed = $ceiling;
+			}
+			$current = strtotime( (string) ( $row['expires_at'] ?? '' ) );
+			if ( $current === false || $renewed > $current ) {
+				$fields['expires_at'] = gmdate( 'Y-m-d H:i:s', $renewed );
+				$format[]             = '%s';
+				$row['expires_at']    = $fields['expires_at'];
+
+				/*
+				 * The cookie has to follow, or the browser would drop it while
+				 * the row was still valid. Guarded, because a session can also
+				 * be validated from a context that has already sent output.
+				 */
+				if ( ! headers_sent() ) {
+					$this->setCookie( $token, $renewed );
+				}
+			}
+
 			$wpdb->update(
 				$table,
-				array( 'last_seen_at' => $now ),
+				$fields,
 				array( 'id' => (int) $row['id'] ),
-				array( '%s' ),
+				$format,
 				array( '%d' )
 			);
 			$row['last_seen_at'] = $now;

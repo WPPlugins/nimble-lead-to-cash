@@ -12,6 +12,8 @@
     return window.wp?.i18n?.__ ? window.wp.i18n.__(text, "nimble-lead-to-cash") : text;
   };
   const dictionary = {
+    "Remember this device": "Husk denne enhed",
+    "Skips the code next time on this device. The password is still required.": "Springer koden over næste gang på denne enhed. Adgangskoden kræves stadig.",
     // Filled from the Danish catalogue on translate.wordpress.org, 02-10-2026.
     // These 137 strings were in translation-catalog.js with no entry here, so
     // they showed in English in a Danish interface. tools/build/check-js-

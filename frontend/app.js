@@ -7335,6 +7335,8 @@ $("#login-form").addEventListener("submit", async (event) => {
   error.hidden = true;
   const payload = Object.fromEntries(form);
   if (!String(payload.otp || "").trim()) delete payload.otp;
+  // An unchecked box is simply absent from FormData; a checked one is "1".
+  payload.remember_device = Boolean(payload.remember_device);
   try {
     const data = await request("/auth/login", {
       method: "POST",
@@ -7346,10 +7348,14 @@ $("#login-form").addEventListener("submit", async (event) => {
           const field = $("#login-otp-field");
           field.hidden = false;
           field.querySelector("input")?.focus();
+          const remember = $("#login-remember-device-field");
+          if (remember) remember.hidden = false;
         }
       },
     });
     $("#login-otp-field").hidden = true;
+    const rememberField = $("#login-remember-device-field");
+    if (rememberField) rememberField.hidden = true;
     if (loginForm?.elements?.otp) loginForm.elements.otp.value = "";
     setCsrfToken(data.csrf);
     if (config.locked) {
