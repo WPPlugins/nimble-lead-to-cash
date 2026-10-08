@@ -221,6 +221,8 @@
     "Company name": "Firmanavn",
     "VAT number": "CVR nr.",
     "Contact person": "Kontaktperson",
+    "Printed as the Att. line on this document only.":
+      "Står som Att.-linjen på dette dokument alene.",
     "Look up": "Sl\u00e5 op",
     "Street and number": "Vej og nummer",
     "Postcode": "Postnummer",
@@ -275,6 +277,7 @@
       "Denne kontakt findes allerede i kundekartoteket. Tjek dette, før den behandles som en ny relation.",
     "This enquiry has no responsible user yet. Choose one to be able to save.":
       "Denne henvendelse har endnu ikke en ansvarlig. Vælg en for at kunne gemme.",
+    "Estimate": "Estimat",
     "Estimated value": "Estimeret værdi",
     "Projected economy for this enquiry. Shown until the enquiry becomes a customer, where actual invoices take over.":
       "Projekteret økonomi for denne henvendelse. Vises indtil henvendelsen bliver til en kunde, hvor fakturaer overtager.",

@@ -310,7 +310,18 @@ final class LeadRepository {
 	/** @return list<array<string,mixed>> */
 	public function listByContactPublicId( string $contactPublicId ): array {
 		global $wpdb;
-		$contactIds = $this->contacts->relatedInternalIdsByPublicId( $contactPublicId );
+		/*
+		 * This contact alone, not everyone who shares its e-mail or telephone
+		 * number.
+		 *
+		 * The same people are often a customer twice on purpose - privately and
+		 * through their company - and those are two customers with two sets of
+		 * enquiries and two sets of books. Resolving the related contacts here put
+		 * the private enquiries on the company's card and the other way round. The
+		 * cards cross-reference each other instead; see CustomerController.
+		 */
+		$contactId  = $this->contacts->internalIdByPublicId( $contactPublicId );
+		$contactIds = $contactId > 0 ? array( $contactId ) : array();
 		if ( $contactIds === array() ) {
 			return array();
 		}
@@ -339,7 +350,18 @@ final class LeadRepository {
 
 	/** @return list<array<string,mixed>> */
 	public function listActionsByContactPublicId( string $contactPublicId ): array {
-		$contactIds = $this->contacts->relatedInternalIdsByPublicId( $contactPublicId );
+		/*
+		 * This contact alone, not everyone who shares its e-mail or telephone
+		 * number.
+		 *
+		 * The same people are often a customer twice on purpose - privately and
+		 * through their company - and those are two customers with two sets of
+		 * enquiries and two sets of books. Resolving the related contacts here put
+		 * the private enquiries on the company's card and the other way round. The
+		 * cards cross-reference each other instead; see CustomerController.
+		 */
+		$contactId  = $this->contacts->internalIdByPublicId( $contactPublicId );
+		$contactIds = $contactId > 0 ? array( $contactId ) : array();
 		return $contactIds !== array() ? $this->actions->listForContacts( $contactIds ) : array();
 	}
 

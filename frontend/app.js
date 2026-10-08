@@ -3392,8 +3392,11 @@ function renderInvoicePreview(figures = null) {
     customerName: field("customer_name"),
     // Mirrors the PDF: attention line, address, then the customer's VAT number.
     customerAddress: [
-      activeInvoice?.customer?.contact_person
-        ? `${documentText("Att.", "Att.")} ${activeInvoice.customer.contact_person}`
+      // The live field, not the saved snapshot: every other line in this
+      // preview follows what is typed, and an att. that only appeared after a
+      // save would read as a field that does not work.
+      (field("contact_person") || activeInvoice?.customer?.contact_person || "").trim()
+        ? `${documentText("Att.", "Att.")} ${(field("contact_person") || activeInvoice?.customer?.contact_person || "").trim()}`
         : "",
       composeAddressPreview(form),
       activeInvoice?.customer?.cvr
@@ -4197,6 +4200,33 @@ function fillCustomer(customerPayload) {
           .join("")
       : `<span class="muted small">${escapeHtml(localeText("No responsible user found.", "Ingen ansvarlig fundet."))}</span>`;
   }
+  /*
+   * The same people are often a customer twice on purpose - privately and
+   * through their company. Those are two customers with two sets of enquiries
+   * and two sets of books, so nothing is merged; this line is how someone who
+   * opened the wrong one finds the other.
+   */
+  const relatedCustomers = customerPayload.related_customers || [];
+  const relatedBox = $("#customer-related-customers");
+  if (relatedBox) {
+    relatedBox.hidden = relatedCustomers.length === 0;
+    relatedBox.innerHTML = relatedCustomers.length
+      ? `<span class="muted small">${escapeHtml(
+          localeText("Also a customer as", "Ogs\u00e5 kunde som"),
+        )}</span>${relatedCustomers
+          .map(
+            (other) =>
+              `<button type="button" class="customer-related-link" data-customer-id="${escapeHtml(
+                other.public_id,
+              )}">${escapeHtml(other.name || localeText("Customer", "Kunde"))}${
+                other.is_company
+                  ? ` <span class="customer-related-kind">${escapeHtml(localeText("business", "erhverv"))}</span>`
+                  : ` <span class="customer-related-kind">${escapeHtml(localeText("private", "privat"))}</span>`
+              }</button>`,
+          )
+          .join("")}`
+      : "";
+  }
   $("#customer-summary").innerHTML = [
     [localeText("Enquiries", "Henvendelser"), Number(summary.lead_count || 0)],
     [localeText("Won", "Vundne"), Number(summary.won_lead_count || 0)],
@@ -4208,12 +4238,13 @@ function fillCustomer(customerPayload) {
         `<div class="stat"><span class="muted">${escapeHtml(String(label))}</span><strong>${escapeHtml(String(value))}</strong></div>`,
     )
     .join("");
+  const invoicedByLead = invoicedTotalsByLead(customerPayload.invoices || []);
   const customerLeads = customerPayload.leads || [];
   $("#customer-leads-empty").hidden = customerLeads.length !== 0;
   $("#customer-lead-rows").innerHTML = customerLeads
     .map(
       (lead) =>
-        `<tr class="customer-related-row" data-lead-id="${escapeHtml(lead.public_id)}" tabindex="0"><td><strong>${escapeHtml(lead.subject || "")}</strong></td><td><span class="badge">${escapeHtml(labelForStatus(lead.status))}</span>${lead.archived ? ` <span class="badge existing-customer-badge">${escapeHtml(localeText("Archived", "Arkiveret"))}</span>` : ""}</td><td>${escapeHtml(labelForSource(lead.source))}</td><td>${escapeHtml(formatDateTime(lead.created_at))}</td><td class="num">${Number(lead.estimated_value_minor || 0) > 0 ? escapeHtml(formatMoney(lead.estimated_value_minor)) : "—"}</td></tr>`,
+        `<tr class="customer-related-row" data-lead-id="${escapeHtml(lead.public_id)}" tabindex="0"><td><strong>${escapeHtml(lead.subject || "")}</strong></td><td><span class="badge">${escapeHtml(labelForStatus(lead.status))}</span>${lead.archived ? ` <span class="badge existing-customer-badge">${escapeHtml(localeText("Archived", "Arkiveret"))}</span>` : ""}</td><td>${escapeHtml(labelForSource(lead.source))}</td><td>${escapeHtml(formatDateTime(lead.created_at))}</td><td class="num">${leadValueCell(lead, invoicedByLead)}</td></tr>`,
     )
     .join("");
   void loadDocuments("customer");
@@ -4236,6 +4267,13 @@ function fillCustomer(customerPayload) {
   $("#customer-detail-loading").hidden = true;
   form.hidden = false;
 }
+
+/* Jump to the other customer record for the same people. */
+document.addEventListener("click", (event) => {
+  const link = event.target.closest?.(".customer-related-link");
+  if (!link?.dataset.customerId) return;
+  void openCustomer(link.dataset.customerId);
+});
 
 async function openCustomer(publicId) {
   const dialog = $("#customer-dialog");
@@ -4943,6 +4981,43 @@ function eventCategory(event) {
   }
   if (event.event_type === "note_added") return localeText("Internal note", "Intern note");
   return localeText("Activity", "Aktivitet");
+}
+
+/*
+ * What an enquiry is worth, as the customer card should show it.
+ *
+ * An estimate is a guess, and it stops being the interesting number the moment
+ * the work has been invoiced. So once there is an issued invoice on the
+ * enquiry, the invoiced amount replaces the estimate and says so. Drafts do not
+ * count - nothing has been invoiced until the document is issued - and credit
+ * notes are included with their negative amount, so a credited job falls back
+ * to showing nothing invoiced rather than money that was handed back.
+ */
+function invoicedTotalsByLead(invoices) {
+  const totals = new Map();
+  (invoices || []).forEach((invoice) => {
+    if (!["finalized", "sent", "paid"].includes(String(invoice.status || ""))) return;
+    const leadId = invoice.origin?.lead_public_id;
+    if (!leadId) return;
+    totals.set(leadId, (totals.get(leadId) || 0) + Number(invoice.total_minor || 0));
+  });
+  return totals;
+}
+
+function leadValueCell(lead, invoicedByLead) {
+  const invoiced = invoicedByLead?.get(lead.public_id) || 0;
+  if (invoiced > 0) {
+    return `<strong>${escapeHtml(formatMoney(invoiced))}</strong><br><span class="muted small">${escapeHtml(
+      localeText("Invoiced", "Faktureret"),
+    )}</span>`;
+  }
+  const estimate = Number(lead.estimated_value_minor || 0);
+  if (estimate > 0) {
+    return `${escapeHtml(formatMoney(estimate))}<br><span class="muted small">${escapeHtml(
+      localeText("Estimate", "Estimat"),
+    )}</span>`;
+  }
+  return "—";
 }
 
 function renderCustomerTimeline(timeline = []) {
@@ -6291,6 +6366,17 @@ function fillInvoice(invoice, options = {}) {
   formValue(form, "public_id", invoice.public_id);
   formValue(form, "customer_name", customer.name);
   formValue(form, "customer_email", customer.email);
+  /*
+   * The att. line. It lives in the invoice's own copy of the customer, so
+   * changing it here changes this one document and leaves the customer record
+   * alone - which is the whole point: the invoice goes to the bookkeeper, the
+   * customer card still names the person you talk to. The server drops a
+   * contact person on a private customer, so the field is only offered for a
+   * company.
+   */
+  formValue(form, "contact_person", customer.contact_person);
+  const attLabel = form.elements.contact_person?.closest("label");
+  if (attLabel) attLabel.hidden = customer.customer_type !== "company";
   fillCountrySelects(form);
   ["billing_address", "billing_street", "billing_postcode", "billing_city", "billing_country"].forEach(
     (field) => formValue(form, field, customer[field]),
@@ -6300,6 +6386,12 @@ function fillInvoice(invoice, options = {}) {
   formValue(form, "payment_terms", invoice.payment_terms || "custom");
   formValue(form, "due_date", invoice.due_date);
   formValue(form, "note", invoice.note);
+  // A credit note has no due date - it is immediate - so the two fields that
+  // only exist to produce one are taken off the form. The date input is
+  // `required`, and the browser blocks a submit on an empty required field
+  // before any of our code runs, so clearing the attribute is what actually
+  // lets the note be saved.
+  setInvoiceDueDateFields(form, !invoice.is_credit_note);
   const eInvoice = invoice.e_invoice || {};
   if (form.elements.e_invoice_enabled) form.elements.e_invoice_enabled.checked = Boolean(eInvoice.enabled);
   formValue(form, "e_invoice_ean", eInvoice.ean || "");
@@ -6450,8 +6542,22 @@ function syncInvoiceCustomerReference(form = $("#invoice-form")) {
   }
 }
 
+// Shows or hides the due date and the payment terms that derive it, and keeps
+// the `required` attribute in step. Used for credit notes, which have neither.
+function setInvoiceDueDateFields(form, shown) {
+  ["due_date", "payment_terms"].forEach((name) => {
+    const input = form.elements[name];
+    if (!input) return;
+    const label = input.closest("label");
+    if (label) label.hidden = !shown;
+    if (name === "due_date") input.required = shown;
+    if (!shown) input.value = "";
+  });
+}
+
 function invoiceDraftPayload(form) {
   const raw = Object.fromEntries(new FormData(form));
+  const isCreditNote = Boolean(activeInvoice?.is_credit_note);
   return {
     customer: {
       ...readContactFields(form),
@@ -6459,8 +6565,8 @@ function invoiceDraftPayload(form) {
       email: raw.customer_email,
     },
     invoice_date: raw.invoice_date,
-    payment_terms: raw.payment_terms,
-    due_date: raw.due_date,
+    payment_terms: isCreditNote ? "cash" : raw.payment_terms,
+    due_date: isCreditNote ? "" : raw.due_date,
     note: raw.note,
     job_id: raw.job_id,
     e_invoice: {

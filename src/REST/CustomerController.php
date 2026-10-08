@@ -139,7 +139,7 @@ final class CustomerController {
 		$actions       = $this->leads->listActionsByContactPublicId( $customerId );
 		$jobs          = $this->jobs->listByContactPublicId( $customerId );
 		$relatedIds    = $this->contacts->relatedInternalIdsByPublicId( $customerId );
-		$timeline      = $this->events->timelineForContacts( $relatedIds );
+		$timeline      = $this->events->timelineForContact( $this->contacts->internalIdByPublicId( $customerId ) );
 		/*
 		 * The customer record is reachable by a consultant - they need the
 		 * address and the telephone number to do the work - but the invoice
@@ -149,11 +149,18 @@ final class CustomerController {
 		 */
 		$invoiceItems = array();
 		if ( ! AccessScope::restrictedNow() ) {
+			/*
+			 * This customer's own invoices. The same people are often a customer
+			 * twice on purpose - privately and through their company - and those
+			 * are two sets of books. Mixing them would put the company's
+			 * outstanding balance on the private card. The related customers are
+			 * listed separately so the card can point at them instead.
+			 */
 			$invoiceResult = $this->invoices->list( $customerId, null );
 			$invoiceItems  = is_array( $invoiceResult['items'] ?? null ) ? $invoiceResult['items'] : array();
 			$invoiceItems  = apply_filters( 'nimble_ltc_customer_invoices', $invoiceItems, $customerId );
 		}
-		return new WP_REST_Response( $this->payload( $contact, $leads, $jobs, is_array( $invoiceItems ) ? $invoiceItems : array(), $actions, $timeline, $this->responsibilities->usersForContacts( $relatedIds ) ) );
+		return new WP_REST_Response( $this->payload( $contact, $leads, $jobs, is_array( $invoiceItems ) ? $invoiceItems : array(), $actions, $timeline, $this->responsibilities->usersForContacts( $relatedIds ), $this->relatedCustomers( $relatedIds, $customerId ) ) );
 	}
 
 	public function update( WP_REST_Request $request ): WP_REST_Response|WP_Error {
@@ -193,7 +200,7 @@ final class CustomerController {
 			$actions       = $this->leads->listActionsByContactPublicId( $customerId );
 			$jobs          = $this->jobs->listByContactPublicId( $customerId );
 			$relatedIds    = $this->contacts->relatedInternalIdsByPublicId( $customerId );
-			$timeline      = $this->events->timelineForContacts( $relatedIds );
+			$timeline      = $this->events->timelineForContact( $this->contacts->internalIdByPublicId( $customerId ) );
 			// Same reasoning as show(): the invoice history is not a consultant's.
 			$invoiceItems = array();
 			if ( ! AccessScope::restrictedNow() ) {
@@ -201,7 +208,7 @@ final class CustomerController {
 				$invoiceItems  = is_array( $invoiceResult['items'] ?? null ) ? $invoiceResult['items'] : array();
 				$invoiceItems  = apply_filters( 'nimble_ltc_customer_invoices', $invoiceItems, $customerId );
 			}
-			return new WP_REST_Response( $this->payload( $after, $leads, $jobs, is_array( $invoiceItems ) ? $invoiceItems : array(), $actions, $timeline, $this->responsibilities->usersForContacts( $relatedIds ) ) );
+			return new WP_REST_Response( $this->payload( $after, $leads, $jobs, is_array( $invoiceItems ) ? $invoiceItems : array(), $actions, $timeline, $this->responsibilities->usersForContacts( $relatedIds ), $this->relatedCustomers( $relatedIds, $customerId ) ) );
 		} catch ( Throwable ) {
 			return new WP_Error( 'nimble_ltc_customer_update_failed', 'The customer could not be updated.', array( 'status' => 500 ) );
 		}
@@ -275,7 +282,48 @@ final class CustomerController {
 	}
 
 	/** @param array<string,mixed> $contact @param list<array<string,mixed>> $leads @param list<array<string,mixed>> $jobs @param list<array<string,mixed>> $invoices @param list<array<string,mixed>> $actions @param list<array<string,mixed>> $timeline @param list<array{id:int,name:string}> $responsibleUsers @return array<string,mixed> */
-	private function payload( array $contact, array $leads, array $jobs, array $invoices, array $actions, array $timeline, array $responsibleUsers ): array {
+	/**
+	 * The other customer records that are the same people.
+	 *
+	 * A person is often a customer twice on purpose - privately and through
+	 * their company - matched here on the same e-mail or telephone number. The
+	 * two are kept apart everywhere else on the card, because they are two sets
+	 * of enquiries and two sets of books; this is the one place they are
+	 * acknowledged, so a user who is looking for an invoice on the wrong card
+	 * can see where it lives and click straight over.
+	 *
+	 * @param list<int> $relatedIds
+	 * @return list<array{public_id:string,name:string,is_company:bool}>
+	 */
+	private function relatedCustomers( array $relatedIds, string $selfPublicId ): array {
+		$others = array();
+		foreach ( $relatedIds as $id ) {
+			$other = $this->contacts->get( (int) $id );
+			if ( $other === array() ) {
+				continue;
+			}
+			$publicId = (string) ( $other['public_id'] ?? '' );
+			if ( $publicId === '' || $publicId === $selfPublicId ) {
+				continue;
+			}
+			if ( (string) ( $other['status'] ?? '' ) !== 'customer' ) {
+				continue;
+			}
+			$isCompany = (string) ( $other['customer_type'] ?? '' ) === 'company';
+			$name      = trim( (string) ( $other['company_name'] ?? '' ) );
+			if ( $name === '' ) {
+				$name = trim( (string) ( $other['name'] ?? '' ) );
+			}
+			$others[] = array(
+				'public_id'  => $publicId,
+				'name'       => $name,
+				'is_company' => $isCompany,
+			);
+		}
+		return $others;
+	}
+
+	private function payload( array $contact, array $leads, array $jobs, array $invoices, array $actions, array $timeline, array $responsibleUsers, array $relatedCustomers = array() ): array {
 		$outstanding       = 0;
 		$outstandingExVat  = 0;
 		$paid              = 0;
@@ -317,6 +365,7 @@ final class CustomerController {
 
 		return array(
 			'customer' => $contact,
+			'related_customers' => $relatedCustomers,
 			'leads'    => $leads,
 			'jobs'     => $jobs,
 			'actions'  => $actions,

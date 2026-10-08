@@ -2014,3 +2014,74 @@ html[data-ltc-theme="light"] .record-dialog>form>footer{background:var(--surface
    they do on the other two. */
 .record-dialog>form{padding:0;gap:0}
 .record-dialog .dialog-body{padding:0}
+
+/*
+ * The one place the private customer and the company customer acknowledge each
+ * other: in the card's own header, on the same line as the name. A signpost,
+ * not an action, so it is gold - a colour nothing else in the product uses and
+ * that cannot be mistaken for the blue buttons underneath.
+ *
+ * Every colour here is a literal. The first version went through
+ * var(--ltc-gold), set from var(--ltc-gold-on-dark), inside color-mix(): if any
+ * link in that chain fails to resolve, the custom property becomes invalid at
+ * computed-value time, 'color' falls back to inherit (white) and 'background'
+ * falls back to the plain button rule - which is exactly the blue it was meant
+ * not to be. A signpost is not worth a chain that can break that quietly.
+ */
+.customer-related-customers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-self: flex-end;
+  gap: 6px 8px;
+  margin: 0 auto 0 16px;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.customer-related-customers .customer-related-link {
+  appearance: none;
+  width: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 3px 11px;
+  border: 1px solid rgba(154, 115, 18, 0.45);
+  border-radius: 999px;
+  background: rgba(154, 115, 18, 0.12);
+  box-shadow: none;
+  color: #8a6508;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.5;
+  text-decoration: none;
+  cursor: pointer;
+}
+.customer-related-customers .customer-related-link:hover,
+.customer-related-customers .customer-related-link:focus-visible {
+  border-color: rgba(154, 115, 18, 0.8);
+  background: rgba(154, 115, 18, 0.22);
+}
+html[data-ltc-theme="dark"] .customer-related-customers .customer-related-link,
+.np-root .customer-related-customers .customer-related-link {
+  border-color: rgba(232, 196, 106, 0.5);
+  background: rgba(232, 196, 106, 0.15);
+  color: #e8c46a;
+}
+html[data-ltc-theme="dark"] .customer-related-customers .customer-related-link:hover,
+html[data-ltc-theme="dark"] .customer-related-customers .customer-related-link:focus-visible,
+.np-root .customer-related-customers .customer-related-link:hover,
+.np-root .customer-related-customers .customer-related-link:focus-visible {
+  border-color: #e8c46a;
+  background: rgba(232, 196, 106, 0.26);
+}
+.customer-related-customers .customer-related-kind {
+  font-weight: 400;
+  opacity: 0.75;
+}
+@media (max-width: 640px) {
+  .dialog-header .customer-related-customers {
+    order: 3;
+    flex-basis: 100%;
+    align-self: flex-start;
+    margin: 6px 0 0;
+  }
+}

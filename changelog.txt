@@ -4,6 +4,13 @@ Nimble Lead to Cash - full changelog
 readme.txt carries only the most recent entries, because the plugin
 directory truncates that section at 5000 characters. Everything is here.
 
+= 1.37.11 =
+* A credit note can be issued again. It has no due date - it is immediate, and the VAT rules ask a credit note for the same ten things they ask an invoice for, a due date among none of them - so the one the plugin creates correctly leaves that field empty. Finalising it then refused the note as its own work: "The due date is invalid." Three more places would have refused it next, and the dialog's date field was marked required, so the browser stopped the save before any of it. All four now make the exception for a credit note, and only for a credit note: an invoice without a due date is still refused.
+* The contact person can be set on an invoice. It is the "Att." line the document prints, and until now it was whatever stood on the customer when the invoice was made, with no way to change it. The invoice keeps its own copy of the customer, so a different att. here changes this one document and leaves the customer record, and every other invoice, alone - which is what is wanted when the work was agreed with one person and the invoice goes to another. Shown for business customers, because a contact person is not stored on a private one.
+
+= 1.37.10 =
+* Luft mellem vilkaarene og underskriften i tilbudsbrevet. Afstanden var mindre end mellem to linjer i afsnittet selv, saa "Med venlig hilsen" lagde sig op ad den sidste betingelse og lignede en linje mere i vilkaarene.
+
 = 1.37.9 =
 * The payment QR code reaches the invoice the customer receives. A payment add-on fills the QR slot, and to build a code for one particular invoice it has to know which invoice it is - but the filter was called without it, leaving the add-on to work it out from the web address. That only matched the preview and download links, so the code appeared where the business looks and was missing from the PDF sent by email and from the archived copy. The invoice is now handed to the filter, and the same code appears wherever the invoice is rendered.
 

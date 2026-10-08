@@ -521,17 +521,28 @@ final class InvoiceRepository {
 		}
 		$snapshot['lines'] = $lines;
 
+		$isCreditNote = (string) ( $snapshot['document_type'] ?? 'invoice' ) === 'credit_note';
+
 		[$subtotal, $vat, $total] = $this->calculateTotals( $lines );
-		if ( (string) ( $snapshot['document_type'] ?? 'invoice' ) === 'credit_note' ) {
+		if ( $isCreditNote ) {
 			$subtotal *= -1;
 			$vat      *= -1;
 			$total    *= -1;
 		}
 
+		/*
+		 * A credit note has no due date. It is immediate - there is nothing to
+		 * fall due - and the VAT rules ask a credit note for the same ten
+		 * things they ask an invoice for, a due date among none of them. So an
+		 * empty field here is the correct answer rather than a missing one,
+		 * and anything stored earlier is cleared.
+		 */
 		$dueDate = array_key_exists( 'due_date', $changes )
 			? $this->sanitizeDate( (string) $changes['due_date'] )
 			: ( (string) ( $existing['due_date'] ?? '' ) ?: null );
-		if ( array_key_exists( 'due_date', $changes ) && $dueDate === null ) {
+		if ( $isCreditNote ) {
+			$dueDate = null;
+		} elseif ( array_key_exists( 'due_date', $changes ) && $dueDate === null ) {
 			throw new RuntimeException( 'The due date is invalid.' );
 		}
 
@@ -552,7 +563,7 @@ final class InvoiceRepository {
 			$changedFields[] = 'payment_terms';
 		}
 		$snapshot['payment_terms'] = $paymentTerms;
-		if ( $paymentTerms !== 'custom' ) {
+		if ( $paymentTerms !== 'custom' && ! $isCreditNote ) {
 			$derived = $this->dueDateFor(
 				$paymentTerms,
 				( (string) ( $snapshot['invoice_date'] ?? '' ) ) ?: current_time( 'Y-m-d', true ),
@@ -2074,11 +2085,15 @@ final class InvoiceRepository {
 		if ( $invoiceDate === null ) {
 			throw new RuntimeException( 'The invoice date is invalid.' );
 		}
-		if ( $dueDate === null ) {
-			throw new RuntimeException( 'The due date is invalid.' );
-		}
-		if ( $dueDate < $invoiceDate ) {
-			throw new RuntimeException( 'The due date cannot be earlier than the invoice date.' );
+		// A credit note carries no due date, so there is none to check. An
+		// invoice still must have one, and it still cannot precede its own date.
+		if ( (string) ( $snapshot['document_type'] ?? 'invoice' ) !== 'credit_note' ) {
+			if ( $dueDate === null ) {
+				throw new RuntimeException( 'The due date is invalid.' );
+			}
+			if ( $dueDate < $invoiceDate ) {
+				throw new RuntimeException( 'The due date cannot be earlier than the invoice date.' );
+			}
 		}
 		$lines       = $this->normalizeLines( (array) ( $snapshot['lines'] ?? array() ) );
 		[, , $total] = $this->calculateTotals( $lines );

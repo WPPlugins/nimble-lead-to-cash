@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.10
+Stable tag: 1.37.17
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -154,6 +154,63 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.17 =
+* Henvisningen "Også kunde som …" flugter nu med kundens navn i kortets
+  overskrift, og den er endelig guld. Farverne gik før gennem en kæde af
+  CSS-variabler inde i color-mix(); brister et led i den kæde, bliver
+  variablen ugyldig, teksten arver hvid og baggrunden falder tilbage til den
+  almindelige knapstil — præcis den blå, den ikke måtte være. Farverne står nu
+  direkte, med en mørk guld til lyst tema og en lys til mørkt.
+
+= 1.37.16 =
+* Henvisningen "Også kunde som …" er flyttet helt op i kortets egen overskrift,
+  ved siden af kundens navn, og er nu guld. Guld bruges ikke andre steder i
+  produktet, så den kan hverken forveksles med de blå handlingsknapper eller
+  med noget andet. På smalle skærme falder den ned på sin egen linje.
+
+= 1.37.15 =
+* Henvisningen "Også kunde som …" er flyttet op i toppen af kundekortet, lige
+  under "Kontakt oprettet …", og har fået sin egen farve. Den lignede før en
+  primær handlingsknap ved siden af "Opret tilbud" — temaet giver en bar
+  <button> den primære knapstil, og .link-button fandtes ikke i Free. Den er nu
+  en chip i accentfarven, så den ikke forveksles med kortets handlinger.
+
+= 1.37.14 =
+* Retter en fejl i 1.37.13, der gjorde alle kundekort ubrugelige med "Cannot
+  set properties of null (setting 'hidden')". Henvisningslinjen "Også kunde
+  som …" blev sat ind i skabelonen med forkert elementtype, så et `</div>` kom
+  til at lukke et `<section>`. Resten af kortet endte dermed uden for DOM'en,
+  og opslaget på det første element derefter gav null.
+
+= 1.37.13 =
+* Privat og erhverv holdes nu adskilt på kundekortet. De samme mennesker er
+  ofte kunde to gange med vilje — privat og gennem deres selskab — og det er to
+  kunder med hver sine henvendelser og hvert sit regnskab. Henvendelser,
+  handlinger og aktivitetslog blev slået sammen på tværs af kontakter med samme
+  mail eller telefonnummer, så det private kort viste selskabets henvendelser og
+  omvendt. Det gør de ikke længere.
+* I stedet står der øverst på kortet "Også kunde som …" med et klik over til
+  den anden. Det er den ene linje, hvor de to kender hinanden.
+* 1.37.12 slog fakturaerne sammen samme vej. Det er rullet tilbage: et kort
+  viser sine egne fakturaer og sit eget udestående, så selskabets gæld ikke
+  lander på privatpersonen.
+
+= 1.37.12 =
+* Kundekortet viser nu fakturaerne for alle kontakter, der hører til samme
+  person. En kunde kan ligge på mere end én kontaktrække — en privat og det
+  selskab, der faktureres igennem, koblet på samme mail eller telefon — og
+  henvendelserne og aktivitetsloggen har hele tiden vist dem alle. Kun
+  fakturalisten gjorde det ikke, så kortet modsagde sig selv: loggen fortalte
+  at en faktura var sendt, mens listen nedenunder sagde ingen fakturaer.
+* Værdikolonnen på henvendelserne viser det fakturerede beløb, når der er
+  faktureret på opgaven, og ellers estimatet. Kladder tæller ikke med — der er
+  intet faktureret, før dokumentet er udstedt — og kreditnotaer trækkes fra, så
+  en krediteret opgave ikke står med penge, der er givet tilbage.
+
+= 1.37.11 =
+* A credit note can be issued again. It has no due date - it is immediate, and the VAT rules ask a credit note for the same ten things they ask an invoice for, a due date among none of them - so the one the plugin creates correctly leaves that field empty. Finalising it then refused the note as its own work: "The due date is invalid." Three more places would have refused it next, and the dialog's date field was marked required, so the browser stopped the save before any of it. All four now make the exception for a credit note, and only for a credit note: an invoice without a due date is still refused.
+* The contact person can be set on an invoice. It is the "Att." line the document prints, and until now it was whatever stood on the customer when the invoice was made, with no way to change it. The invoice keeps its own copy of the customer, so a different att. here changes this one document and leaves the customer record, and every other invoice, alone - which is what is wanted when the work was agreed with one person and the invoice goes to another. Shown for business customers, because a contact person is not stored on a private one.
 
 = 1.37.10 =
 * Luft mellem vilkårene og underskriften i tilbudsbrevet. Afstanden var mindre
