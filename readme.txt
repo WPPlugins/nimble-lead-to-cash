@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.8
+Stable tag: 1.37.10
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -13,6 +13,8 @@ Manage enquiries, customers, quotes, jobs, invoices and reports in a self-hosted
 == Description ==
 
 Lead to Cash by NimblePlugins is a self-hosted workflow for service businesses that want to manage the path from enquiry to invoice inside WordPress.
+
+https://youtu.be/JbFvNNL2Wfo
 
 The Free plugin includes:
 
@@ -153,8 +155,16 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 
 == Changelog ==
 
+= 1.37.10 =
+* Luft mellem vilkårene og underskriften i tilbudsbrevet. Afstanden var mindre
+  end mellem to linjer i afsnittet selv, så "Med venlig hilsen" lagde sig op ad
+  den sidste betingelse og lignede en linje mere i vilkårene.
+
 The full history from 1.0.0 onwards is in changelog.txt, which ships with
 the plugin.
+
+= 1.37.9 =
+* The payment QR code reaches the invoice the customer receives. A payment add-on fills the QR slot, and to build a code for one particular invoice it has to know which invoice it is - but the filter was called without it, leaving the add-on to work it out from the web address. That only matched the preview and download links, so the code appeared where the business looks and was missing from the PDF sent by email and from the archived copy. The invoice is now handed to the filter, and the same code appears wherever the invoice is rendered.
 
 = 1.37.8 =
 * Signing in lasts. The session had a flat eight-hour life from the moment of signing in and was never extended - so a working day that began at eight ended with being signed out at four, mid-task, with a two-factor code to find. It now slides: an authenticated request pushes the expiry forward, throttled to the same five-minute write that already recorded activity, and a session in regular use stays valid. Fourteen days without use ends it, and a ceiling of ninety days from the sign-in applies however much it is used, so a session cannot live indefinitely.

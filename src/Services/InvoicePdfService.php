@@ -50,7 +50,7 @@ final class InvoicePdfService {
 			 * finalised. Which code it is, is not this plugin's business - a payment
 			 * add-on answers the filter behind PaymentQr.
 			 */
-			$paymentQr                   = PaymentQr::get();
+			$paymentQr                   = PaymentQr::get( $invoice );
 			$company['payment_qr_url']   = $paymentQr['url'];
 			$company['payment_qr_label'] = $paymentQr['label'];
 		} else {

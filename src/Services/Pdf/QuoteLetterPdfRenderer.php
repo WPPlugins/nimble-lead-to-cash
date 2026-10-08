@@ -110,7 +110,13 @@ final class QuoteLetterPdfRenderer {
 				$this->canvas->text( $stream, self::MARGIN, $y + 9, 9, $line, false, 'left', $innerW );
 				$y += 12;
 			}
-			$y += 8;
+			/*
+			 * Luft nok til at underskriften ikke ligner en linje mere i
+			 * vilkårene. Otte punkter var mindre end afstanden mellem to
+			 * linjer i selve afsnittet, så "Med venlig hilsen" lagde sig
+			 * op ad den sidste betingelse.
+			 */
+			$y += 26;
 		}
 
 		[$stream, $y, $pages, $pageNo] = $this->ensureSpace( $stream, $y, 110, $pages, $pageNo, $quote, $company, $isDanish );
