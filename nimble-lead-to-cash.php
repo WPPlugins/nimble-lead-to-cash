@@ -3,7 +3,7 @@
  * Plugin Name: Nimble Lead to Cash
  * Plugin URI: https://nimbleplugins.com/lead-to-cash/
  * Description: Turn WordPress enquiries into customers with a simple, self-hosted sales pipeline.
- * Version: 1.37.17
+ * Version: 1.37.25
  * Requires at least: 6.5
  * Requires PHP: 8.1
  * Author: NimblePlugins
@@ -22,10 +22,27 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'NIMBLE_LTC_VERSION', '1.37.17' );
+define( 'NIMBLE_LTC_VERSION', '1.37.25' );
 define( 'NIMBLE_LTC_DB_VERSION', '0.9.2' );
 define( 'NIMBLE_LTC_PRODUCT_ID', 'nimbleplugins-lead-to-cash' );
-define( 'NIMBLE_LTC_APP_SLUG', 'lead-to-cash' );
+/*
+ * The app's own URL.
+ *
+ * Overridable from wp-config.php. A site may already have a page at
+ * /lead-to-cash/ - a product page, a landing page - and activation refuses in
+ * that case rather than fight it for the URL. Until now the only way out was
+ * renaming the existing page, which is not a reasonable thing to ask of a site
+ * that had the URL first.
+ *
+ * Pro derives the PWA's id, start_url, scope and Service-Worker-Allowed header
+ * from this same constant, so an override carries all the way through.
+ *
+ * Changing it on an existing install needs a permalink flush, and the PWA
+ * changes scope, so installed app shortcuts must be re-added.
+ */
+if ( ! defined( 'NIMBLE_LTC_APP_SLUG' ) ) {
+	define( 'NIMBLE_LTC_APP_SLUG', 'lead-to-cash' );
+}
 define( 'NIMBLE_LTC_FILE', __FILE__ );
 define( 'NIMBLE_LTC_DIR', plugin_dir_path( __FILE__ ) );
 define( 'NIMBLE_LTC_URL', plugin_dir_url( __FILE__ ) );

@@ -1321,12 +1321,17 @@ const reviewStatusLabels = {
 async function loadReports() {
   const from = $("#report-from"),
     to = $("#report-to");
-  if (!from.value) {
-    const d = new Date();
-    d.setMonth(d.getMonth() - 11, 1);
-    from.value = dateKey(d);
-  }
-  if (!to.value) to.value = dateKey(new Date());
+  /*
+   * The whole current year, 1 January to 31 December, not a rolling window.
+   * A year is what the business is actually measured in: it is the period the
+   * accounts, the VAT and every comparison with last year already use, and a
+   * window that slides a day forward each morning quietly changes yesterday's
+   * figures. The end date deliberately runs into the future - the months that
+   * have not happened yet simply report nothing.
+   */
+  const year = new Date().getFullYear();
+  if (!from.value) from.value = dateKey(new Date(year, 0, 1));
+  if (!to.value) to.value = dateKey(new Date(year, 11, 31));
   $("#report-error").hidden = true;
   try {
     reportData = await request(
@@ -1353,11 +1358,7 @@ function renderReports() {
     [localeText("Win rate", "Vundet blandt afgjorte henvendelser"), `${k.win_rate ?? k.lead_conversion ?? 0} %`],
     [localeText("Lead → customer", "Vundet blandt alle henvendelser"), `${k.lead_to_customer || 0} %`],
     [localeText("Quote value (excl. VAT)", "Tilbudsværdi (ekskl. moms)"), formatMoney(k.quote_value_ex_vat_minor ?? k.quote_value_minor ?? 0)],
-    [
-      localeText("Estimated won value", "Estimeret samlet vundet værdi"),
-      amountWithVat(k.won_value_minor ?? 0, k.won_value_ex_vat_minor ?? 0),
-      wonValueSourceNote(d?.won_lead_value || {}, k.won_value_ex_vat_minor ?? 0),
-    ],
+    jobValueCard(k),
     [localeText("Invoiced (excl. VAT)", "Faktureret (ekskl. moms)"), formatMoney(k.invoiced_ex_vat_minor ?? k.invoiced_minor ?? 0)],
     [localeText("Paid (excl. VAT)", "Betalt (ekskl. moms)"), formatMoney(k.paid_ex_vat_minor ?? k.paid_minor ?? 0)],
     [localeText("Outstanding (excl. VAT)", "Udestående (ekskl. moms)"), formatMoney(k.outstanding_ex_vat_minor ?? k.outstanding_minor ?? 0)],
@@ -1562,8 +1563,9 @@ function renderReportInsights(d) {
         : "—",
     ],
     [
-      // Et beløb, ikke en gruppe: en delvist faktureret sag hører også til her.
-      localeText("Agreed, not yet invoiced", "Aftalt, endnu ikke faktureret"),
+      // Kun sager helt uden faktura. Er der først en faktura, er den
+      // værdien - det realiserede vinder altid over det aftalte.
+      localeText("Agreed, nothing invoiced yet", "Aftalt, intet faktureret endnu"),
       Number(v.backlog_lead_count || 0)
         ? `${formatMoney(v.backlog_ex_vat_minor || 0)} · ${Number(v.backlog_lead_count)} ${enquiryWord(Number(v.backlog_lead_count))}`
         : "—",
@@ -1635,6 +1637,14 @@ function renderReportInsights(d) {
       localeText(
         `Counted from the first enquiry, ${monthName(r.from)}. Earlier months are left out — they are not quiet months, they are months before there was anything to record.`,
         `Regnet fra den første henvendelse i ${monthName(r.from)}. Tidligere måneder er udeladt — de er ikke stille måneder, de ligger før der var noget at registrere.`,
+      ),
+    );
+  }
+  if (r.ahead_of_time) {
+    rateNotes.push(
+      localeText(
+        "Counted up to today. The rest of the period has not happened yet, so it is left out rather than counted as quiet.",
+        "Regnet frem til i dag. Resten af perioden er ikke sket endnu, så den tæller ikke med som stille tid.",
       ),
     );
   }
@@ -1807,8 +1817,8 @@ function exportReport() {
     [localeText("Won enquiry", "Vundet henvendelse"), localeText("Average value per won enquiry with a known value (excl. VAT)", "Gns. værdi pr. vundet henvendelse med kendt værdi (ekskl. moms)"), w.known_value_count ?? 0, kr(w.known_value_average_ex_vat_minor)],
     [localeText("Won enquiry", "Vundet henvendelse"), localeText("Median among won with a known value (excl. VAT)", "Median blandt vundne med kendt værdi (ekskl. moms)"), "", kr(w.known_value_median_ex_vat_minor)],
     // Beløb, ikke gruppe: en faktureret sag kan også have noget til gode.
-    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Agreed but not yet invoiced (amount, excl. VAT)", "Aftalt men endnu ikke faktureret (beløb, ekskl. moms)"), "", kr(w.backlog_ex_vat_minor)],
-    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Enquiries affected (subset, can be in any group)", "Heraf berørte henvendelser (delmængde, kan ligge i alle grupper)"), w.backlog_lead_count ?? 0, ""],
+    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Agreed on enquiries with no invoice at all (excl. VAT)", "Aftalt på henvendelser helt uden faktura (ekskl. moms)"), "", kr(w.backlog_ex_vat_minor)],
+    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Enquiries affected", "Heraf berørte henvendelser"), w.backlog_lead_count ?? 0, ""],
     [localeText("Won enquiry", "Vundet henvendelse"), localeText("Attributed via the customer (subset, not a group)", "Henført via kunde (delmængde, ikke en gruppe)"), w.via_contact_count ?? 0, ""],
     [localeText("Won enquiry", "Vundet henvendelse"), localeText("Invoices issued in the period with no won enquiry", "Fakturaer udstedt i perioden uden vundet henvendelse"), reportData.won_lead_value?.unattributed_count ?? 0, ""],
     [localeText("Enquiries", "Henvendelser"), localeText("Won", "Vundet"), kpis.won || 0, ""],
@@ -2045,9 +2055,17 @@ function renderJobs() {
   const q = ($("#job-search")?.value || "").toLowerCase(),
     status = $("#job-status-filter")?.value || "all",
     user = $("#job-user-filter")?.value || "all";
+  /*
+   * "All" means all.
+   *
+   * It used to exclude completed jobs, so the list contradicted its own filter
+   * and the only way to see a finished job was the separate Completed view.
+   * The default selection is Planned, which is the list you act on; All is
+   * there for when you want the whole picture.
+   */
   const list = jobs.filter(
     (j) =>
-      (status === "all" ? j.status !== "completed" : j.status === status) &&
+      (status === "all" || j.status === status) &&
       (user === "all" || (j.responsible_user_ids || [j.assigned_user_id]).map(String).includes(user)) &&
       `${j.job_number} ${j.customer_name} ${j.title}`.toLowerCase().includes(q),
   );
@@ -2067,7 +2085,36 @@ function renderJobs() {
       ).length,
     ],
     ["Completed", jobs.filter((j) => j.status === "completed").length],
-    [localeText("Total economy (excl. VAT)", "Samlet økonomi (ekskl. moms)"), formatMoney(jobs.reduce((sum, j) => sum + Number(j.economy_ex_vat_minor ?? j.budget_minor ?? 0), 0))],
+    /*
+     * Two figures, never one.
+     *
+     * This was a single "total economy" that summed every job in the account -
+     * completed ones the table does not show included - and added invoiced
+     * revenue to hand-typed budgets as if they were the same money. More than
+     * half of it was expectation, and work that existed as both a finished job
+     * and a forgotten planned twin was counted twice, once in each currency of
+     * optimism.
+     *
+     * Both now follow the list on screen, so a filter or a search changes them,
+     * and they are kept apart: what has been invoiced, and what is still only
+     * expected. Both excluding VAT, so they can be compared.
+     */
+    [
+      localeText("Invoiced (excl. VAT)", "Faktureret (ekskl. moms)"),
+      formatMoney(
+        list
+          .filter((j) => j.economy_source === "invoiced")
+          .reduce((sum, j) => sum + Number(j.economy_ex_vat_minor || 0), 0),
+      ),
+    ],
+    [
+      localeText("Expected (excl. VAT)", "Forventet (ekskl. moms)"),
+      formatMoney(
+        list
+          .filter((j) => j.economy_source !== "invoiced")
+          .reduce((sum, j) => sum + Number(j.economy_ex_vat_minor ?? j.budget_minor ?? 0), 0),
+      ),
+    ],
   ]
     .map(
       (x) =>
@@ -2077,7 +2124,7 @@ function renderJobs() {
   $("#job-rows").innerHTML = list
     .map(
       (j) =>
-        `<tr data-job="${j.public_id}"><td><strong>${escapeHtml(j.job_number || "Draft")}</strong><small>${escapeHtml(j.title || "")}</small></td><td>${escapeHtml(j.customer_name || "—")}</td><td><span class="badge status-${escapeHtml(j.status)}">${jobStatus[j.status] || j.status}</span></td><td><span class="job-priority priority-${j.priority}">${jobPriority[j.priority] || j.priority}</span></td><td>${escapeHtml((j.responsible_user_names || []).join(", ") || j.assigned_user_name || "—")}</td><td>${j.due_at ? escapeHtml(formatDateTime(j.due_at)) : "—"}</td><td class="num">${Number(j.economy_minor ?? j.budget_minor ?? 0) > 0 ? escapeHtml(formatMoney(j.economy_minor ?? j.budget_minor ?? 0)) : "—"}</td><td title="Logged time / estimated time">${Number(j.actual_minutes || 0)} / ${Number(j.estimated_minutes || 0)} min.</td></tr>`,
+        `<tr data-job="${j.public_id}"><td><strong>${escapeHtml(j.job_number || "Draft")}</strong><small>${escapeHtml(j.title || "")}</small></td><td>${escapeHtml(j.customer_name || "—")}</td><td><span class="badge status-${escapeHtml(j.status)}">${jobStatus[j.status] || j.status}</span></td><td><span class="job-priority priority-${j.priority}">${jobPriority[j.priority] || j.priority}</span></td><td>${escapeHtml((j.responsible_user_names || []).join(", ") || j.assigned_user_name || "—")}</td><td>${j.due_at ? escapeHtml(formatDateTime(j.due_at)) : "—"}</td><td class="num">${Number(j.economy_ex_vat_minor ?? j.budget_minor ?? 0) > 0 ? escapeHtml(formatMoney(j.economy_ex_vat_minor ?? j.budget_minor ?? 0)) : "—"}</td><td title="Logged time / estimated time">${Number(j.actual_minutes || 0)} / ${Number(j.estimated_minutes || 0)} min.</td></tr>`,
     )
     .join("");
   $("#job-empty").hidden = list.length > 0;
@@ -3962,40 +4009,25 @@ function renderInvoices() {
  * one number, and repeating it would be noise.
  */
 /**
- * Where the won value came from, in one line under the figure.
+ * What the work on the books is worth, counted on the jobs.
  *
- * The total alone cannot be judged. The same amount means one thing when every
- * enquiry behind it has been invoiced and quite another when most of it is a
- * number somebody typed into an enquiry form, so the card says which.
+ * An enquiry is not value and neither is a customer. Value appears the moment
+ * somebody writes down what a job costs, so the figure is the invoiced total
+ * plus the budget on the jobs nobody has invoiced yet - and nothing else. The
+ * earlier card estimated a won value from enquiries, averaging over the ones
+ * carrying no figure at all; it answered a question nobody asked.
+ *
+ * One number, no footnotes. The breakdown is already on the page: Faktureret
+ * stands in the next card, and the jobs awaiting an invoice are the job list.
+ * Repeating them under the total only made the card harder to read.
  */
-function wonValueSourceNote(w, totalExVat) {
-  const parts = [];
-  const add = (count, en, da) => {
-    const n = Number(count || 0);
-    if (n > 0) parts.push(`${n} ${localeText(en, da)}`);
-  };
-  add(w.won_value_from_invoice_count, "invoiced", "faktureret");
-  add(w.won_value_from_quote_count, "quoted", "tilbud");
-  add(w.won_value_from_job_count, "projected", "projekteret");
-  add(w.won_value_from_estimate_count, "estimated", "estimat");
-  add(w.won_value_without_source_count, "without a figure", "uden beløb");
-
-  /*
-   * Averaged over the enquiries that carry a figure, not over every won
-   * enquiry. The ones without a figure are not worth nothing - nobody has put
-   * a number on them yet - and dividing by them would state a number the data
-   * does not support.
-   */
-  const priced =
-    Number(w.won_value_from_invoice_count || 0) +
-    Number(w.won_value_from_quote_count || 0) +
-    Number(w.won_value_from_job_count || 0) +
-    Number(w.won_value_from_estimate_count || 0);
-  const line = parts.join(" · ");
-  if (priced < 1) return line;
-  const average = formatMoney(Math.round(Number(totalExVat || 0) / priced));
-  const averageLine = `${localeText("Average", "Gns.")} ${average} ${localeText("per priced enquiry", "pr. prissat henvendelse")}`;
-  return line ? `${line}\n${averageLine}` : averageLine;
+function jobValueCard(k) {
+  const invoiced = Number(k.invoiced_ex_vat_minor ?? k.invoiced_minor ?? 0);
+  const expected = Number(k.job_expected_ex_vat_minor || 0);
+  return [
+    localeText("Job value (excl. VAT)", "Samlet opgaveværdi (ekskl. moms)"),
+    formatMoney(invoiced + expected),
+  ];
 }
 
 function amountWithVat(inclusiveMinor, exclusiveMinor) {
@@ -8832,6 +8864,49 @@ $("#job-rows").addEventListener("click", (e) => {
   const row = e.target.closest("[data-job]");
   if (row) openJob(jobs.find((j) => j.public_id === row.dataset.job));
 });
+/*
+ * Saves the job, and asks first when the customer already has an open one.
+ *
+ * Identity comes from the record in the form, never from a data-attribute:
+ * closing the dialog resets those, and a form that has lost its id would
+ * otherwise quietly create a second job instead of saving the one on screen.
+ * That is how a twin is born - one row completed and invoiced, its double left
+ * planned, and the same work counted twice in the figures.
+ *
+ * The server refuses an unconfirmed second open job and hands back the ones
+ * that already exist, so the question can name them.
+ */
+async function saveJobRecord(path, method, payload) {
+  let duplicate = null;
+  try {
+    return await request(path, {
+      method,
+      body: JSON.stringify(payload),
+      onErrorData: (data) => {
+        if (data?.code === "job_duplicate_unconfirmed") duplicate = data?.data || data;
+      },
+    });
+  } catch (error) {
+    if (!duplicate) throw error;
+  }
+  const list = (duplicate.open_jobs || [])
+    .map((j) => "\u2022 " + [j.job_number, j.title].filter(Boolean).join("  "))
+    .join("\n");
+  const accepted = window.confirm(
+    localeText(
+      `This customer already has an open job:\n\n${list}\n\nCreate another one anyway?`,
+      `Kunden har allerede en åben opgave:\n\n${list}\n\nSkal der oprettes en til alligevel?`,
+    ),
+  );
+  if (!accepted) {
+    throw new Error(localeText("No job was created.", "Der blev ikke oprettet nogen opgave."));
+  }
+  return request(path, {
+    method,
+    body: JSON.stringify({ ...payload, confirm_duplicate: true }),
+  });
+}
+
 const closeJobDialog = () => {
   jobDialogSequence += 1;
   activeJob = null;
@@ -8856,16 +8931,14 @@ $("#job-form").addEventListener("submit", async (e) => {
   error.hidden = true;
   if (!confirmJobLinks(f)) return;
   try {
-    const isEdit = f.dataset.mode === "edit";
+    // The record decides create or update. data-mode is only a cross-check.
+    const id = String(f.elements.public_id.value || "");
+    const isEdit = id !== "";
     const wasCreatedNow = !isEdit;
-    const id = isEdit ? String(f.dataset.jobId || "") : "";
-    if (isEdit && (!id || id !== f.elements.public_id.value)) {
+    if (isEdit && f.dataset.jobId && String(f.dataset.jobId) !== id) {
       throw new Error(localeText("The job form is no longer linked to the record that was opened. Reload the job before saving.", "Opgaveformularen er ikke længere knyttet til den post, der blev åbnet. Genindlæs opgaven før du gemmer."));
     }
-    activeJob = await request(isEdit ? `/jobs/${id}` : "/jobs", {
-      method: isEdit ? "PATCH" : "POST",
-      body: JSON.stringify(jobPayload(f)),
-    });
+    activeJob = await saveJobRecord(isEdit ? `/jobs/${id}` : "/jobs", isEdit ? "PATCH" : "POST", jobPayload(f));
     await Promise.all([loadJobs(), loadNotifications()]);
     if (close) {
       closeJobDialog();
@@ -8895,15 +8968,12 @@ $("#job-create-invoice").addEventListener("click", async (event) => {
   button.disabled = true;
   button.textContent = "Saving…";
   try {
-    const isEdit = form.dataset.mode === "edit";
-    const currentId = isEdit ? String(form.dataset.jobId || "") : "";
-    if (isEdit && (!currentId || currentId !== form.elements.public_id.value)) {
+    const currentId = String(form.elements.public_id.value || "");
+    const isEdit = currentId !== "";
+    if (isEdit && form.dataset.jobId && String(form.dataset.jobId) !== currentId) {
       throw new Error(localeText("The job form is no longer linked to the record that was opened. Reload the job before saving.", "Opgaveformularen er ikke længere knyttet til den post, der blev åbnet. Genindlæs opgaven før du gemmer."));
     }
-    activeJob = await request(isEdit ? `/jobs/${currentId}` : "/jobs", {
-      method: isEdit ? "PATCH" : "POST",
-      body: JSON.stringify(jobPayload(form)),
-    });
+    activeJob = await saveJobRecord(isEdit ? `/jobs/${currentId}` : "/jobs", isEdit ? "PATCH" : "POST", jobPayload(form));
     form.dataset.mode = "edit";
     form.dataset.jobId = String(activeJob.public_id || "");
     form.dataset.jobUpdatedAt = String(activeJob.updated_at || "");

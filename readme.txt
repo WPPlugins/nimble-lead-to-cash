@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.17
+Stable tag: 1.37.25
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -154,6 +154,87 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.25 =
+* Gennemført én regel i rapporten: det realiserede vinder altid. Er der
+  først en faktura på en opgave eller en henvendelse, ER fakturaen værdien,
+  og budgettet eller det aftalte beløb tæller ikke med nogen steder - hverken
+  som rest eller som et højere tal.
+* Restbeløbet på delvist fakturerede opgaver er fjernet helt.
+* "Gns. hvor værdien er kendt" tog før det største af det fakturerede og det
+  aftalte. Et budget, ingen nogensinde fakturerede, kunne dermed slå den
+  faktura, der afsluttede sagen. Nu er det fakturaen, når der er en.
+* "Aftalt, endnu ikke faktureret" dækker nu kun sager helt uden faktura.
+
+= 1.37.24 =
+* Noterne under Samlet opgaveværdi er fjernet. Opdelingen står allerede på
+  siden, og tre linjer under et tal gør kortet sværere at læse, ikke lettere.
+
+= 1.37.23 =
+* Henvendelsesraten talte forud. Med en periode, der løb til 31. december,
+  blev november og december regnet med som stille måneder, og raten blev
+  delt med tid, der ikke var gået: 48 henvendelser blev til 9,1 om måneden
+  i stedet for 18,7. Den regner nu frem til i dag, som ugelisten altid har
+  gjort.
+
+= 1.37.22 =
+* Rapporter målte værdi på henvendelser. En henvendelse er ikke en værdi, og
+  en kunde er det heller ikke - værdien opstår først, når nogen skriver ned,
+  hvad en opgave koster. Kortet hedder nu "Samlet opgaveværdi" og er det
+  fakturerede plus budgettet på de opgaver, der endnu ikke er faktureret.
+* Er en opgave budgetteret højere, end den er faktureret, står forskellen
+  frem som aftalt, ikke endnu faktureret arbejde. Før forsvandt den helt.
+* Rapportperioden starter som hele indeværende år, 1. januar til 31. december,
+  i stedet for et vindue, der gled en dag frem hver morgen.
+
+= 1.37.21 =
+* Statusfilteret "Alle" på opgavelisten skjulte de afsluttede. Det modsagde sit
+  eget navn, og en afsluttet opgave kunne kun ses i den separate
+  Afsluttede-visning. "Alle" betyder nu alle.
+* "Planlagt" er valgt som standard, for det er den liste, man handler på.
+
+= 1.37.20 =
+* Opgaver kunne blive til tvillinger. Gemmestien afgjorde opret-eller-opdatér
+  ud fra et data-attribut på formularen, som blev nulstillet, hver gang
+  dialogen blev lukket. En formular, der havde mistet sit id, oprettede derfor
+  en ny opgave i stedet for at gemme den, der stod på skærmen. Identiteten
+  læses nu af selve posten; attributtet er kun et krydstjek.
+* Opretter du en opgave på en kunde, der allerede har en åben, viser appen de
+  eksisterende og spørger, før den opretter. Serveren afviser en ubekræftet
+  dublet og sender de åbne opgaver med tilbage, så spørgsmålet kan nævne dem.
+  Det er et spørgsmål, ikke et forbud — to åbne opgaver på samme kunde er ofte
+  rigtigt.
+* Nøgletallet på opgavelisten var ét tal, der lagde fakturerede beløb sammen
+  med håndtastede budgetter, og som talte alle opgaver med — også de
+  afsluttede, tabellen ikke viser. Samme arbejde kunne derfor tælle to gange:
+  én gang som omsætning på den afsluttede opgave, én gang som forventning på
+  tvillingen. Det er nu to tal — Faktureret og Forventet — og begge følger det,
+  der står i listen, så filter og søgning virker på dem.
+* Økonomikolonnen blandede momsgrundlag: fakturerede opgaver viste beløb
+  inklusive moms, resten viste budget uden. Alt vises nu ekskl. moms, og det
+  står i kolonneoverskriften.
+
+= 1.37.19 =
+* Appens adresse kan nu vælges. Har sitet allerede en side på /lead-to-cash/ —
+  en produktside, en landingsside — nægtede pluginnet at blive aktiveret, og
+  eneste udvej var at omdøbe den eksisterende side. Det er ikke rimeligt at
+  forlange af et site, der havde adressen først. Sæt
+  `define( 'NIMBLE_LTC_APP_SLUG', 'din-slug' );` i wp-config.php før
+  aktivering, så bruger appen den i stedet. Pro henter PWA'ens id, start_url,
+  scope og Service-Worker-Allowed fra samme konstant, så det følger med.
+* Fejlbeskeden ved adressekonflikt sagde ikke, hvad man skulle gøre, og skrev
+  altid "/lead-to-cash/" selv hvis appen lå et andet sted. Den viser nu den
+  rigtige adresse og nævner konstanten.
+* Bemærk: ændrer man adressen på en eksisterende installation, skal
+  permalinks gemmes igen, og PWA'en skifter scope, så genveje må tilføjes
+  forfra.
+
+= 1.37.18 =
+* Kundekortets overskrift stacker nu ordentligt på telefon. Henvisningen "Også
+  kunde som …" klemte sig ind ved siden af navnet, wrappede over tre linjer og
+  maste lukkekrydset. Navn og kryds beholder den første række, og henvisningen
+  får en række for sig selv nedenunder. Et langt kundenavn kan ikke længere
+  vokse chippen — den afkortes med ellipse.
 
 = 1.37.17 =
 * Henvisningen "Også kunde som …" flugter nu med kundens navn i kortets

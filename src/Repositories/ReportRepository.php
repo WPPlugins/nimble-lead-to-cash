@@ -33,6 +33,9 @@ final class ReportRepository {
 		 */
 		$credited = new CreditedInvoices( $this->crypto );
 		$notCredited = $credited->sqlExclusion();
+		// 'i.id': the exclusion lands inside a correlated subquery where both
+		// tables carry an id, so it says which one it means.
+		$jobValue = $this->jobValue( $credited->sqlExclusion( 'i.id' ) );
 		$leadRows = $wpdb->get_results( $wpdb->prepare( 'SELECT status,source,COUNT(*) count FROM %i WHERE company_id=1 AND created_at BETWEEN %s AND %s' . SalesScope::leadClause() . FiguresScope::clause() . ' GROUP BY status,source', $wpdb->prefix . 'nimble_ltc_leads', $start, $end ), ARRAY_A ) ?: array();
 		$quoteRows = $wpdb->get_results( $wpdb->prepare( 'SELECT status,COUNT(*) count,SUM(total_minor) total,SUM(subtotal_minor) subtotal FROM %i WHERE company_id=1 AND created_at BETWEEN %s AND %s' . FiguresScope::clause() . ' GROUP BY status', $wpdb->prefix . 'nimble_ltc_quotes', $start, $end ), ARRAY_A ) ?: array();
 		$invoiceRows = $wpdb->get_results( $wpdb->prepare( 'SELECT status,COUNT(*) count,SUM(total_minor) total,SUM(subtotal_minor) subtotal FROM %i WHERE company_id=1 AND created_at BETWEEN %s AND %s' . $notCredited . FiguresScope::clause() . ' GROUP BY status', $wpdb->prefix . 'nimble_ltc_invoices', $start, $end ), ARRAY_A ) ?: array();
@@ -71,6 +74,19 @@ final class ReportRepository {
 				// report's tile row can read every figure it shows from one place.
 				'won_value_ex_vat_minor'=>$wonValue['won_value_total_ex_vat_minor']??0,
 				'won_value_minor'=>$wonValue['won_value_total_minor']??0,
+				/*
+				 * Value is what the jobs are worth. An enquiry or a customer on
+				 * its own is worth nothing until somebody writes down what the
+				 * work costs, so these two are counted on jobs and nowhere else.
+				 *
+				 * Deliberately outside the period. A budget has no date - only
+				 * the invoice that eventually settles it does - so bounding it
+				 * by when the job happened to be created would make the figure
+				 * jump for reasons that have nothing to do with the business.
+				 * Invoiced revenue above is period-bound as it always was.
+				 */
+				'job_expected_ex_vat_minor'=>$jobValue['expected_ex_vat_minor'],
+				'job_expected_count'=>$jobValue['expected_count'],
 			),
 			'lead_statuses'=>$leadStatuses,'sources'=>$sources,'quotes'=>$quotes['by_status'],'invoices'=>$invoices['by_status'],
 			// Both bases are sent. The report reads the VAT-exclusive one - VAT is
@@ -361,11 +377,11 @@ final class ReportRepository {
 		 * never a sum across them - they are four answers to the same question,
 		 * not four pieces of the same amount.
 		 *
-		 * Deliberately a priority and not a max. An enquiry quoted at 100.000
-		 * and invoiced 20.000 so far counts as 20.000 here; what is agreed but
-		 * not yet billed is a different fact, and it is reported on its own as
-		 * the backlog below. Blending the two would produce a figure that is
-		 * neither.
+		 * Deliberately a priority and not a max. What has been realised always
+		 * wins: an enquiry quoted at 100.000 and invoiced 20.000 counts as
+		 * 20.000, and the 80.000 counts as nothing anywhere until the day it
+		 * is invoiced. A quote is a guess, an invoice is a fact, and a guess
+		 * does not get to outrank the fact that replaced it.
 		 *
 		 * The tier counts travel with the total because the total alone cannot
 		 * be judged: the same 67.000 kr means one thing when it rests on
@@ -689,7 +705,23 @@ final class ReportRepository {
 		$clamped   = '' !== $firstDay && $firstDay > $from;
 		$effectiveFrom = $clamped ? $firstDay : $from;
 
-		$days = ReportMath::inclusiveDays( $effectiveFrom, $to );
+		/*
+		 * And the same at the other end. A period that runs to 31 December is
+		 * the normal way to ask for "this year", but the months that have not
+		 * happened yet are not quiet months - they are months nobody has had a
+		 * chance to be busy in. Counted, they make themselves the quietest
+		 * month on record and divide the rate by time that has not passed:
+		 * 48 enquiries over nine months is 9,1 a month, over twelve it is 4.
+		 *
+		 * The week list has always trimmed its back end to today. This is the
+		 * same rule, applied where it was missing.
+		 */
+		$today       = gmdate( 'Y-m-d' );
+		$periodTo    = substr( $to, 0, 10 );
+		$effectiveTo = $periodTo < $today ? $periodTo : $today;
+		$aheadOfTime = $effectiveTo < $periodTo;
+
+		$days = ReportMath::inclusiveDays( $effectiveFrom, $effectiveTo );
 		$total = array_sum( $counts );
 		$active = ReportMath::rate( $total, $days );
 		/*
@@ -699,7 +731,7 @@ final class ReportRepository {
 		 * stated is the actual fault here, so the chosen period travels with
 		 * the number and the label says which it is.
 		 */
-		$whole  = ReportMath::rate( $total, ReportMath::inclusiveDays( $from, $to ) );
+		$whole  = ReportMath::rate( $total, ReportMath::inclusiveDays( $from, $effectiveTo ) );
 
 		$months = array();
 		$complete = array();
@@ -707,7 +739,7 @@ final class ReportRepository {
 		// wall clock, and whether a single-month period produces its one bar
 		// then depends on which of the two was constructed first.
 		$cursor = \DateTimeImmutable::createFromFormat( '!Y-m-d', $effectiveFrom );
-		$last   = \DateTimeImmutable::createFromFormat( '!Y-m-d', substr( $to, 0, 10 ) );
+		$last   = \DateTimeImmutable::createFromFormat( '!Y-m-d', $effectiveTo );
 		if ( $cursor instanceof \DateTimeImmutable && $last instanceof \DateTimeImmutable ) {
 			$cursor = $cursor->modify( 'first day of this month' );
 			for ( $guard = 0; $guard < 600 && $cursor <= $last; $guard++ ) {
@@ -717,7 +749,7 @@ final class ReportRepository {
 				// to its last: a half month at either end would otherwise make
 				// itself the quietest month on record.
 				$isWhole  = $cursor->format( 'Y-m-d' ) >= $effectiveFrom
-					&& $cursor->modify( 'last day of this month' )->format( 'Y-m-d' ) <= substr( $to, 0, 10 );
+					&& $cursor->modify( 'last day of this month' )->format( 'Y-m-d' ) <= $effectiveTo;
 				$months[] = array( 'month'=>$key, 'count'=>$count, 'complete'=>$isWhole );
 				if ( $isWhole ) { $complete[] = $count; }
 				$cursor = $cursor->modify( '+1 month' );
@@ -737,6 +769,10 @@ final class ReportRepository {
 			'days'            => $days,
 			'from'            => $effectiveFrom,
 			'clamped'         => $clamped,
+			// True when the chosen period runs past today and the back end was
+			// trimmed, so the note under the figures can say so.
+			'ahead_of_time'   => $aheadOfTime,
+			'to'              => $effectiveTo,
 			/*
 			 * A rate needs something to be a rate of. Three days of enquiries
 			 * multiplied up to a month is arithmetic, not information, so the
@@ -749,9 +785,10 @@ final class ReportRepository {
 			// Which window the headline rate is for, so the label can say it.
 			'basis'           => $clamped ? 'active' : 'period',
 			'basis_from'      => $effectiveFrom,
-			'basis_to'        => $to,
+			'basis_to'        => $effectiveTo,
 			// The same count over the whole period the user asked for.
 			'period_from'     => $from,
+			'period_to'       => $effectiveTo,
 			'period_days'     => $whole['days'],
 			'period_per_month'=> $whole['per_month'],
 			'period_per_week' => $whole['per_week'],
@@ -778,4 +815,52 @@ final class ReportRepository {
 	private function date(string $value,string $fallback):string{$d=\DateTime::createFromFormat('Y-m-d',$value);return$d&&$d->format('Y-m-d')===$value?$value:$fallback;}
 	/** @param array<int,array<string,mixed>> $rows @return array<string,mixed> */
 	private function summarize(array $rows):array{$by=array();$total=0;$netTotal=0;foreach($rows as $r){$amount=(int)($r['total']??0);$subtotal=(int)($r['subtotal']??0);$by[(string)$r['status']]=array('count'=>(int)$r['count'],'total_minor'=>$amount,'subtotal_minor'=>$subtotal);$total+=$amount;$netTotal+=$subtotal;}return array('by_status'=>$by,'total_minor'=>$total,'subtotal_minor'=>$netTotal);}
+
+	/**
+	 * What the jobs that have not been invoiced are worth.
+	 *
+	 * The rule across this product: what has actually been realised always
+	 * wins. The moment a job carries an invoice, the invoice IS the value of
+	 * that job - the budget was a guess made beforehand and stops counting,
+	 * whether it was higher or lower. Nothing is carried over, and no
+	 * "remaining" figure is reported beside it.
+	 *
+	 * So this is only the budget on jobs with no invoice at all. Together with
+	 * the invoiced total it covers every job exactly once, and the two can
+	 * never count the same work twice.
+	 *
+	 * Credit notes are taken off the invoiced side through the same exclusion
+	 * the rest of this report uses - an invoice cancelled in full leaves the
+	 * job uninvoiced again, and its budget comes back into the figure. A
+	 * customer marked as not counting is kept out by FiguresScope.
+	 *
+	 * @return array{expected_ex_vat_minor:int,expected_count:int}
+	 */
+	private function jobValue( string $notCredited ): array {
+		global $wpdb;
+
+		$rows = $wpdb->get_results(
+			"SELECT j.id, j.budget_minor,
+			        COALESCE((SELECT COUNT(*) FROM {$wpdb->prefix}nimble_ltc_invoices i
+			                  WHERE i.company_id=j.company_id AND i.job_id=j.id
+			                    AND i.status IN ('sent','paid')" . $notCredited . "), 0) AS invoice_count
+			 FROM {$wpdb->prefix}nimble_ltc_jobs j
+			 WHERE j.company_id=1 AND j.status NOT IN ('cancelled')" . FiguresScope::clause( 'j' ),
+			ARRAY_A
+		);
+
+		$expected = 0; $expectedCount = 0;
+		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+			if ( (int) ( $row['invoice_count'] ?? 0 ) > 0 ) {
+				continue;
+			}
+			$budget = (int) ( $row['budget_minor'] ?? 0 );
+			if ( $budget > 0 ) { $expected += $budget; ++$expectedCount; }
+		}
+
+		return array(
+			'expected_ex_vat_minor' => $expected,
+			'expected_count'        => $expectedCount,
+		);
+	}
 }

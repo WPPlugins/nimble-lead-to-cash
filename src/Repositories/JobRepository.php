@@ -123,6 +123,49 @@ final class JobRepository {
 		return $job;
 	}
 
+	/**
+	 * The customer's jobs that are neither completed nor cancelled.
+	 *
+	 * Titles live inside the encrypted details, so each row is decrypted. A
+	 * customer has a handful of jobs, not thousands, and this runs only when a
+	 * new one is being created.
+	 *
+	 * @return list<array{job_number:string,title:string,status:string}>
+	 */
+	private function openJobsForContact( int $contactId ): array {
+		global $wpdb;
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT job_number,status,details_cipher FROM {$wpdb->prefix}nimble_ltc_jobs
+				 WHERE company_id=1 AND contact_id=%d AND status NOT IN ('completed','cancelled')
+				 ORDER BY id DESC LIMIT 10",
+				$contactId
+			),
+			ARRAY_A
+		);
+
+		$open = array();
+		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+			$title = '';
+			try {
+				$details = $this->crypto->decryptArray( (string) ( $row['details_cipher'] ?? '' ) );
+				$title   = (string) ( $details['title'] ?? '' );
+			} catch ( \Throwable ) {
+				// A row whose details cannot be read still counts as an open
+				// job; it just cannot contribute a title.
+				$title = '';
+			}
+			$open[] = array(
+				'job_number' => (string) ( $row['job_number'] ?? '' ),
+				'title'      => $title,
+				'status'     => (string) ( $row['status'] ?? '' ),
+			);
+		}
+
+		return $open;
+	}
+
 	/** @param array<string,mixed> $input @return array<string,mixed> */
 	public function create( array $input, int $userId ): array {
 		global $wpdb;
@@ -134,6 +177,25 @@ final class JobRepository {
 
 		$leadId  = $this->related( 'leads', (string) ( $input['lead_id'] ?? '' ), $contactId );
 		$quoteId = $this->related( 'quotes', (string) ( $input['quote_id'] ?? '' ), $contactId );
+
+		/*
+		 * A second open job on the same customer has to be said out loud.
+		 *
+		 * The twin is how the job figures go wrong: one row is completed and
+		 * invoiced, its double stays planned with a typed budget, and the total
+		 * counts the same work twice - once as revenue, once as expectation.
+		 * Nothing links them, so completing one can never close the other.
+		 *
+		 * Not a block: two open jobs on one customer are often right. The
+		 * caller must simply confirm, and the existing jobs are handed back so
+		 * it can show them rather than send the user looking.
+		 */
+		if ( empty( $input['confirm_duplicate'] ) ) {
+			$open = $this->openJobsForContact( $contactId );
+			if ( $open !== array() ) {
+				throw new DuplicateJobException( $open );
+			}
+		}
 
 
 		if ( ! empty( $input['conversion_from_lead'] ) ) {

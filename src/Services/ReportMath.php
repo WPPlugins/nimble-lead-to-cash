@@ -91,12 +91,14 @@ final class ReportMath {
 			$agreed = (int) $lead['agreed'];
 			$hasBill = (bool) $lead['has_invoice'];
 
-			// Billed above the agreed amount means extra work, and then the
-			// invoice is the truer figure; billed below it means the rest is
-			// still coming. This is a value, not a status: an invoiced lead can
-			// sit here too, which is exactly what used to break the grouping.
-			if ( $agreed > $billed ) {
-				$backlog   += $agreed - $billed;
+			// Only enquiries with no invoice at all. What has been realised
+			// always wins: once an invoice exists it IS the value, and what
+			// was agreed beforehand stops counting - higher or lower. An
+			// invoiced enquiry therefore never appears here, however much of
+			// the agreed amount is still unbilled. The rest shows up as what
+			// it is the day it is invoiced.
+			if ( ! $hasBill && $agreed > 0 ) {
+				$backlog   += $agreed;
 				$backlogIds[] = (int) $id;
 			}
 
@@ -126,9 +128,11 @@ final class ReportMath {
 	 * rather than being given an average to stand in for it: a guess entered
 	 * into a total stops being visible as a guess.
 	 *
-	 * Per enquiry the figure is the larger of billed and agreed - not their
-	 * sum, which would bill the same work twice, and not the agreed amount
-	 * alone, which would ignore extra work that was actually invoiced.
+	 * Per enquiry: the invoiced amount when there is an invoice, and the
+	 * agreed amount only when there is none. What has been realised always
+	 * wins. Taking the larger of the two - as this did - let a budget nobody
+	 * ever billed outrank the invoice that settled the job, and that is a
+	 * guess beating a fact.
 	 *
 	 * @param array<int,array{billed:int,agreed:int,has_invoice:bool}> $leads
 	 * @return array{known_count:int,unknown_count:int,total_minor:int,average_minor:int,median_minor:int}
@@ -139,8 +143,12 @@ final class ReportMath {
 		foreach ( $leads as $lead ) {
 			$billed = (int) $lead['billed'];
 			$agreed = (int) $lead['agreed'];
-			if ( (bool) $lead['has_invoice'] || $agreed > 0 ) {
-				$values[] = max( $billed, $agreed );
+			if ( (bool) $lead['has_invoice'] ) {
+				$values[] = $billed;
+				continue;
+			}
+			if ( $agreed > 0 ) {
+				$values[] = $agreed;
 				continue;
 			}
 			$unknown++;

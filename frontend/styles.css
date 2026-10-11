@@ -2077,11 +2077,36 @@ html[data-ltc-theme="dark"] .customer-related-customers .customer-related-link:f
   font-weight: 400;
   opacity: 0.75;
 }
-@media (max-width: 640px) {
+/*
+ * A long customer name must not grow the chip. Left to itself it wrapped onto
+ * three lines on a phone and squeezed the close button out of the header.
+ */
+.customer-related-customers .customer-related-link {
+  max-width: min(100%, 340px);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/*
+ * Phone: the header stacks. The name and the close button keep the first row -
+ * the close button must stay reachable in the top corner - and the chip takes
+ * a full row of its own underneath. order: 3 puts it after both, so the wrap
+ * lands where it should.
+ */
+@media (max-width: 760px) {
+  .dialog-header {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .dialog-header > div:first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
   .dialog-header .customer-related-customers {
     order: 3;
-    flex-basis: 100%;
+    flex: 0 0 100%;
     align-self: flex-start;
-    margin: 6px 0 0;
+    margin: 0;
   }
 }

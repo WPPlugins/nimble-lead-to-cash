@@ -4,6 +4,7 @@ namespace NimblePlugins\LeadToCash\REST;
 
 use NimblePlugins\LeadToCash\Auth\SessionService;
 use NimblePlugins\LeadToCash\Repositories\JobRepository;
+use NimblePlugins\LeadToCash\Repositories\DuplicateJobException;
 use Throwable;
 use WP_Error;
 use WP_REST_Request;
@@ -80,6 +81,17 @@ final class JobController {
 	}private function run( callable $fn, int $status = 200 ): WP_REST_Response|WP_Error {
 		try {
 			return $this->foundStatus( $fn(), $status );
+		} catch ( DuplicateJobException $e ) {
+			/*
+			 * Its own answer, with the existing jobs attached, so the app can
+			 * show what is already there and ask. Retrying with
+			 * confirm_duplicate set is what creates the job.
+			 */
+			return new WP_Error(
+				'job_duplicate_unconfirmed',
+				'The customer already has an open job.',
+				array( 'status' => 409, 'open_jobs' => $e->openJobs )
+			);
 		} catch ( Throwable $e ) {
 			$safe = array( 'The customer was not found.', 'The selected enquiry does not belong to this customer.', 'The selected quote does not belong to this customer.', 'The job could not be created.', 'The title is required.', 'The job status is invalid.', 'The date is invalid.', 'The note must not be empty.', 'The invoice could not be linked to the job.', 'The job has changed since it was opened. Reload it before saving.', 'At least one responsible user is required.', 'The responsible users could not be saved.', 'The source enquiry is required.', 'Only a won enquiry can be converted to a job.', 'A job has already been created from this enquiry.' );
 			return new WP_Error( 'job_error', in_array( $e->getMessage(), $safe, true ) ? $e->getMessage() : 'The job action could not be completed.', array( 'status' => 409 ) );

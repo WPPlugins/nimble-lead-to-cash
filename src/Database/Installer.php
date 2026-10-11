@@ -18,7 +18,14 @@ final class Installer {
 		$existingPage = get_page_by_path( NIMBLE_LTC_APP_SLUG, OBJECT, array( 'page' ) );
 		if ( $existingPage instanceof \WP_Post ) {
 			wp_die(
-				esc_html__( 'Lead to Cash cannot be activated because the /lead-to-cash/ URL is already used by a WordPress page.', 'nimble-lead-to-cash' ),
+				esc_html(
+					sprintf(
+						/* translators: 1: the app URL path, 2: the PHP constant to define. */
+						__( 'Lead to Cash cannot be activated because the /%1$s/ URL is already used by a WordPress page. Either rename that page, or give the app a different address by defining %2$s in wp-config.php before activating.', 'nimble-lead-to-cash' ),
+						NIMBLE_LTC_APP_SLUG,
+						"define( 'NIMBLE_LTC_APP_SLUG', 'your-slug' );"
+					)
+				),
 				esc_html__( 'URL conflict', 'nimble-lead-to-cash' ),
 				array( 'back_link' => true )
 			);
