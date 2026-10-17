@@ -1380,12 +1380,40 @@ function renderReports() {
     .join("");
   renderPaymentIntelligence(d);
   renderReportInsights(d);
+  /*
+   * Kanalerne, naar serveren kender dem; ellers kilderne som foer. En aeldre
+   * udgave af Lead to Cash sender ingen channels, og saa skal rapporten vise
+   * noget frem for ingenting.
+   */
+  const kanaler = d.channels && Object.keys(d.channels).length ? d.channels : null;
+  const kanalPoster = Object.entries(kanaler || d.sources || {}).map(
+    ([label, value]) => ({
+      label: kanaler ? reportChannelLabel(label) : reportEnquirySourceLabel(label),
+      value: Number(value),
+    }),
+  );
+  /*
+   * To raekker, der ikke kan skelnes i teksten, er én raekke.
+   *
+   * Et medium vi ikke har et ord for - tomt, "none", "website" - giver bare
+   * kildens eget navn, og saa kan to noegler ende med den samme etiket:
+   * google|organic blev "Google · organisk", men google| og google|none bliver
+   * begge "Google". To soejler der hedder det samme er daarligere end det ene
+   * tal de erstattede, for laeseren kan se at tallet er delt uden at kunne se
+   * efter hvad. Summen er det aerlige svar, indtil vi har et ord til forskellen.
+   */
+  const kanalerSamlet = [];
+  for (const post of kanalPoster) {
+    const fundet = kanalerSamlet.find((x) => x.label === post.label);
+    if (fundet) fundet.value += post.value;
+    else kanalerSamlet.push({ ...post });
+  }
   renderReportBars(
     "#report-sources",
-    Object.entries(d.sources || {}).map(([label, value]) => ({
-      label: reportEnquirySourceLabel(label),
-      value: Number(value),
-      display: String(value),
+    kanalerSamlet.map((x) => ({
+      label: x.label,
+      value: x.value,
+      display: String(x.value),
     })),
   );
   /*
@@ -1427,8 +1455,50 @@ function reportEnquirySourceLabel(source) {
     other_form: localeText("Other form", "Anden formular"),
     referral: localeText("Referral", "Henvisning"),
     manual: localeText("Created manually", "Manuelt oprettet"),
+    direct: localeText("Direct", "Direkte"),
+    bing: "Bing",
+    other_search: localeText("Other search engine", "Anden søgemaskine"),
+    no_consent: localeText("Tracking declined", "Ingen samtykke"),
   };
   return labels[raw] || String(source || "");
+}
+
+/*
+ * Kilde og medium i én etiket: "Google · organisk".
+ *
+ * Nøglen er kilde|medium, fordi rapporten ellers kun kan sige, at Google gav
+ * elleve henvendelser - ikke om de blev betalt for. En kilde uden medium
+ * staar som den altid har gjort.
+ */
+function reportChannelLabel(key) {
+  const [kilde, medium] = String(key || "").split("|");
+  const k = String(kilde || "").toLowerCase();
+  const m = String(medium || "").toLowerCase();
+  /*
+   * Kanalen ved sit eget navn. "Google · organisk" er en beskrivelse af to
+   * felter; Google SEO er det, folk kalder det, og det hoerer hjemme paa lige
+   * fod med Google Ads. Det er den samme skelnen - betalt eller ej - men sagt
+   * i rapportens eget sprog i stedet for databasens.
+   */
+  const navngivet = {
+    "google|cpc": localeText("Google Ads", "Google Ads"),
+    "google|organic": localeText("Google SEO", "Google SEO"),
+    "bing|cpc": localeText("Bing Ads", "Bing Ads"),
+    "bing|organic": localeText("Bing SEO", "Bing SEO"),
+    "other_search|cpc": localeText("Other search ads", "Andre søgeannoncer"),
+    "other_search|organic": localeText("Other SEO", "Andet SEO"),
+    "meta|cpc": localeText("Meta Ads", "Meta Ads"),
+    "meta|social": localeText("Meta", "Meta"),
+  }[k + "|" + m];
+  if (navngivet) return navngivet;
+  /*
+   * Og ellers kildens navn alene. Et medium uden et ord for sig selv - tomt,
+   * "none" - tilfoejer ingenting, og to soejler der hedder det samme er
+   * daarligere end det ene tal de deler.
+   */
+  const navn = reportEnquirySourceLabel(kilde);
+  const rest = labelForMedium(medium);
+  return rest ? navn + " · " + rest : navn;
 }
 
 function reportPaymentMethodLabel(method) {
@@ -3751,12 +3821,38 @@ function labelForSource(source) {
       manual: "Manual",
       phone: "Phone",
       website: "Website",
+      direct: localeText("Direct", "Direkte"),
       meta: "Meta",
       google: "Google",
+      bing: "Bing",
+      other_search: localeText("Other search engine", "Anden søgemaskine"),
+      no_consent: localeText("Tracking declined", "Ingen samtykke"),
       referral: "Referral",
+      bbr_direct: "BBR lookup",
+      price_calculator: "Price calculator",
     }[String(source || "").toLowerCase()] ||
     source ||
     "Unknown"
+  );
+}
+
+/*
+ * How the visit arrived, beside where from.
+ *
+ * Google Ads and a Google search are both Google. Without this the two are
+ * one number, and no one can tell what the advertising actually brought in.
+ */
+function labelForMedium(medium) {
+  return (
+    {
+      cpc: localeText("paid", "betalt"),
+      organic: localeText("organic", "organisk"),
+      social: localeText("social", "socialt"),
+      referral: localeText("link", "link"),
+      none: "",
+      website: "",
+      email: localeText("email", "e-mail"),
+    }[String(medium || "").toLowerCase()] ?? String(medium || "")
   );
 }
 
@@ -3938,7 +4034,10 @@ function renderLeads() {
       (lead) => `
     <tr class="lead-row" data-id="${escapeHtml(lead.public_id)}" tabindex="0" aria-label="Open ${escapeHtml(lead.contact?.name || "enquiry")}">
       <td><span class="received-at">${escapeHtml(formatDateTime(lead.intake_received_at || lead.created_at))}</span></td>
-      <td><span class="source-label">${escapeHtml(labelForSource(lead.source))}</span>${lead.campaign ? `<br><span class="muted small">${escapeHtml(lead.campaign)}</span>` : ""}</td>
+      <td><span class="source-label">${escapeHtml(labelForSource(lead.source))}</span>${(() => {
+        const under = [labelForMedium(lead.medium), lead.campaign].filter(Boolean).join(" · ");
+        return under ? `<br><span class="muted small">${escapeHtml(under)}</span>` : "";
+      })()}</td>
       <td><div class="lead-subject"><strong>${escapeHtml(lead.subject || "")}</strong><small>${escapeHtml(lead.form_name || lead.intent || "")}</small></div></td>
       <td><div class="contact-stack"><strong>${escapeHtml(lead.contact?.name || "Unknown")}</strong>${leadFlagsExistingCustomer(lead) ? `<span class="badge existing-customer-badge" title="${escapeHtml(localeText("This contact already exists in your customer register.", "Denne kontakt findes allerede i kundekartoteket."))}">${escapeHtml(localeText("Existing customer", "Eksisterende kunde"))}</span>` : ""}<small>${escapeHtml(lead.contact?.phone || lead.contact?.email || "")}</small></div></td>
       <td>${escapeHtml(lead.contact?.work_address || lead.contact?.billing_address || "")}</td>
@@ -5282,10 +5381,18 @@ function fillDetail(lead) {
   // `medium` in words a person can read, and this is where they show. Lead to
   // Cash never learns what the words mean - it only passes them on.
   const intakeMedium = String(lead.medium || "").trim();
+  // When the enquiry arrived, if that is known, rather than when the row was
+  // made. For everything from the website they are the same moment; for one
+  // typed in later they are not, and the first is the one being asked about.
+  const receivedAt = String(lead.intake_received_at || "").trim();
+  const whenLabel = receivedAt
+    ? `${localeText("received", "modtaget")} ${formatDateTime(receivedAt)}`
+    : `${localeText("created", "oprettet")} ${formatDateTime(lead.created_at)}`;
   $("#detail-meta").textContent =
-    `${lead.source || "Manual"}${intakeMedium ? ` · ${intakeMedium}` : ""} · ${localeText("created", "oprettet")} ${formatDateTime(lead.created_at)}`;
+    `${lead.source || "Manual"}${intakeMedium ? ` · ${intakeMedium}` : ""} · ${whenLabel}`;
   formValue(form, "public_id", lead.public_id);
   formValue(form, "source", String(lead.source || "manual").toLowerCase());
+  formValue(form, "received_at", inputDateTime(lead.intake_received_at || ""));
   fillContactFields(form, contact);
   formValue(form, "status", normalizeStatus(lead.status) || "new");
   fillResponsibleUserSelect(
@@ -6488,6 +6595,9 @@ function detailPayload(form) {
     contact: readContactFields(form),
     status: raw.status,
     source: raw.source,
+    // Sent on every save, so the field must be filled from the record when the
+    // card opens - otherwise saving an unrelated change would clear the date.
+    received_at: raw.received_at || "",
     responsible_user_ids: selectedResponsibleUserIds(form.elements.responsible_user_ids),
     subject: raw.subject,
     description: raw.description,
@@ -7708,6 +7818,9 @@ $("#lead-form").addEventListener("submit", async (event) => {
     contact: readContactFields(formElement),
     contact_public_id: createLeadForCustomer,
     source: raw.source,
+    // Empty unless someone said the enquiry arrived earlier; the server reads
+    // an empty value as "not stated" and the row falls back to its own clock.
+    received_at: raw.received_at || "",
     responsible_user_ids: responsibleIds,
     subject: raw.subject,
     description: raw.description,

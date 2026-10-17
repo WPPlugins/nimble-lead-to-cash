@@ -15,8 +15,177 @@ use RuntimeException;
 
 final class LeadRepository {
 
-	/** Editable enquiry sources (form-captured sources are set by the intake, but may be corrected here). */
-	public const SOURCES = array( 'manual', 'phone', 'website', 'meta', 'google', 'referral', 'contact_form', 'other_form' );
+	/**
+	 * Every source an enquiry may carry. The first eight are editable; the last
+	 * two are only ever set by the intake, but they belong here all the same -
+	 * a value the intake can legitimately write must be a value this repository
+	 * recognises, or creation silently rewrites it.
+	 */
+	/**
+	 * Where an enquiry came from.
+	 *
+	 * Paid and organic are deliberately NOT separate values here. Google Ads
+	 * and a Google search are both Google; what separates them is the medium,
+	 * below. Splitting them into sources would mean a report that cannot say
+	 * "everything from Google" without knowing every variant that exists, and
+	 * a list that grows by one every time a channel is added.
+	 *
+	 * 'no_consent' is not a channel but the honest answer when there is none:
+	 * the tracking ran and the visitor declined statistics, so nothing was
+	 * stored. Filing those under "contact form" answers how they wrote rather
+	 * than where they came from, and hides that the question was asked at all.
+	 */
+	public const SOURCES = array( 'manual', 'phone', 'website', 'direct', 'meta', 'google', 'bing', 'other_search', 'referral', 'no_consent', 'contact_form', 'other_form', 'bbr_direct', 'price_calculator' );
+
+	/**
+	 * How the visit arrived, beside where from.
+	 *
+	 * The pair is the same one Google Ads, Analytics and UTM links use, so the
+	 * numbers here can be held up against the numbers there: google + cpc is
+	 * an advert, google + organic is a search result, meta + social is a post.
+	 */
+	public const MEDIUMS = array( 'cpc', 'organic', 'social', 'referral', 'none', 'email' );
+
+	/**
+	 * One rule for what may be stored as a source, used by every write path.
+	 *
+	 * Creation used to accept any string at all while updating validated, so the
+	 * same value could be refused on the edit screen and accepted through the
+	 * API. Anything unrecognised falls back to 'manual' rather than being
+	 * refused, which is how the status field beside it has always behaved.
+	 */
+	/**
+	 * The medium, in the vocabulary above where it can be recognised.
+	 *
+	 * Known spellings of the same thing are folded together - an ad platform
+	 * writes ppc, paid_search or paid_social for what is all cpc - because a
+	 * report that counts them separately counts the same click three times.
+	 *
+	 * Anything else is kept as it was sent rather than thrown away. This field
+	 * has held free text for as long as it has existed, and refusing a value
+	 * we simply do not recognise would delete what someone meant to record.
+	 */
+	public static function normalizeMedium( mixed $raw ): string {
+		$medium = sanitize_key( (string) ( $raw ?? '' ) );
+		if ( '' === $medium ) {
+			return '';
+		}
+		$synonyms = array(
+			'ppc'         => 'cpc',
+			'paid'        => 'cpc',
+			'paidsearch'  => 'cpc',
+			'paid_search' => 'cpc',
+			'paidsocial'  => 'cpc',
+			'paid_social' => 'cpc',
+			'ads'         => 'cpc',
+			'adwords'     => 'cpc',
+			'display'     => 'cpc',
+			'seo'         => 'organic',
+			'search'      => 'organic',
+			'direct'      => 'none',
+			/*
+			 * "website" er ikke et medium. Det gentager bare, at henvendelsen
+			 * kom gennem hjemmesiden, og det vidste vi. Gemt som et medium
+			 * deler det rapporten i to soejler med samme navn - "Google" 9 og
+			 * "Google" 4 - hvor forskellen er en oplysning, der ikke findes.
+			 * Tom er det aerlige svar.
+			 */
+			'website'     => '',
+			'(none)'      => 'none',
+		);
+
+		return $synonyms[ $medium ] ?? $medium;
+	}
+
+	public static function normalizeSource( mixed $raw ): string {
+		$source = sanitize_key( (string) ( $raw ?? '' ) );
+
+		return in_array( $source, self::SOURCES, true ) ? $source : 'manual';
+	}
+
+	/**
+	 * When an enquiry came in, in SQL.
+	 *
+	 * created_at is when the row was made; intake_received_at is when the
+	 * customer reached out. The second is the one every list and every count
+	 * is actually asking about, and it is only different for an enquiry
+	 * written down after the fact.
+	 *
+	 * Defined here, where the table is, so the report and the lists cannot end
+	 * up counting on two different clocks.
+	 */
+	public const RECEIVED_AT_SQL = 'COALESCE(intake_received_at,created_at)';
+
+	/** A received date was given, and it is not a date. */
+	public const RECEIVED_AT_INVALID = 'The received date is not a valid date and time.';
+
+	/** A received date was given, and it has not happened yet. */
+	public const RECEIVED_AT_FUTURE = 'An enquiry cannot have been received in the future.';
+
+	/**
+	 * When the customer actually reached out, as opposed to when we typed it in.
+	 *
+	 * Those are two different facts, and for an enquiry entered by hand only
+	 * the second one was kept. An enquiry from July written down in October
+	 * counted as an October enquiry, so July lost one and October gained one -
+	 * and the two mistakes do not cancel out, because they are different
+	 * months.
+	 *
+	 * Nothing here rewrites history: created_at still says when the row was
+	 * made. This is a second column beside it, and the report prefers it where
+	 * it exists.
+	 *
+	 * The column is UTC, like every other timestamp in this schema, while a
+	 * datetime-local field hands over the site's own wall clock. Storing what
+	 * was typed would move a late-evening enquiry to the next day, so the value
+	 * is converted rather than copied.
+	 *
+	 * An empty value is not an error - most enquiries have nothing to say here.
+	 * A value that was given and cannot be used is: silently dropping a date
+	 * someone typed is how a number nobody saved ends up being trusted.
+	 *
+	 * @throws \InvalidArgumentException When a given value cannot be used.
+	 */
+	public static function normalizeReceivedAt( mixed $raw ): ?string {
+		$value = trim( (string) ( $raw ?? '' ) );
+		if ( $value === '' ) {
+			return null;
+		}
+
+		$value = str_replace( 'T', ' ', $value );
+		if ( 1 === preg_match( '/^\d{4}-\d{2}-\d{2}$/', $value ) ) {
+			$value .= ' 00:00:00';
+		}
+		if ( 1 === preg_match( '/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/', $value ) ) {
+			$value .= ':00';
+		}
+		if ( 1 !== preg_match( '/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $value ) ) {
+			throw new \InvalidArgumentException( self::RECEIVED_AT_INVALID );
+		}
+
+		try {
+			$local = new \DateTimeImmutable( $value, wp_timezone() );
+		} catch ( \Exception ) {
+			throw new \InvalidArgumentException( self::RECEIVED_AT_INVALID );
+		}
+
+		/*
+		 * 31 February parses without complaint and becomes 3 March, and a local
+		 * time that the clock skipped on a daylight-saving night is not a time
+		 * either. A value that does not come back as the one that went in was
+		 * never a date, so it is refused rather than quietly moved.
+		 */
+		if ( $local->format( 'Y-m-d H:i:s' ) !== $value ) {
+			throw new \InvalidArgumentException( self::RECEIVED_AT_INVALID );
+		}
+
+		$utc = $local->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Y-m-d H:i:s' );
+		if ( $utc > current_time( 'mysql', true ) ) {
+			throw new \InvalidArgumentException( self::RECEIVED_AT_FUTURE );
+		}
+
+		return $utc;
+	}
 
 	public const STATUSES = array(
 		'new',
@@ -51,6 +220,12 @@ final class LeadRepository {
 	/** @param array<string,mixed> $data */
 	public function create( array $data, int $userId ): array {
 		global $wpdb;
+
+		/*
+		 * Before anything is written. A date that cannot be used must stop the
+		 * enquiry here, not after a contact has already been created for it.
+		 */
+		$receivedAt = self::normalizeReceivedAt( $data['received_at'] ?? null );
 
 		$initialActions = isset( $data['actions'] ) && is_array( $data['actions'] ) ? array_values( $data['actions'] ) : array();
 		if ( $initialActions === array() && ! empty( $data['next_action_at'] ) ) {
@@ -147,6 +322,7 @@ final class LeadRepository {
 		$now       = current_time( 'mysql', true );
 		$requestedStatus = (string) ( $data['status'] ?? 'new' );
 		$status          = in_array( $requestedStatus, self::STATUSES, true ) ? $requestedStatus : 'new';
+		$source          = self::normalizeSource( $data['source'] ?? null );
 
 		$ok = $wpdb->insert(
 			$wpdb->prefix . 'nimble_ltc_leads',
@@ -155,11 +331,11 @@ final class LeadRepository {
 				'company_id'         => 1,
 				'contact_id'         => $contactId,
 				'status'             => $status,
-				'source'             => sanitize_key( (string) ( $data['source'] ?? 'Manual' ) ) ?: 'Manual',
-				'medium'             => sanitize_text_field( (string) ( $data['medium'] ?? '' ) ) ?: null,
+				'source'             => $source,
+				'medium'             => self::normalizeMedium( $data['medium'] ?? '' ) ?: null,
 				'campaign'           => sanitize_text_field( (string) ( $data['campaign'] ?? '' ) ) ?: null,
 				'external_ref'       => $externalRef,
-				'intake_received_at' => $externalRef !== null ? $now : null,
+				'intake_received_at' => $receivedAt ?? ( $externalRef !== null ? $now : null ),
 				'assigned_user_id'   => $primaryResponsibleId > 0 ? $primaryResponsibleId : null,
 				'next_action_at'     => null,
 				'details_cipher'     => $this->crypto->encryptArray(
@@ -199,7 +375,7 @@ final class LeadRepository {
 			'lead_created',
 			array(
 				'status' => $status,
-				'source' => sanitize_key( (string) ( $data['source'] ?? 'Manual' ) ) ?: 'Manual',
+				'source' => $source,
 				'intent' => sanitize_key( (string) ( $data['intent'] ?? '' ) ),
 			),
 			$userId
@@ -258,7 +434,7 @@ final class LeadRepository {
                 FROM %i l
                 INNER JOIN %i c ON c.id=l.contact_id AND c.company_id=l.company_id
                 LEFT JOIN %i u ON u.ID=l.assigned_user_id
-                WHERE {$where} ORDER BY l.created_at DESC LIMIT %d OFFSET %d",
+                WHERE {$where} ORDER BY COALESCE(l.intake_received_at,l.created_at) DESC LIMIT %d OFFSET %d",
 				...$rowsArgs
 			),
 			ARRAY_A
@@ -328,7 +504,7 @@ final class LeadRepository {
 
 		$table        = $wpdb->prefix . 'nimble_ltc_leads';
 		$placeholders = implode( ',', array_fill( 0, count( $contactIds ), '%d' ) );
-		$sql          = 'SELECT * FROM %i WHERE company_id = 1 AND contact_id IN (' . $placeholders . ')' . AccessScope::clauseFor( 'leads' ) . ' ORDER BY created_at DESC,id DESC';
+		$sql          = 'SELECT * FROM %i WHERE company_id = 1 AND contact_id IN (' . $placeholders . ')' . AccessScope::clauseFor( 'leads' ) . ' ORDER BY ' . self::RECEIVED_AT_SQL . ' DESC,id DESC';
 		// The IN placeholders are generated from integer contact IDs only.
 		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter,WordPress.DB.PreparedSQL.NotPrepared
 		$rows = $wpdb->get_results(
@@ -437,6 +613,22 @@ final class LeadRepository {
 				$update['source'] = $source;
 				$formats[]        = '%s';
 				$changedFields[]  = 'source';
+			}
+		}
+
+		/*
+		 * Correcting the received date afterwards matters as much as setting it
+		 * at creation: the enquiries that need it most are the ones already
+		 * written down under the wrong month. An explicit empty value clears it
+		 * again and the row falls back to created_at.
+		 */
+		if ( array_key_exists( 'received_at', $changes ) ) {
+			$receivedAt = self::normalizeReceivedAt( $changes['received_at'] );
+			$current    = $existing['intake_received_at'] === null ? null : (string) $existing['intake_received_at'];
+			if ( $receivedAt !== $current ) {
+				$update['intake_received_at'] = $receivedAt;
+				$formats[]                    = '%s';
+				$changedFields[]              = 'received_at';
 			}
 		}
 
@@ -561,6 +753,13 @@ final class LeadRepository {
 				),
 				$userId
 			);
+			/*
+			 * Fired beside the event it describes, so the two cannot come apart.
+			 * A listener that sends something must do it after the row is
+			 * written: a message about a status nobody can see is worse than no
+			 * message at all.
+			 */
+			do_action( 'nimble_ltc_lead_status_changed', (int) $existing['id'], (string) $existing['status'], $effectiveStatus, $userId );
 		}
 
 		if ( $archiving !== null ) {

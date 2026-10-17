@@ -11,6 +11,12 @@ use RuntimeException;
 use ZipArchive;
 
 final class CompleteExport {
+	/** Words that mark an option or array key as holding a secret. */
+	private const SENSITIVE_WORDS = array( 'license', 'token', 'secret', 'password', 'session', 'encryption', 'crypto' );
+
+	/** What replaces a secret found inside another setting. */
+	private const REDACTED = '[redacted]';
+
 
 	public function __construct( private readonly Crypto $crypto ) {}
 
@@ -153,16 +159,57 @@ final class CompleteExport {
 	private function settings(): array {
 		global $wpdb;
 		$names    = $wpdb->get_col( $wpdb->prepare( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s ORDER BY option_name", $wpdb->esc_like( 'nimble_ltc_' ) . '%' ) );
-		$excluded = array( 'license', 'token', 'secret', 'password', 'session', 'encryption', 'crypto' );
 		$settings = array();
 		foreach ( is_array( $names ) ? $names : array() as $name ) {
-			$lower = strtolower( (string) $name );
-			if ( array_filter( $excluded, static fn( string $word ): bool => str_contains( $lower, $word ) ) ) {
+			if ( self::isSensitiveName( (string) $name ) ) {
 				continue;
 			}
-			$settings[ (string) $name ] = get_option( (string) $name );
+			$settings[ (string) $name ] = self::redactSensitive( get_option( (string) $name ) );
 		}
 		return $settings;
+	}
+
+	/**
+	 * Does this option or array key name a secret?
+	 */
+	private static function isSensitiveName( string $name ): bool {
+		$lower = strtolower( $name );
+		foreach ( self::SENSITIVE_WORDS as $word ) {
+			if ( str_contains( $lower, $word ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Replace secrets stored inside an innocuously named setting (D01).
+	 *
+	 * The option name alone used to decide: an option called 'token' was left
+	 * out, but an option with an ordinary name that happened to hold api_token,
+	 * client_secret or password inside its value was exported whole. Settings
+	 * are nested arrays in practice, so the name of the outermost option says
+	 * nothing about what is further down.
+	 *
+	 * The surrounding data is kept - an export that loses the operational
+	 * settings is no use - and only the secret itself is replaced, at any depth.
+	 * Objects are walked as arrays; the export is JSON, where both render alike.
+	 *
+	 * @param mixed $value
+	 * @return mixed
+	 */
+	private static function redactSensitive( $value ) {
+		if ( is_object( $value ) ) {
+			$value = get_object_vars( $value );
+		}
+		if ( ! is_array( $value ) ) {
+			return $value;
+		}
+		$clean = array();
+		foreach ( $value as $key => $item ) {
+			$clean[ $key ] = self::isSensitiveName( (string) $key ) ? self::REDACTED : self::redactSensitive( $item );
+		}
+		return $clean;
 	}
 
 	private function addDocuments( ZipArchive $zip ): void {
@@ -212,6 +259,6 @@ final class CompleteExport {
 	}
 
 	private function readme(): string {
-		return "Lead to Cash complete data export\n\ncsv/ contains one spreadsheet-friendly file per data type.\nlead-to-cash-data.json contains the same records and settings in a machine-readable format.\ndocuments/ contains uploaded quote documents and receipts in their original formats.\n\nOperational encrypted fields have been decrypted. Sign-in sessions, blind indexes, encryption keys, passwords and API tokens are excluded for security.\nStore this export securely because it contains personal and financial data.\n";
+		return "Lead to Cash complete data export\n\ncsv/ contains one spreadsheet-friendly file per data type.\nlead-to-cash-data.json contains the same records and settings in a machine-readable format.\ndocuments/ contains uploaded quote documents and receipts in their original formats.\n\nOperational encrypted fields have been decrypted. Sign-in sessions, blind indexes, encryption keys, passwords and API tokens are excluded for security, and any secret stored inside another setting is replaced with [redacted].\nStore this export securely because it contains personal and financial data.\n";
 	}
 }

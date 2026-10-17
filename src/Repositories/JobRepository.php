@@ -350,6 +350,13 @@ final class JobRepository {
 			array( 'status' => $data['columns']['status'], 'responsible_user_ids' => $responsibleIds ),
 			$userId
 		);
+		// Only when the status actually moved. Saving a job without touching its
+		// status must not look like progress to anyone listening.
+		$previousStatus = (string) ( $raw['status'] ?? '' );
+		$currentStatus  = (string) $data['columns']['status'];
+		if ( $previousStatus !== $currentStatus ) {
+			do_action( 'nimble_ltc_job_status_changed', (int) $raw['id'], $previousStatus, $currentStatus, $userId );
+		}
 
 		return $this->get( $publicId );
 	}

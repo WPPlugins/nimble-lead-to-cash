@@ -468,6 +468,10 @@ final class LeadActionRepository {
 				array( 'from' => $oldStatus, 'to' => $newStatus, 'reason' => 'latest_action' ),
 				$userId
 			);
+			// Derived from the newest action rather than chosen by anyone. It can
+			// never produce quote_sent, which is frozen above, but a listener on
+			// other statuses must still hear it.
+			do_action( 'nimble_ltc_lead_status_changed', $leadId, $oldStatus, $newStatus, $userId );
 		}
 	}
 

@@ -41,7 +41,7 @@ final class ContactPii {
 	 * @return list<string>
 	 */
 	public static function fields(): array {
-		$fields = array( 'customer_type', 'name', 'company_name', 'cvr', 'contact_person', 'email', 'phone' );
+		$fields = array( 'customer_type', 'name', 'company_name', 'cvr', 'contact_person', 'email', 'phone', 'sms_consent', 'sms_consent_at' );
 		foreach ( self::ADDRESS_GROUPS as $prefix => $composed ) {
 			$fields[] = $composed;
 			$fields[] = $prefix . '_street';
@@ -86,6 +86,8 @@ final class ContactPii {
 			'contact_person' => $type === self::TYPE_COMPANY ? $contactPerson : '',
 			'email'          => sanitize_email( (string) ( $data['email'] ?? '' ) ),
 			'phone'          => sanitize_text_field( (string) ( $data['phone'] ?? '' ) ),
+			'sms_consent'    => self::normalizeSmsConsent( $data['sms_consent'] ?? null ),
+			'sms_consent_at' => sanitize_text_field( (string) ( $data['sms_consent_at'] ?? '' ) ),
 		);
 
 		foreach ( self::ADDRESS_GROUPS as $prefix => $composed ) {
@@ -120,6 +122,77 @@ final class ContactPii {
 	 * @param array<string,mixed> $data
 	 * @return array<string,string>
 	 */
+	public const SMS_CONSENT_NONE          = 'none';
+	public const SMS_CONSENT_TRANSACTIONAL = 'transactional';
+	public const SMS_CONSENT_ALL           = 'all';
+
+	/**
+	 * What this contact has agreed to receive by text message.
+	 *
+	 * A record written before the field existed has no value. It is read as
+	 * transactional, which is the decision taken on 14-10-2026: a reminder or a
+	 * status message about work the customer asked for is part of the agreement,
+	 * not marketing. Anything unrecognised reads as none, so a typo withdraws
+	 * permission rather than granting it.
+	 */
+	public static function normalizeSmsConsent( mixed $raw ): string {
+		if ( $raw === null || $raw === '' ) {
+			return self::SMS_CONSENT_TRANSACTIONAL;
+		}
+		$value = sanitize_key( (string) $raw );
+
+		return in_array( $value, array( self::SMS_CONSENT_NONE, self::SMS_CONSENT_TRANSACTIONAL, self::SMS_CONSENT_ALL ), true )
+			? $value
+			: self::SMS_CONSENT_NONE;
+	}
+
+	/**
+	 * A telephone number as a gateway needs it, or null when it cannot be read.
+	 *
+	 * The stored numbers are whatever someone typed: "12 34 56 78",
+	 * "0045 12345678", "+45 12 34 56 78" and "12345678" all sit in the same
+	 * column. This reads them; it deliberately does not write them back, because
+	 * rewriting a customer's own spelling on an unrelated save is a change
+	 * nobody asked for.
+	 *
+	 * Only the Danish default is implemented. A number that already carries a
+	 * country code is kept as it is, so a foreign number survives untouched.
+	 */
+	public static function normalizePhone( string $raw, string $defaultRegion = 'DK' ): ?string {
+		$trimmed = trim( $raw );
+		if ( $trimmed === '' ) {
+			return null;
+		}
+
+		$international = str_starts_with( $trimmed, '+' ) || str_starts_with( preg_replace( '/\D/', '', $trimmed ) ?? '', '00' );
+		$digits        = preg_replace( '/\D/', '', $trimmed ) ?? '';
+
+		if ( $digits === '' ) {
+			return null;
+		}
+		if ( str_starts_with( $digits, '00' ) ) {
+			$digits        = substr( $digits, 2 );
+			$international = true;
+		}
+
+		if ( $international ) {
+			// Between the shortest and longest numbers E.164 allows.
+			return strlen( $digits ) >= 8 && strlen( $digits ) <= 15 ? '+' . $digits : null;
+		}
+
+		if ( strtoupper( $defaultRegion ) !== 'DK' ) {
+			return null;
+		}
+
+		// A Danish number is eight digits. Ten beginning 45 is the country code
+		// written without a plus, which is common enough to accept.
+		if ( strlen( $digits ) === 10 && str_starts_with( $digits, '45' ) ) {
+			$digits = substr( $digits, 2 );
+		}
+
+		return strlen( $digits ) === 8 && $digits[0] !== '0' ? '+45' . $digits : null;
+	}
+
 	private static function normalizeAddress( array $data, string $prefix, string $composedKey ): array {
 		$street   = sanitize_text_field( (string) ( $data[ $prefix . '_street' ] ?? '' ) );
 		$postcode = sanitize_text_field( (string) ( $data[ $prefix . '_postcode' ] ?? '' ) );

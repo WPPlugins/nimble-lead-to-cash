@@ -135,7 +135,17 @@ final class LeadController {
 				)
 			);
 		} catch ( Throwable $exception ) {
-			$safe = array( 'At least one responsible user is required.', 'The responsible users could not be saved.' );
+			/*
+			 * A date the user typed is the user's mistake to see, not a 500
+			 * that tells them nothing. Both messages are constants on the
+			 * repository, so this list cannot drift from what it throws.
+			 */
+			$safe = array(
+				'At least one responsible user is required.',
+				'The responsible users could not be saved.',
+				LeadRepository::RECEIVED_AT_INVALID,
+				LeadRepository::RECEIVED_AT_FUTURE,
+			);
 			if ( in_array( $exception->getMessage(), $safe, true ) ) {
 				return new WP_Error( 'nimble_ltc_responsibility_invalid', $exception->getMessage(), array( 'status' => 400 ) );
 			}
@@ -158,7 +168,17 @@ final class LeadController {
 				? new WP_Error( 'nimble_ltc_not_found', 'The enquiry was not found.', array( 'status' => 404 ) )
 				: new WP_REST_Response( $lead );
 		} catch ( Throwable $exception ) {
-			$safe = array( 'At least one responsible user is required.', 'The responsible users could not be saved.' );
+			/*
+			 * A date the user typed is the user's mistake to see, not a 500
+			 * that tells them nothing. Both messages are constants on the
+			 * repository, so this list cannot drift from what it throws.
+			 */
+			$safe = array(
+				'At least one responsible user is required.',
+				'The responsible users could not be saved.',
+				LeadRepository::RECEIVED_AT_INVALID,
+				LeadRepository::RECEIVED_AT_FUTURE,
+			);
 			if ( in_array( $exception->getMessage(), $safe, true ) ) {
 				return new WP_Error( 'nimble_ltc_responsibility_invalid', $exception->getMessage(), array( 'status' => 400 ) );
 			}

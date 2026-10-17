@@ -15,6 +15,22 @@ use NimblePlugins\LeadToCash\Services\ReportMath;
 // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The only interpolated fragments are access-scope clauses built from integers: every value passes intval() and a >0 filter in AccessScope::sqlIn() and FiguresScope::clause(), and every column and alias is a literal at the call site. Values from a request are always bound with placeholders. See the invariant documented on those two methods.
 // phpcs:disable PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Same invariant: the interpolated fragments are integer-only access-scope clauses and table names from $wpdb->prefix, while every request value is bound. The placeholder counts are miscounted because the WHERE clause is assembled before prepare() sees it; the placeholders and their arguments are built together in the same function.
 final class ReportRepository {
+
+	/**
+	 * Which clock an enquiry is counted on.
+	 *
+	 * created_at is when the row was made; intake_received_at is when the
+	 * customer reached out. For everything arriving through the website the two
+	 * are the same moment, so nothing changes there. For an enquiry typed in
+	 * later they are not, and the week and month counts are asking about the
+	 * second one: an enquiry received in July and written down in October is a
+	 * July enquiry, and counting it in October takes it away from July as well
+	 * as adding it to October.
+	 *
+	 * Defined once. Five queries need it, and five copies of the same
+	 * expression is five chances for one of them to be forgotten.
+	 */
+	private const RECEIVED_AT = LeadRepository::RECEIVED_AT_SQL;
 	public function __construct( private readonly Crypto $crypto ) {}
 
 	/** @return array<string,mixed> */
@@ -36,16 +52,27 @@ final class ReportRepository {
 		// 'i.id': the exclusion lands inside a correlated subquery where both
 		// tables carry an id, so it says which one it means.
 		$jobValue = $this->jobValue( $credited->sqlExclusion( 'i.id' ) );
-		$leadRows = $wpdb->get_results( $wpdb->prepare( 'SELECT status,source,COUNT(*) count FROM %i WHERE company_id=1 AND created_at BETWEEN %s AND %s' . SalesScope::leadClause() . FiguresScope::clause() . ' GROUP BY status,source', $wpdb->prefix . 'nimble_ltc_leads', $start, $end ), ARRAY_A ) ?: array();
+		$leadRows = $wpdb->get_results( $wpdb->prepare( 'SELECT status,source,medium,COUNT(*) count FROM %i WHERE company_id=1 AND ' . self::RECEIVED_AT . ' BETWEEN %s AND %s' . SalesScope::leadClause() . FiguresScope::clause() . ' GROUP BY status,source,medium', $wpdb->prefix . 'nimble_ltc_leads', $start, $end ), ARRAY_A ) ?: array();
 		$quoteRows = $wpdb->get_results( $wpdb->prepare( 'SELECT status,COUNT(*) count,SUM(total_minor) total,SUM(subtotal_minor) subtotal FROM %i WHERE company_id=1 AND created_at BETWEEN %s AND %s' . FiguresScope::clause() . ' GROUP BY status', $wpdb->prefix . 'nimble_ltc_quotes', $start, $end ), ARRAY_A ) ?: array();
 		$invoiceRows = $wpdb->get_results( $wpdb->prepare( 'SELECT status,COUNT(*) count,SUM(total_minor) total,SUM(subtotal_minor) subtotal FROM %i WHERE company_id=1 AND created_at BETWEEN %s AND %s' . $notCredited . FiguresScope::clause() . ' GROUP BY status', $wpdb->prefix . 'nimble_ltc_invoices', $start, $end ), ARRAY_A ) ?: array();
 		$months = $wpdb->get_results( $wpdb->prepare( "SELECT DATE_FORMAT(COALESCE(paid_at,created_at),'%%Y-%%m') month,SUM(CASE WHEN status='paid' THEN total_minor ELSE 0 END) paid_minor,SUM(total_minor) invoiced_minor,SUM(CASE WHEN status='paid' THEN subtotal_minor ELSE 0 END) paid_subtotal_minor,SUM(subtotal_minor) invoiced_subtotal_minor FROM %i WHERE company_id=1 AND created_at BETWEEN %s AND %s " . $notCredited . FiguresScope::clause() . " GROUP BY month ORDER BY month", $wpdb->prefix . 'nimble_ltc_invoices', $start, $end ), ARRAY_A ) ?: array();
 		$paymentDays = (float) ( $wpdb->get_var( $wpdb->prepare( "SELECT AVG(TIMESTAMPDIFF(SECOND,booked_at,paid_at) / 86400.0) FROM %i WHERE company_id=1 AND status='paid' AND booked_at IS NOT NULL AND paid_at IS NOT NULL AND paid_at BETWEEN %s AND %s AND paid_at>=booked_at" . $notCredited . FiguresScope::clause(), $wpdb->prefix . 'nimble_ltc_invoices', $start, $end ) ) ?: 0 );
 
-		$sources=array(); $leadStatuses=array(); $leadTotal=0; $won=0; $lost=0;
+		$sources=array(); $channels=array(); $leadStatuses=array(); $leadTotal=0; $won=0; $lost=0;
 		foreach ( $leadRows as $row ) {
 			$count=(int)$row['count']; $leadTotal+=$count;
 			$sources[(string)$row['source']]=($sources[(string)$row['source']]??0)+$count;
+			/*
+			 * Og det samme talt med mediet ved siden af.
+			 *
+			 * Google giver elleve henvendelser - men betalte vi for dem? Kilden
+			 * alene kan ikke svare, og det er hele grunden til at mediet gemmes.
+			 * 'sources' bevares uroert, saa alt der laeser rapporten i dag
+			 * taeller praecis som foer.
+			 */
+			$medium=trim((string)($row['medium']??''));
+			$key=$medium===''?(string)$row['source']:(string)$row['source'].'|'.$medium;
+			$channels[$key]=($channels[$key]??0)+$count;
 			$leadStatuses[(string)$row['status']]=($leadStatuses[(string)$row['status']]??0)+$count;
 			if($row['status']==='won'){$won+=$count;} if($row['status']==='lost'){$lost+=$count;}
 		}
@@ -88,7 +115,7 @@ final class ReportRepository {
 				'job_expected_ex_vat_minor'=>$jobValue['expected_ex_vat_minor'],
 				'job_expected_count'=>$jobValue['expected_count'],
 			),
-			'lead_statuses'=>$leadStatuses,'sources'=>$sources,'quotes'=>$quotes['by_status'],'invoices'=>$invoices['by_status'],
+			'lead_statuses'=>$leadStatuses,'sources'=>$sources,'channels'=>$channels,'quotes'=>$quotes['by_status'],'invoices'=>$invoices['by_status'],
 			// Both bases are sent. The report reads the VAT-exclusive one - VAT is
 			// collected on the state's behalf and is not turnover - while the
 			// inclusive figures stay for anything that needs what was actually
@@ -613,7 +640,7 @@ final class ReportRepository {
 		$table = $wpdb->prefix . 'nimble_ltc_leads';
 
 		$rows = $wpdb->get_results(
-			$wpdb->prepare( 'SELECT YEARWEEK(created_at,3) yw, COUNT(*) count FROM %i WHERE company_id=1' . SalesScope::leadClause() . FiguresScope::clause() . ' GROUP BY yw', $table ),
+			$wpdb->prepare( 'SELECT YEARWEEK(' . self::RECEIVED_AT . ',3) yw, COUNT(*) count FROM %i WHERE company_id=1' . SalesScope::leadClause() . FiguresScope::clause() . ' GROUP BY yw', $table ),
 			ARRAY_A
 		) ?: array();
 
@@ -622,7 +649,7 @@ final class ReportRepository {
 			$counts[ (int) $row['yw'] ] = (int) $row['count'];
 		}
 
-		$firstLead = (string) $wpdb->get_var( $wpdb->prepare( 'SELECT MIN(created_at) FROM %i WHERE company_id=1' . SalesScope::leadClause() . FiguresScope::clause(), $table ) );
+		$firstLead = (string) $wpdb->get_var( $wpdb->prepare( 'SELECT MIN(' . self::RECEIVED_AT . ') FROM %i WHERE company_id=1' . SalesScope::leadClause() . FiguresScope::clause(), $table ) );
 		if ( 1 !== preg_match( '/^\d{4}-\d{2}-\d{2}/', $firstLead ) ) {
 			return array( 'weeks' => array(), 'truncated' => false, 'total_weeks' => 0, 'average' => null, 'median' => null, 'complete' => 0, 'from' => '', 'to' => '' );
 		}
@@ -688,7 +715,7 @@ final class ReportRepository {
 	private function enquiryRate( string $from, string $to, string $start, string $end ): array {
 		global $wpdb;
 
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT DATE_FORMAT(created_at,'%%Y-%%m') month,COUNT(*) count FROM %i WHERE company_id=1 AND created_at BETWEEN %s AND %s" . SalesScope::leadClause() . FiguresScope::clause() . ' GROUP BY month', $wpdb->prefix . 'nimble_ltc_leads', $start, $end ), ARRAY_A ) ?: array();
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT DATE_FORMAT(" . self::RECEIVED_AT . ",'%%Y-%%m') month,COUNT(*) count FROM %i WHERE company_id=1 AND " . self::RECEIVED_AT . " BETWEEN %s AND %s" . SalesScope::leadClause() . FiguresScope::clause() . ' GROUP BY month', $wpdb->prefix . 'nimble_ltc_leads', $start, $end ), ARRAY_A ) ?: array();
 		$counts = array();
 		foreach ( $rows as $row ) { $counts[ (string) $row['month'] ] = (int) $row['count']; }
 
@@ -700,7 +727,7 @@ final class ReportRepository {
 		 * produce anything: nine such months turn eleven enquiries a month into
 		 * three.
 		 */
-		$firstLead = (string) $wpdb->get_var( $wpdb->prepare( 'SELECT MIN(created_at) FROM %i WHERE company_id=1' . SalesScope::leadClause() . FiguresScope::clause(), $wpdb->prefix . 'nimble_ltc_leads' ) );
+		$firstLead = (string) $wpdb->get_var( $wpdb->prepare( 'SELECT MIN(' . self::RECEIVED_AT . ') FROM %i WHERE company_id=1' . SalesScope::leadClause() . FiguresScope::clause(), $wpdb->prefix . 'nimble_ltc_leads' ) );
 		$firstDay  = 1 === preg_match( '/^\d{4}-\d{2}-\d{2}/', $firstLead ) ? substr( $firstLead, 0, 10 ) : '';
 		$clamped   = '' !== $firstDay && $firstDay > $from;
 		$effectiveFrom = $clamped ? $firstDay : $from;

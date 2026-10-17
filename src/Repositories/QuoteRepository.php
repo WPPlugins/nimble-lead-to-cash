@@ -188,6 +188,9 @@ final class QuoteRepository {
 				),
 				$userId
 			);
+			// The same signal as a hand-set status: a listener must not have to
+			// know whether a person or the quote flow moved the enquiry.
+			do_action( 'nimble_ltc_lead_status_changed', $leadId, $current, $target, $userId );
 		}
 	}
 

@@ -1112,6 +1112,42 @@ final class Installer {
             KEY sent_at (sent_at)
         ) {$charset};";
 
+		/*
+		 * What left the building on a channel that costs money per message.
+		 *
+		 * The number is kept as a blind index and never in clear text, and the
+		 * message body is not stored at all - only which template was used and the
+		 * values put into it, encrypted. idempotency_key is unique: a hook that
+		 * fires twice cannot send twice, and that is the whole point of the row.
+		 */
+		$queries[] = "CREATE TABLE {$prefix}outbound_messages (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            public_id char(36) NOT NULL,
+            company_id bigint(20) unsigned NOT NULL DEFAULT 1,
+            channel varchar(20) NOT NULL DEFAULT 'sms',
+            contact_id bigint(20) unsigned NOT NULL,
+            entity_type varchar(20) NOT NULL DEFAULT '',
+            entity_id bigint(20) unsigned DEFAULT NULL,
+            template varchar(40) NOT NULL,
+            recipient_bidx char(64) NOT NULL,
+            values_cipher longtext NOT NULL,
+            provider varchar(40) NOT NULL DEFAULT '',
+            provider_message_id varchar(190) DEFAULT NULL,
+            status varchar(20) NOT NULL DEFAULT 'pending',
+            error_code varchar(60) DEFAULT NULL,
+            segments tinyint(3) unsigned NOT NULL DEFAULT 0,
+            idempotency_key char(64) NOT NULL,
+            created_at datetime NOT NULL,
+            sent_at datetime DEFAULT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY public_id (public_id),
+            UNIQUE KEY idempotency_key (idempotency_key),
+            KEY contact_id (contact_id),
+            KEY entity (entity_type,entity_id),
+            KEY company_status (company_id,status),
+            KEY template_created (template,created_at)
+        ) {$charset};";
+
 		$queries[] = "CREATE TABLE {$prefix}accounting_exports (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             public_id char(36) NOT NULL,

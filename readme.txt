@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.25
+Stable tag: 1.37.28
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -154,6 +154,13 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.28 =
+* Henvendelser tælles nu på hvornår de kom ind, ikke på hvornår de blev
+  skrevet ned. En henvendelse fra juli, der først tastes ind i oktober,
+  hørte til oktober i rapporten - så juli mistede den, og oktober fik en
+  for meget. Feltet "Modtaget" på henvendelsen afgør det, og rapporten,
+  ugetællingen og begge lister regner nu på det samme.
 
 = 1.37.25 =
 * Gennemført én regel i rapporten: det realiserede vinder altid. Er der
