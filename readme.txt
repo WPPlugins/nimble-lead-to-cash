@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.28
+Stable tag: 1.37.29
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -154,6 +154,14 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.29 =
+* Tabellen til udgaaende beskeder bliver nu faktisk oprettet naar en
+  eksisterende installation opdaterer. Tabellen kom med i 1.37.28, men
+  skemaversionen blev staaende paa 0.9.2, og opgraderingen koerer kun
+  skematrinnet naar den vaerdi aendrer sig. En ny installation fik tabellen,
+  en opdateret gjorde ikke - og fejlen kunne kun ses paa et site der havde
+  pluginnet i forvejen.
 
 = 1.37.28 =
 * Henvendelser tælles nu på hvornår de kom ind, ikke på hvornår de blev
