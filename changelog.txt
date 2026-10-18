@@ -1,3 +1,10 @@
+= 1.37.30 =
+* Appen svarede "No route was found matching the URL and request method." paa
+  naesten alle sider, hvis sitet ikke bruger paene permalinks. REST-roden er saa
+  index.php?rest_route=..., hvor ruten ligger inde i en parameter, og appen
+  haengte sine egne parametre paa med ? i stedet for &. Hele halen blev en del af
+  rutenavnet. Kald uden parametre gik igennem, saa appen virkede halvt.
+
 Nimble Lead to Cash - full changelog
 ====================================
 

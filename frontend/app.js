@@ -71,6 +71,37 @@ const API = String(config.apiBase || "/wp-json/nimble-ltc/v1").replace(
   /\/+$/,
   "",
 );
+
+/*
+ * Saet en REST-sti sammen med API-roden - ogsaa naar roden selv er en
+ * forespoergselsstreng.
+ *
+ * rest_url() giver "https://site/wp-json/nimble-ltc/v1" paa et site med paene
+ * permalinks, men "https://site/index.php?rest_route=/nimble-ltc/v1" naar
+ * permalinks staar paa Plain. I det andet tilfaelde ligger ruten *inde i* en
+ * parameter, og saa maa alt efter den haenges paa med & - ikke med ?.
+ *
+ * Foer blev stien bare limet paa, saa "/customers?per_page=250" gav
+ * "...rest_route=/nimble-ltc/v1/customers?per_page=250". Et ? adskiller ikke
+ * noget inde i en forespoergselsstreng, saa hele halen blev en del af
+ * rutenavnet, WordPress fandt ingen rute ved det navn og svarede 404
+ * "No route was found matching the URL and request method."
+ *
+ * Det ramte praecis de kald der baerer parametre - lister, filtre, datoer -
+ * mens kald uden parametre gik igennem. Derfor saa appen ud til at virke
+ * halvt. Maalt paa customer1: /accounting (ingen parametre) naaede frem og
+ * svarede 422, mens /reports?from=... og /calendar?from=... gav 404.
+ */
+const API_ROUTE_IS_PARAM = /[?&]rest_route=/.test(API);
+
+function apiUrl(path) {
+  const raw = String(path);
+  const cut = raw.indexOf("?");
+  const route = cut === -1 ? raw : raw.slice(0, cut);
+  const query = cut === -1 ? "" : raw.slice(cut + 1);
+  if (!query) return API + route;
+  return API + route + (API_ROUTE_IS_PARAM ? "&" : "?") + query;
+}
 const DOCUMENT_BASE = String(
   config.documentBase || "/nimble-ltc/invoices",
 ).replace(/\/+$/, "");
@@ -181,7 +212,7 @@ function isCsrfFailure(response, data) {
 async function refreshSecuritySession() {
   const token = getCsrfToken();
   const headers = token ? { "X-Nimble-LTC-CSRF": token } : {};
-  const response = await fetch(`${API}/auth/me`, {
+  const response = await fetch(apiUrl("/auth/me"), {
     method: "GET",
     credentials: "include",
     cache: "no-store",
@@ -423,7 +454,7 @@ async function request(path, options = {}) {
         Math.max(1000, Number(timeoutMs) || 30000),
       );
       try {
-        response = await fetch(`${API}${path}`, {
+        response = await fetch(apiUrl(path), {
           credentials: "include",
           cache: method === "GET" ? "no-store" : "default",
           ...fetchOptions,
