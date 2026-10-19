@@ -1,3 +1,9 @@
+= 1.37.31 =
+* En besked paa pluginnets egne skaermbilleder fortaeller at Pro findes, og linker
+  til produktsiden. Den vises kun dér - ikke paa Kontrolpanelet, Indlaeg eller
+  Plugins - den tier helt naar Pro-tillaegget koerer, og den kan lukkes med X'et.
+  Lukningen gemmes pr. bruger og gaelder derefter.
+
 = 1.37.30 =
 * Appen svarede "No route was found matching the URL and request method." paa
   naesten alle sider, hvis sitet ikke bruger paene permalinks. REST-roden er saa

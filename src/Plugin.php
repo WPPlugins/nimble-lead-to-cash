@@ -6,6 +6,7 @@ namespace NimblePlugins\LeadToCash;
 
 use NimblePlugins\LeadToCash\Admin\AdminAssets;
 use NimblePlugins\LeadToCash\Admin\AdminPage;
+use NimblePlugins\LeadToCash\Admin\ProNotice;
 use NimblePlugins\LeadToCash\Admin\UsersPage;
 use NimblePlugins\LeadToCash\Auth\SessionService;
 use NimblePlugins\LeadToCash\Database\Installer;
@@ -79,6 +80,13 @@ final class Plugin {
 		Installer::maybeUpgrade();
 		( new AdminAssets() )->register();
 		add_action( 'admin_menu', array( new AdminPage(), 'register' ) );
+
+		/*
+		 * Det eneste salgsfremstoed i den gratis pakke. Kun paa Lead to Cashs
+		 * egne skaerme, kan lukkes, og lukket betyder lukket. Den tier helt,
+		 * naar Pro-tillaegget er aktivt.
+		 */
+		( new ProNotice() )->register();
 		add_action( 'admin_menu', array( new UsersPage(), 'register' ) );
 
 		$crypto    = new Crypto();
