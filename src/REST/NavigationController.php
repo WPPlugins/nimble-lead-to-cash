@@ -8,6 +8,8 @@ namespace NimblePlugins\LeadToCash\REST;
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Navigation counters intentionally reflect current plugin-owned table state.
 use NimblePlugins\LeadToCash\Auth\AccessScope;
 use NimblePlugins\LeadToCash\Auth\SessionService;
+use NimblePlugins\LeadToCash\Services\CreditedInvoices;
+use NimblePlugins\LeadToCash\Services\Crypto;
 use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -94,13 +96,30 @@ final class NavigationController {
 		$nowUtc        = current_time( 'mysql', true );
 		$todayLocal    = wp_date( 'Y-m-d', null, wp_timezone() );
 
+		/*
+		 * The invoice counter must mean the same thing as the word next to it.
+		 *
+		 * It said "overdue" but asked a wider question, and the badge drifted
+		 * away from the list it links to in two ways. An invoice cancelled in
+		 * full by a credit note keeps status 'sent' - closeIfSettledByCredit()
+		 * only closes one that was also part paid - so it kept a due date that
+		 * went by, and the badge chased a claim that no longer exists. And
+		 * due_date<=today counts an invoice due today, while the list gives the
+		 * customer the day out.
+		 *
+		 * Both are settled here the way the dashboard, the payment reminders
+		 * and the dunning plan already settle them: leave the credited out, and
+		 * overdue starts the day after.
+		 */
+		$notCredited = ( new CreditedInvoices( new Crypto() ) )->sqlExclusion();
+
 		$counts = $wpdb->get_row(
 			$wpdb->prepare(
 				"SELECT
 				 (SELECT COUNT(*) FROM %i WHERE company_id=1 AND status='new' AND archived_at IS NULL) AS enquiries,
 				 (SELECT COUNT(*) FROM %i WHERE company_id=1 AND status='won' AND archived_at IS NULL AND won_at IS NOT NULL AND won_at>%s) AS customers,
 				 (SELECT COUNT(*) FROM %i WHERE company_id=1 AND status IN ('planned','in_progress','waiting') AND due_at IS NOT NULL AND due_at<=%s) AS jobs,
-				 (SELECT COUNT(*) FROM %i WHERE company_id=1 AND status IN ('finalized','booked','sent') AND due_date IS NOT NULL AND due_date<=%s) AS invoices,
+				 (SELECT COUNT(*) FROM %i WHERE company_id=1 AND status='sent' AND due_date IS NOT NULL AND due_date<%s{$notCredited}) AS invoices,
 				 (SELECT COUNT(*) FROM %i WHERE company_id=1 AND status='completed' AND COALESCE(completed_at,updated_at)>%s) AS completed",
 				$wpdb->prefix . 'nimble_ltc_leads',
 				$wpdb->prefix . 'nimble_ltc_leads',

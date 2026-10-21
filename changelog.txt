@@ -1,3 +1,46 @@
+= 1.37.36 =
+* Mærkater som "E-mail" bryder ikke laengere midt over. Bindestregen var et
+  lovligt sted at bryde, saa en smal kolonne delte pillen i "E-" og "mail".
+* Hjaelpeteksten under Betalingsoplysninger stod paa engelsk i en dansk
+  graenseflade. Den er nu i oversaettelseskataloget som alle de andre.
+
+= 1.37.35 =
+* Etiketten for skatte-id laeses fra den oekonomiske profil, ikke fra
+  sprogvalget. Vaerdien ligger under config.economic; laest fra toppen, som
+  foerste forsoeg gjorde, faldt den tavst tilbage paa sproget - hvilket saa
+  rigtigt ud i begge de oplagte tilfaelde og ville have vaeret forkert i
+  ethvert blandet.
+* Annullér i bekraeftelsesdialogen er daempet. Alle knapper i appen baerer
+  samme blaa gradient, saa den sikre udvej laeste som hovedhandlingen.
+* Badgen ved Fakturaer taeller nu det samme som ordet ved siden af. Den sagde
+  "over forfald", men talte ogsaa fakturaer, der var annulleret i fuld af en
+  kreditnota - de bliver staaende som sendt, naar der aldrig blev betalt noget
+  paa dem - og fakturaer, der forfalder i dag. Kunden faar dagen ud, og en
+  krediteret faktura er et doedt krav. Hovedsiden, betalingspaamindelserne og
+  rykkerplanen gjorde det rigtigt i forvejen; badgen var den sidste.
+* Faerdiggoer faktura spoerger nu inde i appen i stedet for i browserens egen
+  systemboks. Den kunne ikke styles, baerer vaertsnavnet og ligner paa en
+  telefon en advarsel fra et helt andet sted.
+* Indstillinger kunne ikke gemmes, naar et paakraevet felt paa en anden fane
+  var tomt. Browseren naegtede at indsende, proevede at saette markoeren i et
+  skjult felt, kunne ikke, og sagde det kun i konsollen. Paa en ny
+  installation gjorde det firmaoplysninger umulige at gemme - og bagefter
+  klagede faerdiggoerelsen over, at de manglede. "Paakraevet" foelger nu den
+  fane, man kan se.
+* Manglende firmaoplysninger siges nu paa kladden, foer fakturaen skrives, og
+  med en knap til hvert felt der mangler. Felterne ligger paa to forskellige
+  faner, og beskeden pegede ingen steder hen.
+* Feltet CVR hedder nu Tax ID, naar sproget ikke er dansk. Navnet kom fra den
+  oekonomiske profil i forvejen - fakturaens PDF brugte det - kun
+  indstillingsfeltet havde sit eget, haardkodede ord.
+* Betalingsoplysninger har faaet en forklaring. Felterne omkring det havde en.
+* Et klik paa en notifikation aabner nu den post, den handler om. Den sendte
+  til listen, og listen beholder det statusfilter, der sidst blev brugt - saa
+  en besked om en sendt faktura kunne lande paa en liste filtreret til betalt,
+  hvor fakturaen slet ikke stod. Posten har altid baaret sit eget id med;
+  ingen brugte det. Notifikationer om kalender og kvitteringer hoerer til Pro,
+  og uden Pro skete der ingenting ved et klik - nu siges det.
+
 = 1.37.31 =
 * En besked paa pluginnets egne skaermbilleder fortaeller at Pro findes, og linker
   til produktsiden. Den vises kun dér - ikke paa Kontrolpanelet, Indlaeg eller

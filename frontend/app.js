@@ -2443,7 +2443,7 @@ function renderNotifications(unread) {
   $("#notification-list").innerHTML = notifications
     .map(
       (n) =>
-        `<div class="notification-row"><button type="button" class="notification-item${n.read ? " is-read" : ""}" data-key="${n.key}" data-view="${n.view}"><span class="notification-dot"></span><span><strong>${escapeHtml(tr(n.title))}</strong><small>${escapeHtml(formatDateTime(n.due_at))}</small></span></button><button type="button" class="notification-dismiss" data-key="${n.key}" aria-label="${escapeHtml(tr("Clear notification"))}" title="${escapeHtml(tr("Clear notification"))}">×</button></div>`,
+        `<div class="notification-row"><button type="button" class="notification-item${n.read ? " is-read" : ""}" data-key="${n.key}" data-view="${n.view}" data-entity="${escapeHtml(String(n.entity_id || ""))}"><span class="notification-dot"></span><span><strong>${escapeHtml(tr(n.title))}</strong><small>${escapeHtml(formatDateTime(n.due_at))}</small></span></button><button type="button" class="notification-dismiss" data-key="${n.key}" aria-label="${escapeHtml(tr("Clear notification"))}" title="${escapeHtml(tr("Clear notification"))}">×</button></div>`,
     )
     .join("");
   $("#notification-empty").hidden = notifications.length > 0;
@@ -2955,6 +2955,7 @@ function activateSettingsPanel(name) {
   if (globalSaveActions) globalSaveActions.hidden = ['backup', 'access'].includes(panel);
   const layout = $('#settings-form');
   if (layout) layout.classList.toggle('settings-layout--documents', panel === 'documents');
+  syncSettingsRequired();
 }
 
 function renderTermsDocument() {
@@ -3095,6 +3096,15 @@ async function loadSettings() {
 function fillSettingsForm(settings) {
   const form = $("#settings-form");
   if (!form) return;
+  /*
+   * "CVR" is a Danish word on an English screen. The economic profile has
+   * always known what the tax identifier is called here - the invoice PDF
+   * prints it from the same value - so the field that asks for it uses the
+   * same word instead of a second, hard-coded one.
+   */
+  form.querySelectorAll("[data-tax-id-label]").forEach((label) => {
+    label.textContent = taxIdLabel();
+  });
   fillCountrySelects(form);
   const defaultResponsible = form.elements.namedItem("default_responsible_user_id");
   if (defaultResponsible) {
@@ -3726,6 +3736,221 @@ function renderStats(serverStats = {}, expectedTotal = leads.length) {
         `<div class="stat"><span class="muted">${label}</span><strong>${value}</strong></div>`,
     )
     .join("");
+}
+
+/*
+ * What the tax identifier is called here.
+ *
+ * It belongs to the economic profile, not to the interface language: a Danish
+ * company with the app in English still has a CVR number, and the invoice PDF
+ * prints it that way. The value sits under config.economic - reading it from
+ * the top level, as the first attempt did, quietly fell back to the language
+ * instead, which happened to look right in both of the obvious cases and would
+ * have been wrong in every mixed one.
+ */
+function taxIdLabel() {
+  if (typeof config === "undefined" || !config) return localeText("Tax ID", "CVR");
+  const fromProfile = String(config.economic?.taxIdLabel || config.taxIdLabel || "").trim();
+  return fromProfile || localeText("Tax ID", "CVR");
+}
+
+/*
+ * Required travels with the panel you can see.
+ *
+ * The settings screen is one form with several tabs. Native validation does not
+ * care that a field is on a tab you are not looking at: one empty required
+ * textarea on the invoice tab - payment details, empty on every new
+ * installation - stopped Save on the company tab from doing anything at all.
+ * The browser refused to submit, tried to put the cursor in a hidden field,
+ * could not, and said so only in the console:
+ *
+ *   An invalid form control with name='payment_text' is not focusable.
+ *
+ * No submit event, no save, no message. And then finalising an invoice
+ * complained that the company details were missing, because they never got
+ * saved. Required is therefore applied to the visible panel only. The values on
+ * the other panels still travel with the request, unchanged, and the server
+ * remains the one that decides what an invoice needs.
+ */
+function syncSettingsRequired() {
+  const form = document.getElementById("settings-form");
+  if (!form) return;
+  form.querySelectorAll("[data-settings-panel] [required]").forEach((field) => {
+    field.dataset.requiredWhenVisible = "1";
+  });
+  form.querySelectorAll("[data-settings-panel] [data-required-when-visible]").forEach((field) => {
+    const panel = field.closest("[data-settings-panel]");
+    field.required = Boolean(panel) && !panel.hidden;
+  });
+}
+
+/*
+ * The company details an invoice cannot be finalised without.
+ *
+ * The server owns this rule - CompanySettings::missingForInvoice() - and still
+ * does: it is what refuses the finalisation. This list exists so the app can
+ * say it earlier and point at the field, instead of letting someone fill in a
+ * whole invoice first and then meet a sentence naming settings they have to go
+ * and find. Keep the two in step.
+ */
+const COMPANY_FIELDS_FOR_INVOICE = [
+  { name: "legal_name", panel: "general", label: () => localeText("Legal company name", "Juridisk firmanavn") },
+  { name: "cvr", panel: "general", label: () => taxIdLabel() },
+  { name: "address", panel: "general", label: () => localeText("Company address", "Firmaadresse") },
+  { name: "email", panel: "general", label: () => localeText("Email", "E-mail") },
+  { name: "payment_text", panel: "documents", label: () => localeText("Payment details", "Betalingsoplysninger") },
+];
+
+function missingCompanyFieldsForInvoice() {
+  return COMPANY_FIELDS_FOR_INVOICE.filter(
+    (field) => String(companySettings?.[field.name] || "").trim() === "",
+  );
+}
+
+/* Take the reader to the field itself, open the right tab on the way. */
+function goToSettingsField(name, panel = "general") {
+  const dialog = document.getElementById("invoice-dialog");
+  if (dialog?.open) dialog.close();
+  setView("settings");
+  activateSettingsPanel(panel);
+  const field = document.querySelector(`#settings-form [name="${name}"]`);
+  if (!field) return;
+  window.setTimeout(() => {
+    field.scrollIntoView({ block: "center", behavior: "smooth" });
+    try { field.focus({ preventScroll: true }); } catch (_) { field.focus(); }
+    field.classList.add("is-flagged");
+    window.setTimeout(() => field.classList.remove("is-flagged"), 2600);
+  }, 60);
+}
+
+/*
+ * Says what is missing, and offers to go there.
+ *
+ * Shown on a draft before anyone presses Finalise, and again if the server
+ * refuses the finalisation for the same reason.
+ */
+function renderCompanyGapNotice() {
+  const target = document.getElementById("invoice-error");
+  if (!target) return false;
+  const missing = missingCompanyFieldsForInvoice();
+  if (missing.length === 0) return false;
+  target.replaceChildren();
+  const intro = document.createElement("p");
+  intro.className = "invoice-gap-intro";
+  intro.textContent = localeText(
+    "The invoice cannot be finalised until the company details are complete:",
+    "Fakturaen kan ikke færdiggøres, før firmaoplysningerne er udfyldt:",
+  );
+  target.appendChild(intro);
+  const actions = document.createElement("div");
+  actions.className = "invoice-gap-actions";
+  missing.forEach((field) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "secondary compact";
+    button.textContent = field.label();
+    button.addEventListener("click", () => goToSettingsField(field.name, field.panel));
+    actions.appendChild(button);
+  });
+  target.appendChild(actions);
+  target.hidden = false;
+  return true;
+}
+
+/*
+ * The browser's own confirm() is a system box. It carries the hostname, it
+ * cannot be styled, it stops the page dead, and on a phone it reads like a
+ * warning from somewhere else entirely. Finalising an invoice is a decision
+ * taken inside the app, so the app is where it is asked.
+ *
+ * Escape and the backdrop both mean no: returnValue stays empty, and a question
+ * nobody answered must never be read as a yes.
+ */
+function confirmDialog({ title, message, confirmLabel, cancelLabel, tone = "primary" } = {}) {
+  return new Promise((resolve) => {
+    let dialog = document.getElementById("ltc-confirm-dialog");
+    if (!dialog) {
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        '<dialog id="ltc-confirm-dialog" class="ltc-confirm-dialog" aria-labelledby="ltc-confirm-title">' +
+          '<form method="dialog" class="ltc-confirm-body">' +
+          '<h2 id="ltc-confirm-title"></h2>' +
+          '<p class="ltc-confirm-message"></p>' +
+          '<div class="ltc-confirm-actions">' +
+          '<button type="submit" value="cancel" class="secondary" data-confirm-cancel></button>' +
+          '<button type="submit" value="confirm" class="primary" data-confirm-ok></button>' +
+          "</div></form></dialog>",
+      );
+      dialog = document.getElementById("ltc-confirm-dialog");
+    }
+    dialog.querySelector("#ltc-confirm-title").textContent = title || localeText("Confirm", "Bekræft");
+    dialog.querySelector(".ltc-confirm-message").textContent = message || "";
+    const ok = dialog.querySelector("[data-confirm-ok]");
+    const cancel = dialog.querySelector("[data-confirm-cancel]");
+    ok.textContent = confirmLabel || localeText("Continue", "Fortsæt");
+    cancel.textContent = cancelLabel || localeText("Cancel", "Annullér");
+    ok.classList.toggle("danger", tone === "danger");
+    dialog.returnValue = "";
+    /*
+     * Do not wait for the close event alone.
+     *
+     * A dialog form closes the dialog by itself and sets returnValue, and the
+     * close event is supposed to follow. Measured here, it does not always
+     * arrive - the box shut, returnValue read "confirm", and no event came.
+     * A promise that never settles would leave the button doing nothing at
+     * all, which is worse than the system box it replaced. Whichever of the
+     * three signals arrives first answers the question, and only once.
+     */
+    const form = dialog.querySelector("form");
+    let settled = false;
+    /*
+     * The attribute is the truth. Events can be missed; "open" cannot: the
+     * dialog carries it while it is up and loses it when it goes, whichever
+     * way it was closed - button, Escape, or code elsewhere closing it.
+     */
+    const observer = new MutationObserver(() => {
+      if (!dialog.open) finish(dialog.returnValue === "confirm");
+    });
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      observer.disconnect();
+      form.removeEventListener("submit", onSubmit);
+      dialog.removeEventListener("cancel", onCancel);
+      dialog.removeEventListener("close", onClose);
+      resolve(value);
+    };
+    const onSubmit = (event) => finish((event.submitter?.value || dialog.returnValue) === "confirm");
+    const onCancel = () => finish(false);
+    const onClose = () => finish(dialog.returnValue === "confirm");
+    form.addEventListener("submit", onSubmit);
+    dialog.addEventListener("cancel", onCancel);
+    dialog.addEventListener("close", onClose);
+    dialog.showModal();
+    observer.observe(dialog, { attributes: true, attributeFilter: ["open"] });
+    cancel.focus();
+  });
+}
+
+/*
+ * A notification is about one thing, so it opens that thing.
+ *
+ * Sending the reader to a list was half an answer, and in practice less: the
+ * list keeps whatever status filter was last used, so a notice about a sent
+ * invoice could land on a list filtered to paid, where that invoice is not
+ * shown at all. The record's own id travels with the notification and always
+ * has; nothing used it. The global search already knows how to open each kind.
+ */
+async function openNotificationTarget(view, entityId) {
+  if (!entityId) return;
+  try {
+    await openGlobalSearchResult(view, entityId);
+  } catch (exception) {
+    showToast(
+      exception?.message || localeText("The record could not be opened.", "Posten kunne ikke åbnes."),
+      "error",
+    );
+  }
 }
 
 function invoiceIsOverdue(invoice) {
@@ -6615,6 +6840,16 @@ async function openInvoice(publicId, prefetched = null, options = {}) {
     const invoice = await invoicePromise;
     await jobsPromise;
     fillInvoice(invoice, { jobsError });
+    /*
+     * Say it now, not after the invoice is written.
+     *
+     * The company details are checked when the invoice is finalised, and until
+     * then nothing mentioned them. Someone could fill in a whole invoice and
+     * only then be told that settings on two different tabs were missing.
+     */
+    if (String(invoice?.status || "") === "draft" && !invoice?.is_credit_note) {
+      renderCompanyGapNotice();
+    }
   } catch (exception) {
     $("#invoice-loading").textContent = exception.message;
   }
@@ -6996,7 +7231,16 @@ async function advanceInvoiceLifecycle() {
       return;
     }
     delete paymentDetails.amount_minor;
-  } else if (!window.confirm(confirmations[targetStatus] || localeText("Update invoice status?", "Opdatér fakturastatus?"))) {
+  } else if (
+    !(await confirmDialog({
+      title: localeText("Confirm", "Bekræft"),
+      message: confirmations[targetStatus] || localeText("Update invoice status?", "Opdatér fakturastatus?"),
+      confirmLabel:
+        targetStatus === "finalized"
+          ? localeText("Finalise invoice", "Færdiggør faktura")
+          : localeText("Continue", "Fortsæt"),
+    }))
+  ) {
     return;
   }
 
@@ -7048,9 +7292,22 @@ async function advanceInvoiceLifecycle() {
     } catch {
       // Preserve the original transition error when reconciliation is unavailable.
     }
-    error.textContent = exception.message;
-    error.hidden = false;
-    error.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    /*
+     * The server names the settings that are missing. A sentence is not
+     * enough when the fields sit on two different tabs of a screen the
+     * reader has not opened yet, so the same answer is given with a way to
+     * get there.
+     */
+    if (
+      String(exception?.message || "").startsWith("Company settings are incomplete.")
+      && renderCompanyGapNotice()
+    ) {
+      error.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    } else {
+      error.textContent = exception.message;
+      error.hidden = false;
+      error.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
   } finally {
     invoiceTransitionInProgress = false;
     configureInvoiceActions(activeInvoice || {});
@@ -9242,7 +9499,22 @@ $("#notification-list").addEventListener("click", async (event) => {
   notifications = data.items || [];
   renderNotifications(Number(data.unread || 0));
   $("#notification-panel").hidden = true;
-  setView(item.dataset.view);
+  const view = String(item.dataset.view || "");
+  /*
+   * calendar and receipts are Pro screens, and the notifications for them
+   * are produced whether or not Pro is active. setView() returns without a
+   * word when the section does not exist, which leaves a click that does
+   * nothing at all and no way to tell why.
+   */
+  if (!document.getElementById(`${view}-view`)) {
+    showToast(
+      localeText("That section is not part of this edition.", "Den sektion findes ikke i denne udgave."),
+      "error",
+    );
+    return;
+  }
+  setView(view);
+  await openNotificationTarget(view, String(item.dataset.entity || ""));
 });
 
 

@@ -234,6 +234,8 @@
     "Not stated": "Ikke angivet",
     "Default payment terms":
       "Standard betalingsbetingelser",
+    "Printed on every invoice exactly as written. Bank registration and account number, MobilePay number, IBAN — whatever the customer needs in order to pay you.":
+      "Står på hver faktura, præcis som du skriver det. Reg.- og kontonummer, MobilePay-nummer, IBAN — det kunden skal bruge for at kunne betale.",
     "Used for new invoices. Each invoice can be changed individually.":
       "Bruges p\u00e5 nye fakturaer. Hver faktura kan \u00e6ndres individuelt.",
     "Net cash":
