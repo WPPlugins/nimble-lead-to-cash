@@ -104,7 +104,7 @@ final class MileageIntegration {
 			do {
 				$result = $this->leads->list( $page, 100, null );
 				foreach ( (array) ( $result['items'] ?? array() ) as $lead ) {
-					if ( in_array( (string) ( $lead['status'] ?? '' ), array( 'won', 'lost' ), true ) ) {
+					if ( in_array( (string) ( $lead['status'] ?? '' ), LeadRepository::CLOSED_STATUSES, true ) ) {
 						continue;
 					}
 					if ( ! $this->isResponsible( $lead, $userId ) ) {
@@ -148,7 +148,7 @@ final class MileageIntegration {
 		$lead = $this->leads->getByPublicId( $publicId );
 		if (
 			$lead === array()
-			|| in_array( (string) ( $lead['status'] ?? '' ), array( 'won', 'lost' ), true )
+			|| in_array( (string) ( $lead['status'] ?? '' ), LeadRepository::CLOSED_STATUSES, true )
 			|| ! $this->isResponsible( $lead, $userId )
 		) {
 			return array();

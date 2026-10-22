@@ -57,6 +57,8 @@ const isStandaloneApp =
 document.documentElement.classList.toggle("is-standalone", isStandaloneApp);
 
 const config = window.NIMBLE_LTC_CONFIG || {};
+/* Vundet, tabt og ikke relevant: en henvendelse ingen skal foretage sig mere ved. */
+const LUKKEDE_STATUSSER = ["won", "lost", "not_relevant"];
 // Interface language = the user's personal frontend choice (uiLocale),
 // independent of the economic locale used for currency/VAT/documents.
 const uiLocale = String(config.uiLocale || config.economic?.locale || "en_US");
@@ -1149,6 +1151,7 @@ function auditValueLabel(value) {
       quote_sent: "Quote sent",
       won: "Won",
       lost: "Lost",
+      not_relevant: "Not relevant",
       draft: "Draft",
       sent: "Sent",
       accepted: "Accepted",
@@ -2542,6 +2545,7 @@ function labelForStatus(status) {
       quote_sent: localeText("Quote sent", "Tilbud sendt"),
       won: localeText("Won", "Vundet"),
       lost: localeText("Lost", "Tabt"),
+      not_relevant: localeText("Not relevant", "Ikke relevant"),
     }[normalizeStatus(status)] ||
     status ||
     localeText("New", "Ny")
@@ -2699,7 +2703,7 @@ async function loadDashboard(force = false) {
         lead_statuses: leadStats,
         invoice_statuses: invoiceStats,
         open_leads: leads.filter(
-          (lead) => !["won", "lost"].includes(normalizeStatus(lead.status)),
+          (lead) => !LUKKEDE_STATUSSER.includes(normalizeStatus(lead.status)),
         ).length,
         counts: {
           contacts: new Set(
@@ -4041,6 +4045,14 @@ function renderInvoiceStats(stats = {}) {
     [localeText("Overdue", "Over forfald"), overdue],
     ...(Number(stats.credited || 0) ? [[localeText("Credited", "Krediteret"), Number(stats.credited)]] : []),
     /*
+     * Credit notes are counted apart from the invoices. They have a status
+     * like any other document, but none of them is money anyone is waiting
+     * for, so they stay out of "Sendt" and are shown for what they are.
+     */
+    ...(Number(stats.credit_notes || 0)
+      ? [[localeText("Credit notes", "Kreditnotaer"), Number(stats.credit_notes)]]
+      : []),
+    /*
      * A credited invoice and the credit note that cancels it are a correction,
      * not turnover, so the pair leaves every amount here together - the same
      * rule the reports and the front page follow.
@@ -4252,7 +4264,7 @@ function filteredLeads() {
     // statusFilter is "archived", and only non-archived leads otherwise -
     // status matching below is skipped for the archived view accordingly.
     if (statusFilter !== "archived") {
-      if (statusFilter === "active" && ["won", "lost"].includes(status))
+      if (statusFilter === "active" && LUKKEDE_STATUSSER.includes(status))
         return false;
       if (
         !["active", "all"].includes(statusFilter) &&

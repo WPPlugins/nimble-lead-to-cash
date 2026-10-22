@@ -507,7 +507,7 @@ final class ContactRepository {
                  FROM %i c
                  LEFT JOIN (
                      SELECT contact_id,COUNT(*) AS lead_count,
-                            SUM(CASE WHEN status NOT IN ('won','lost') THEN 1 ELSE 0 END) AS open_lead_count,
+                            SUM(CASE WHEN status NOT IN (" . LeadRepository::closedSqlList() . ") THEN 1 ELSE 0 END) AS open_lead_count,
                             MAX(updated_at) AS latest_lead_at
                      FROM %i WHERE company_id=1 GROUP BY contact_id
                  ) l ON l.contact_id=c.id
@@ -549,7 +549,7 @@ final class ContactRepository {
                  FROM %i c
                  LEFT JOIN (
                      SELECT contact_id,COUNT(*) AS lead_count,
-                            SUM(CASE WHEN status NOT IN ('won','lost') THEN 1 ELSE 0 END) AS open_lead_count,
+                            SUM(CASE WHEN status NOT IN (" . LeadRepository::closedSqlList() . ") THEN 1 ELSE 0 END) AS open_lead_count,
                             MAX(updated_at) AS latest_lead_at
                      FROM %i WHERE company_id=1 GROUP BY contact_id
                  ) l ON l.contact_id=c.id

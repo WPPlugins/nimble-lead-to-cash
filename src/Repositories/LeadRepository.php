@@ -187,6 +187,31 @@ final class LeadRepository {
 		return $utc;
 	}
 
+	/**
+	 * Somebody looked, and this was never a customer.
+	 *
+	 * The man who thought we were the council, the enquiry from the other end
+	 * of the country, the supplier who rang the sales line. They were received
+	 * and answered like everything else, so they belong on the list - but
+	 * filing them as "lost" says we bid for the work and failed, and drags the
+	 * win rate down for work nobody ever had.
+	 */
+	public const STATUS_NOT_RELEVANT = 'not_relevant';
+
+	/**
+	 * An enquiry nobody has to do anything about any more.
+	 *
+	 * Used wherever the question is "is this still open?" - the counters above
+	 * the list, follow-up reminders, the mileage prompt, the morning briefing.
+	 * Quote statuses happen to share two of the words and are a different set.
+	 */
+	public const CLOSED_STATUSES = array( 'won', 'lost', self::STATUS_NOT_RELEVANT );
+
+	/** The same set written for an SQL IN (), already quoted. */
+	public static function closedSqlList(): string {
+		return "'" . implode( "','", array_map( 'esc_sql', self::CLOSED_STATUSES ) ) . "'";
+	}
+
 	public const STATUSES = array(
 		'new',
 		'contacted',
@@ -201,6 +226,7 @@ final class LeadRepository {
 		'quote_sent',
 		'won',
 		'lost',
+		self::STATUS_NOT_RELEVANT,
 	);
 
 	private readonly LeadActionRepository $actions;
@@ -584,7 +610,7 @@ final class LeadRepository {
 			 * the user's to set.
 			 */
 			$statusLeftAlone = $requestedStatus === (string) $existing['status'];
-			if ( $statusLeftAlone && ! in_array( $requestedStatus, array( 'won', 'lost', 'quote_sent' ), true ) ) {
+			if ( $statusLeftAlone && ! in_array( $requestedStatus, array_merge( self::CLOSED_STATUSES, array( 'quote_sent' ) ), true ) ) {
 				$derivedStatus = $this->actions->derivedStatusForLead( (int) $existing['id'] );
 				if ( $derivedStatus !== null ) {
 					$newStatus = $derivedStatus;

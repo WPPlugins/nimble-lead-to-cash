@@ -6,6 +6,7 @@ namespace NimblePlugins\LeadToCash\Database;
 
 
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Schema installation and migrations operate directly on plugin-owned tables; object caching is not applicable.
+use NimblePlugins\LeadToCash\Repositories\LeadRepository;
 use NimblePlugins\LeadToCash\Auth\AccessRole;
 use NimblePlugins\LeadToCash\Repositories\ResponsibilityRepository;
 use NimblePlugins\LeadToCash\Services\Crypto;
@@ -427,7 +428,7 @@ final class Installer {
 				 ),
 				 l.updated_at = l.updated_at
 				 WHERE l.company_id = 1
-				   AND l.status NOT IN ('won','lost','quote_sent')
+				   AND l.status NOT IN (" . LeadRepository::closedSqlList() . ",'quote_sent')
 				   AND EXISTS (
 				       SELECT 1 FROM %i x
 				       WHERE x.company_id = l.company_id AND x.lead_id = l.id

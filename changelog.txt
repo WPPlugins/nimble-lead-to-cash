@@ -1,3 +1,33 @@
+= 1.37.39 =
+* En kreditnota er ikke en faktura, der venter paa penge. Fakturalisten talte
+  kreditnotaerne med blandt de sendte: tre af dem fik "Sendt" til at staa paa
+  fem, mens to fakturaer faktisk var ude. En krediteret faktura havde laenge
+  haft sin egen rubrik, men selve kreditnotaen faldt igennem til sin
+  almindelige status - og en kreditnota er "sendt" som ethvert andet dokument.
+  Den har nu sin egen taelling, saa fliserne stadig svarer til raekkerne i
+  listen. Beloebene var rigtige i forvejen; de modregnede parret.
+
+= 1.37.37 =
+* Ny status **Ikke relevant**. Manden der troede vi var kommunen, henvendelsen
+  fra den anden ende af landet, leverandoeren der ringede paa salgsnummeret -
+  de skal modtages og besvares som alt andet, men at arkivere dem som "Tabt"
+  siger, at vi bod paa arbejdet og tabte. Det traekker vindprocenten ned for
+  arbejde, ingen nogensinde har haft. Den nye status lukker henvendelsen -
+  ingen opfoelgning, ikke "aaben" - og holdes ude af salgstallene.
+* Henvendelser taget af en maskine taeller foerst med, naar et menneske har
+  set paa dem. En AI-telefonbesked er et gaet paa hvad opkaldet handlede om,
+  og et gaet hoerer ikke hjemme i en konverteringsrate. Den staar ude af
+  salgstallene saa laenge status er "Ny", og taeller fra det oejeblik nogen
+  giver den en rigtig status - i den uge opkaldet kom, for det var da
+  telefonen ringede.
+* Og den mekanisme virkede slet ikke foer. Lead to Cash har haft filteret
+  nimble_ltc_non_sales_mediums siden tidligere, og telefonsvareren meldte sig
+  korrekt til det - men mediet gemmes gennem sanitize_key(), saa
+  "AI-telefonsvarer · ikke-salg" bliver til ai-telefonsvarerikke-salg.
+  Filteret sammenlignede den uberoerte tekst med den gemte, de moedte aldrig
+  hinanden, og alt det der skulle holdes ude blev talt med. Medierne
+  sammenlignes nu efter samme normalisering.
+
 = 1.37.36 =
 * Mærkater som "E-mail" bryder ikke laengere midt over. Bindestregen var et
   lovligt sted at bryde, saa en smal kolonne delte pillen i "E-" og "mail".

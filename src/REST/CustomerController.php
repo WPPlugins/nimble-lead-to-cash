@@ -236,7 +236,7 @@ final class CustomerController {
 				$payload = is_array( $event['payload'] ?? null ) ? $event['payload'] : array();
 				if ( (string) ( $event['event_type'] ?? '' ) === 'status_changed' && (string) ( $payload['to'] ?? '' ) === 'won' ) {
 					$candidate = sanitize_key( (string) ( $payload['from'] ?? '' ) );
-					if ( $candidate !== '' && ! in_array( $candidate, array( 'won', 'lost' ), true ) ) {
+					if ( $candidate !== '' && ! in_array( $candidate, LeadRepository::CLOSED_STATUSES, true ) ) {
 						$previousStatus = $candidate;
 					}
 					break;
@@ -374,7 +374,7 @@ final class CustomerController {
 			'summary'  => array(
 				'lead_count'        => count( $leads ),
 				'job_count'         => count( $jobs ),
-				'open_lead_count'   => count( array_filter( $leads, static fn ( array $lead ): bool => ! in_array( (string) ( $lead['status'] ?? '' ), array( 'won', 'lost' ), true ) ) ),
+				'open_lead_count'   => count( array_filter( $leads, static fn ( array $lead ): bool => ! in_array( (string) ( $lead['status'] ?? '' ), LeadRepository::CLOSED_STATUSES, true ) ) ),
 				'won_lead_count'    => count( array_filter( $leads, static fn ( array $lead ): bool => (string) ( $lead['status'] ?? '' ) === 'won' ) ),
 				'invoice_count'     => count( $invoices ),
 				'outstanding_minor'        => $outstanding,

@@ -237,15 +237,28 @@ final class InvoiceRepository {
 		$credited          = array_flip( ( new CreditedInvoices( $this->crypto ) )->ids() );
 		$stats['credited'] = 0;
 
+		/*
+		 * A credit note carries a status of its own - it is drafted, finalised
+		 * and sent like anything else - but it is not an invoice waiting for
+		 * money. Counted with the sent invoices it reads as outstanding work
+		 * that does not exist: three credit notes made "Sendt" say five when
+		 * two invoices were out. It gets its own count for the same reason a
+		 * fully credited invoice does, so the tiles still add up to the list.
+		 */
+		$stats['credit_notes'] = 0;
+
 		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
 			$status        = $this->normalizeStatus( (string) ( $row['status'] ?? 'draft' ) );
 			$row['status'] = $status;
 			$item             = $this->hydrate( $row, false );
-			$isCredited       = isset( $credited[ (int) ( $row['id'] ?? 0 ) ] ) && empty( $item['is_credit_note'] );
+			$isCreditNote     = ! empty( $item['is_credit_note'] );
+			$isCredited       = isset( $credited[ (int) ( $row['id'] ?? 0 ) ] ) && ! $isCreditNote;
 			$item['credited'] = $isCredited;
 			$items[]       = $item;
 			if ( $isCredited ) {
 				++$stats['credited'];
+			} elseif ( $isCreditNote ) {
+				++$stats['credit_notes'];
 			} elseif ( array_key_exists( $status, $stats ) ) {
 				++$stats[ $status ];
 			}
@@ -254,7 +267,7 @@ final class InvoiceRepository {
 			 * already has its credit taken off, so adding the credit note's
 			 * negative total as well would count it twice.
 			 */
-			if ( ! $isCredited && empty( $item['is_credit_note'] ) && in_array( $status, array( 'draft', 'finalized', 'sent' ), true ) ) {
+			if ( ! $isCredited && ! $isCreditNote && in_array( $status, array( 'draft', 'finalized', 'sent' ), true ) ) {
 				$stats['open_total_minor'] += (int) ( $status === 'draft' ? ( $row['total_minor'] ?? 0 ) : ( $item['outstanding_minor'] ?? $row['total_minor'] ?? 0 ) );
 			}
 		}

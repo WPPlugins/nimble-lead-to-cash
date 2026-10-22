@@ -94,6 +94,7 @@
     "Meeting": "Møde",
     "Low": "Lav",
     "Lost": "Tabt",
+  "Not relevant": "Ikke relevant",
     "Latest": "Seneste",
     "Jobs": "Opgaver",
     "Job": "Opgave",

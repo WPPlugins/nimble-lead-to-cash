@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace NimblePlugins\LeadToCash\Services;
 
+use NimblePlugins\LeadToCash\Repositories\LeadRepository;
+
 /**
  * Which enquiries count as sales.
  *
@@ -27,6 +29,33 @@ namespace NimblePlugins\LeadToCash\Services;
  * that counts work - open enquiries, overdue follow-ups, the counters above the
  * list - keeps them, because the work is real and hiding it would be a lie of a
  * more expensive kind.
+ *
+ * Three things decide it, and they do not say the same thing:
+ *
+ * 1. nimble_ltc_non_sales_mediums - never a sale. The add-on that took the
+ *    enquiry knows it was not one: an invoice question, a supplier, a message
+ *    the answering machine itself filed as "ikke-salg". No status a person can
+ *    pick turns that into an opportunity.
+ * 2. nimble_ltc_unqualified_mediums - not a sale *yet*. A machine took it and
+ *    guessed at what it was about, and a guess is not good enough for a
+ *    conversion rate. It stays out while the enquiry is untouched - status
+ *    'new' - and counts from the moment somebody gives it a working status,
+ *    in the week it arrived, because that is when the telephone rang.
+ * 3. 'not_relevant' is out for good, whatever the medium. Somebody looked and
+ *    said this was never a customer - the man who thought we were the council,
+ *    the enquiry from the other end of the country. Filing that as "lost" says
+ *    we bid for the work and failed, and drags the win rate down for work
+ *    nobody ever had.
+ *
+ * Keeping 1 and 2 apart matters. Folded together, an answering-machine message
+ * the AI had already filed as "ikke-salg" would start counting again the moment
+ * anyone set a status on it - which is precisely backwards.
+ *
+ * The media are matched after normalisation, not as they are written. They are
+ * stored through sanitize_key(), so 'AI-telefonsvarer · ikke-salg' is kept as
+ * ai-telefonsvarerikke-salg - the separator gone, the words fused. Comparing
+ * the raw label against that matched nothing at all, and everything the filter
+ * was meant to exclude was counted.
  */
 final class SalesScope {
 
@@ -37,23 +66,39 @@ final class SalesScope {
 	 * its own, so it is safe in a statement that is prepared afterwards.
 	 */
 	public static function leadClause( string $alias = '' ): string {
-		$values = self::mediums();
-		if ( $values === array() ) {
-			return '';
+		$prefix = '' === $alias ? '' : $alias . '.';
+		$parts  = array( " AND {$prefix}status <> '" . esc_sql( LeadRepository::STATUS_NOT_RELEVANT ) . "'" );
+
+		$never = self::mediums( 'nimble_ltc_non_sales_mediums' );
+		if ( $never !== array() ) {
+			$parts[] = " AND ( {$prefix}medium IS NULL OR {$prefix}medium NOT IN ( " . self::sqlList( $never ) . ' ) )';
 		}
 
-		$prefix = '' === $alias ? '' : $alias . '.';
-		$list   = implode(
+		$unqualified = self::mediums( 'nimble_ltc_unqualified_mediums' );
+		if ( $unqualified !== array() ) {
+			/*
+			 * Out while nobody has touched it; in the moment somebody gives it
+			 * a working status. 'new' is the only state that means untouched.
+			 */
+			$parts[] = " AND ( {$prefix}medium IS NULL"
+				. ' OR ' . "{$prefix}medium NOT IN ( " . self::sqlList( $unqualified ) . ' )'
+				. " OR {$prefix}status <> 'new' )";
+		}
+
+		return implode( '', $parts );
+	}
+
+	/** @param list<string> $values */
+	private static function sqlList( array $values ): string {
+		return implode(
 			',',
 			array_map( static fn ( string $value ): string => "'" . esc_sql( $value ) . "'", $values )
 		);
-
-		return " AND ( {$prefix}medium IS NULL OR {$prefix}medium NOT IN ( {$list} ) )";
 	}
 
 	/** @return list<string> */
-	private static function mediums(): array {
-		$raw = apply_filters( 'nimble_ltc_non_sales_mediums', array() );
+	private static function mediums( string $filter ): array {
+		$raw = apply_filters( $filter, array() );
 		if ( ! is_array( $raw ) ) {
 			return array();
 		}
@@ -69,6 +114,12 @@ final class SalesScope {
 			 * statement would come apart. No legitimate medium needs one.
 			 */
 			$value = str_replace( '%', '', sanitize_text_field( (string) $value ) );
+			/*
+			 * Compare what is stored, not what was written. The column holds the
+			 * value after normalizeMedium(), and an add-on hands over the label
+			 * a human would recognise.
+			 */
+			$value = LeadRepository::normalizeMedium( $value );
 			if ( '' !== $value ) {
 				$clean[] = $value;
 			}

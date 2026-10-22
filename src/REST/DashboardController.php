@@ -8,6 +8,7 @@ namespace NimblePlugins\LeadToCash\REST;
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Dashboard aggregates intentionally read current plugin-owned table state; stale object-cache results would misreport operational data.
 // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The only interpolated fragments are access-scope clauses built from integers: every value passes intval() and a >0 filter in AccessScope::sqlIn() and FiguresScope::clause(), and every column and alias is a literal at the call site. Values from a request are always bound with placeholders. See the invariant documented on those two methods.
 // phpcs:disable PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Same invariant: the interpolated fragments are integer-only access-scope clauses and table names from $wpdb->prefix, while every request value is bound. The placeholder counts are miscounted because the WHERE clause is assembled before prepare() sees it; the placeholders and their arguments are built together in the same function.
+use NimblePlugins\LeadToCash\Repositories\LeadRepository;
 use NimblePlugins\LeadToCash\Services\FiguresScope;
 use NimblePlugins\LeadToCash\Auth\AccessScope;
 use NimblePlugins\LeadToCash\Auth\SessionService;
@@ -100,9 +101,9 @@ final class DashboardController {
 				 SUM(CASE WHEN status = 'quote_sent' THEN 1 ELSE 0 END) AS status_quote_sent,
 				 SUM(CASE WHEN status = 'won' THEN 1 ELSE 0 END) AS status_won,
 				 SUM(CASE WHEN status = 'lost' THEN 1 ELSE 0 END) AS status_lost,
-				 SUM(CASE WHEN status IS NULL OR TRIM(status) = '' OR status NOT IN ('won','lost') THEN 1 ELSE 0 END) AS open_leads,
-				 SUM(CASE WHEN (status IS NULL OR TRIM(status) = '' OR status NOT IN ('won','lost')) AND next_action_at IS NOT NULL AND next_action_at < %s THEN 1 ELSE 0 END) AS overdue_followups,
-				 SUM(CASE WHEN (status IS NULL OR TRIM(status) = '' OR status NOT IN ('won','lost')) AND next_action_at IS NOT NULL AND next_action_at >= %s AND next_action_at < DATE_ADD(%s, INTERVAL 7 DAY) THEN 1 ELSE 0 END) AS upcoming_followups,
+				 SUM(CASE WHEN status IS NULL OR TRIM(status) = '' OR status NOT IN (" . LeadRepository::closedSqlList() . ") THEN 1 ELSE 0 END) AS open_leads,
+				 SUM(CASE WHEN (status IS NULL OR TRIM(status) = '' OR status NOT IN (" . LeadRepository::closedSqlList() . ")) AND next_action_at IS NOT NULL AND next_action_at < %s THEN 1 ELSE 0 END) AS overdue_followups,
+				 SUM(CASE WHEN (status IS NULL OR TRIM(status) = '' OR status NOT IN (" . LeadRepository::closedSqlList() . ")) AND next_action_at IS NOT NULL AND next_action_at >= %s AND next_action_at < DATE_ADD(%s, INTERVAL 7 DAY) THEN 1 ELSE 0 END) AS upcoming_followups,
 				 SUM(CASE WHEN won_at >= %s AND won_at < %s THEN 1 ELSE 0 END) AS won_month
 				 FROM %i WHERE company_id = 1" . FiguresScope::clause() . " AND archived_at IS NULL",
 				$now,

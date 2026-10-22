@@ -96,7 +96,7 @@ final class NotificationRepository {
 			$wpdb->prepare(
 				"SELECT l.public_id,l.next_action_at FROM %i l
 				 WHERE l.company_id=1 AND l.archived_at IS NULL AND l.next_action_at IS NOT NULL
-				   AND l.next_action_at<=DATE_ADD(%s,INTERVAL 24 HOUR) AND l.status NOT IN ('won','lost')
+				   AND l.next_action_at<=DATE_ADD(%s,INTERVAL 24 HOUR) AND l.status NOT IN (" . LeadRepository::closedSqlList() . ")
 				   AND (%d=1 OR l.id IN ({$this->idList( $mineLeads )}))
 				 ORDER BY l.next_action_at LIMIT 50",
 				$prefix . 'leads',

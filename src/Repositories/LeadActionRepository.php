@@ -441,7 +441,7 @@ final class LeadActionRepository {
 		}
 		// 'quote_sent' is a milestone the quote itself sets; a later action
 		// records activity but does not un-send the quote.
-		if ( ! in_array( $oldStatus, array( 'won', 'lost', 'quote_sent' ), true ) && $derivedStatus !== null ) {
+		if ( ! in_array( $oldStatus, array_merge( LeadRepository::CLOSED_STATUSES, array( 'quote_sent' ) ), true ) && $derivedStatus !== null ) {
 			$newStatus = $derivedStatus;
 		}
 		$update = array(
