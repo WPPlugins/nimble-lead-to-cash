@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.39
+Stable tag: 1.37.51
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -154,6 +154,237 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.51 =
+* Aendringsloggen i readme.txt stoppede ved 1.37.29, og det er den, der vises
+  paa plugin-siden hos wordpress.org. Enogtyve udgivelser var dermed usynlige
+  for alle, der ikke havde pakken i forvejen. Posterne fra 1.37.30 og frem er
+  nu skrevet ind, saa siden viser det samme som changelog.txt.
+* Ingen aendringer i kode eller funktion.
+
+= 1.37.50 =
+* Opretter man en kunde direkte, bliver der nu spurgt, om der skal laves en
+  henvendelse paa kunden. Svarer man ja, aabner henvendelsen med kunden
+  udfyldt. Det er ikke et krav - flytter man et bestaaende kundekartotek ind,
+  er svaret nej hver gang, og et krav ville spaerre for det.
+* Kunder uden en henvendelse er maerket "Ingen henvendelse" ved navnet i
+  kundelisten. Foer stod der et nul i henvendelseskolonnen, som var let at
+  overse, og i Pro stod der ingenting. Uden en henvendelse er der intet at
+  haenge en pris, en opgave eller en faktura paa, og kunden staar uden for
+  henvendelsestallene.
+
+= 1.37.49 =
+* En faktura, der naevner sin egen opgave, lukkede ogsaa kundens andre opgaver
+  paa samme henvendelse. En kunde her har en vaskehal og et salgskontor paa
+  samme henvendelse; regningen for salgskontoret fik vaskehallens 43.250 kr.
+  til at forsvinde ud af baade kundekolonnen og "Samlet opgavevaerdi". Kun
+  bilag uden egen opgave lukker nu en opgave paa henvendelsen - naevner
+  bilaget en opgave, har det betalt for den opgave, ikke for de andre.
+* Kontakter, der er sat til at blive holdt ude af tallene, taelles ikke
+  laengere med i summerne paa kundeoversigten. Tre proevefakturaer paa en
+  krone fik "Faktureret netto" til at staa 3,00 kr. over rapportens tal.
+  Raekken viser fortsat sit eget beloeb; det er summen, flaget handler om.
+
+= 1.37.48 =
+* Afslutter man en kunde, der stadig har en aaben opgave, bliver der nu
+  spurgt foerst, og opgavens nummer og titel staar i spoergsmaalet. Opgaven
+  forsvinder ikke af at kunden lukkes - den holder bare op med at ligge
+  oeverst, og dens budget bliver ved at staa i tallene som arbejde, der
+  venter paa en regning.
+* Ikke en spaerring: svarer man ja, afsluttes kunden. Afslaget kommer fra
+  serveren, saa det gaelder ogsaa et API-kald, ikke kun listen.
+
+= 1.37.47 =
+* "Samlet opgaveværdi" lagde det fakturerede sammen med alle prissatte
+  opgaver, men udelukkede kun en opgave, hvis fakturaen pegede direkte paa
+  den. De fleste bilag peger paa henvendelsen i stedet, saa betalt arbejde
+  blev talt med baade som faktureret og som forventet - paa denne
+  installation 16.000 kr. for meget.
+* Tallet regnes nu samme sted som kundelistens kolonne: opgavebudget hvor der
+  ikke er faktureret, ellers estimatet paa henvendelsen, aldrig to kilder paa
+  samme henvendelse. Estimaterne er dermed med, hvor de foer manglede helt.
+* job_expected_ex_vat_minor staar uroert for dem, der laeser det; det nye tal
+  hedder uninvoiced_value_ex_vat_minor.
+
+= 1.37.46 =
+* "Estimeret, ikke faktureret" kunne staa ved siden af et beloeb, der allerede
+  var faktureret. Udelukkelsen spurgte kun, om fakturaen bar henvendelsens id,
+  men de fleste bilag goer ikke - de henfoeres via opgaven eller via kundens
+  senest vundne henvendelse foer bilaget. En faktureret henvendelse saa derfor
+  ufaktureret ud, og dens estimat blev talt med oveni. Samme arbejde to gange.
+* Udelukkelsen bruger nu samme tre trin som rapporten, gennem den faelles
+  LeadAttribution, saa der kun er ét sted at rette reglen.
+
+= 1.37.45 =
+* "Estimeret, ikke faktureret" talte kun budgetter paa opgaver. En kunde med
+  41.907 kr. i estimat paa selve henvendelsen og ingen opgave stod derfor
+  stadig med 0,00 kr., mens kundekortet viste estimatet lige nedenunder. To
+  skaerme, samme kunde, to svar.
+* Vaerdien tages nu fra den bedste kilde henvendelsen har, i samme raekkefoelge
+  som rapporten bruger: er der faktureret, taeller intet her; ellers
+  opgavebudgettet; ellers estimatet paa henvendelsen. Aldrig to af dem paa
+  samme henvendelse - et estimat og et opgavebudget er to gaet paa det samme
+  arbejde, ikke to stykker arbejde.
+
+= 1.37.44 =
+* Kundeoversigten viser nu ogsaa totalerne "Faktureret netto" og "Estimeret,
+  ikke faktureret" ved siden af udestaaende. De tre svarer paa hver sit
+  spoergsmaal om de samme kunder - hvad der er sendt regning paa, hvad der
+  ligger paa opgaverne uden at vaere faktureret, og hvad der mangler at blive
+  betalt - og hver for sig er de til at misforstaa.
+
+= 1.37.43 =
+* Kundeoversigten viser nu ogsaa "Estimeret, ikke faktureret". En kunde med en
+  opgave til 20.000 kr. stod med 0,00 kr. i begge beloebskolonner, og begge tal
+  var rigtige - der var ikke faktureret noget, og der skyldtes derfor heller
+  ikke noget - men listen saa ud, som om der slet ikke laa arbejde paa kunden.
+* Beloebet er budgettet paa opgaven, ikke en pris kunden har accepteret. Derfor
+  hedder kolonnen "estimeret" og ikke "aftalt".
+* En opgave taelles kun med, hvis hverken den selv eller dens henvendelse har
+  en faktura. Fakturaen haenger ikke altid paa opgaven, og uden den regel ville
+  en opgave til 10.000 med 6.000 faktureret staa med hele sit budget ved siden
+  af de 6.000 i fakturerings-kolonnen - det samme arbejde talt to gange.
+  Reglen underdriver hellere end at puste op.
+
+= 1.37.42 =
+* Kolonneoverskriften "Faktureret netto" stod paa engelsk i en dansk
+  brugerflade. Overskrifterne oversaettes gennem i18n, og den nye stod ikke paa
+  listen - saa den faldt tilbage til sin engelske kildetekst og var den eneste
+  engelske overskrift i tabellen.
+
+= 1.37.41 =
+* Et bilag henfoeres ikke laengere til en henvendelse, der foerst blev vundet
+  bagefter. Reglen satte sit svar til kundens aeldste vundne henvendelse, foer
+  den begyndte at lede, og var alle vundet efter bilaget, blev den foerste
+  returneret alligevel - en faktura fra marts kunne saaledes staa paa en
+  henvendelse vundet i maj. Omsaetningen forsvandt ikke, men den laa paa det
+  forkerte arbejde. Nu vaelges intet, naar intet var vundet i tide, og bilaget
+  taelles som ikke henfoert, hvor det kan ses.
+* Kundeoversigten viser nu "Faktureret netto" ved siden af udestaaende. De to
+  er blevet forvekslet, og det er til at forstaa: en kunde med en betalt
+  faktura paa 20.000 stod med 0,00 kr., fordi 0 var det rigtige svar paa et
+  andet spoergsmaal. Beloebet er uden moms, kreditnotaer traekker fra, og hvert
+  bilag taelles én gang. Kilden er den samme tabel som udestaaende regnes af.
+* Rapporten har faaet fem vaerdikategorier, der udelukker hinanden og summerer
+  til de vundne henvendelser: faktureret, aftalt men ikke faktureret, kun
+  estimat, og uden registreret vaerdi - med delvist faktureret som en
+  delmaengde af faktureret, ikke en kategori for sig. Et estimat regnes aldrig
+  som en accepteret ordre. De hidtidige felter staar uroert ved siden af.
+* Diagnosen taeller nu ogsaa de bilag, rapporten aldrig ser: fakturaer til en
+  kunde uden en eneste vundet henvendelse, og fuldt krediterede par. Begge dele
+  hoerer med rette udenfor, men en sum, der udelader noget uden at sige det, er
+  svaer at afstemme mod regnskabet.
+
+= 1.37.40 =
+* Ny read-only diagnose af hvordan en vundet henvendelse fik sin vaerdi.
+  Rapporten kunne sige "elleve henvendelser uden kendt vaerdi", men ikke
+  hvilke elleve, hvad der blev ledt efter, eller hvorfor der intet blev
+  fundet - og saa kunne tallet ikke efterproeves af andre end den, der
+  ville laese forespoergslerne igennem. Ruten svarer paa netop det: pr.
+  henvendelse vaerdikilden og aarsagen, pr. bilag hvilken henvendelse det
+  blev henfoert til, ved hvilken af de tre metoder, og om valget var
+  rettidigt. Den skriver intet, hverken her eller i regnskabet.
+* Adgangen er rapportens egen, og en begraenset konsulent afvises af selve
+  ruten - at skjule et menupunkt er ingen adgangskontrol. Svaret indeholder
+  public id'er, datoer, beloeb og metoder, og hverken navne, e-mail,
+  telefon eller adresser.
+* Reglen for hvilken henvendelse et bilag hoerer til er flyttet fra
+  rapporten ud i en faelles service, saa diagnosen og rapporten svarer det
+  samme. To kopier ville foer eller siden give to svar paa det samme
+  spoergsmaal. Flytningen aendrer ingen tal: den er ordret, og en proeve
+  haandhaever det.
+
+= 1.37.39 =
+* En kreditnota er ikke en faktura, der venter paa penge. Fakturalisten talte
+  kreditnotaerne med blandt de sendte: tre af dem fik "Sendt" til at staa paa
+  fem, mens to fakturaer faktisk var ude. En krediteret faktura havde laenge
+  haft sin egen rubrik, men selve kreditnotaen faldt igennem til sin
+  almindelige status - og en kreditnota er "sendt" som ethvert andet dokument.
+  Den har nu sin egen taelling, saa fliserne stadig svarer til raekkerne i
+  listen. Beloebene var rigtige i forvejen; de modregnede parret.
+
+= 1.37.37 =
+* Ny status **Ikke relevant**. Manden der troede vi var kommunen, henvendelsen
+  fra den anden ende af landet, leverandoeren der ringede paa salgsnummeret -
+  de skal modtages og besvares som alt andet, men at arkivere dem som "Tabt"
+  siger, at vi bod paa arbejdet og tabte. Det traekker vindprocenten ned for
+  arbejde, ingen nogensinde har haft. Den nye status lukker henvendelsen -
+  ingen opfoelgning, ikke "aaben" - og holdes ude af salgstallene.
+* Henvendelser taget af en maskine taeller foerst med, naar et menneske har
+  set paa dem. En AI-telefonbesked er et gaet paa hvad opkaldet handlede om,
+  og et gaet hoerer ikke hjemme i en konverteringsrate. Den staar ude af
+  salgstallene saa laenge status er "Ny", og taeller fra det oejeblik nogen
+  giver den en rigtig status - i den uge opkaldet kom, for det var da
+  telefonen ringede.
+* Og den mekanisme virkede slet ikke foer. Lead to Cash har haft filteret
+  nimble_ltc_non_sales_mediums siden tidligere, og telefonsvareren meldte sig
+  korrekt til det - men mediet gemmes gennem sanitize_key(), saa
+  "AI-telefonsvarer · ikke-salg" bliver til ai-telefonsvarerikke-salg.
+  Filteret sammenlignede den uberoerte tekst med den gemte, de moedte aldrig
+  hinanden, og alt det der skulle holdes ude blev talt med. Medierne
+  sammenlignes nu efter samme normalisering.
+
+= 1.37.36 =
+* Mærkater som "E-mail" bryder ikke laengere midt over. Bindestregen var et
+  lovligt sted at bryde, saa en smal kolonne delte pillen i "E-" og "mail".
+* Hjaelpeteksten under Betalingsoplysninger stod paa engelsk i en dansk
+  graenseflade. Den er nu i oversaettelseskataloget som alle de andre.
+
+= 1.37.35 =
+* Etiketten for skatte-id laeses fra den oekonomiske profil, ikke fra
+  sprogvalget. Vaerdien ligger under config.economic; laest fra toppen, som
+  foerste forsoeg gjorde, faldt den tavst tilbage paa sproget - hvilket saa
+  rigtigt ud i begge de oplagte tilfaelde og ville have vaeret forkert i
+  ethvert blandet.
+* Annullér i bekraeftelsesdialogen er daempet. Alle knapper i appen baerer
+  samme blaa gradient, saa den sikre udvej laeste som hovedhandlingen.
+* Badgen ved Fakturaer taeller nu det samme som ordet ved siden af. Den sagde
+  "over forfald", men talte ogsaa fakturaer, der var annulleret i fuld af en
+  kreditnota - de bliver staaende som sendt, naar der aldrig blev betalt noget
+  paa dem - og fakturaer, der forfalder i dag. Kunden faar dagen ud, og en
+  krediteret faktura er et doedt krav. Hovedsiden, betalingspaamindelserne og
+  rykkerplanen gjorde det rigtigt i forvejen; badgen var den sidste.
+* Faerdiggoer faktura spoerger nu inde i appen i stedet for i browserens egen
+  systemboks. Den kunne ikke styles, baerer vaertsnavnet og ligner paa en
+  telefon en advarsel fra et helt andet sted.
+* Indstillinger kunne ikke gemmes, naar et paakraevet felt paa en anden fane
+  var tomt. Browseren naegtede at indsende, proevede at saette markoeren i et
+  skjult felt, kunne ikke, og sagde det kun i konsollen. Paa en ny
+  installation gjorde det firmaoplysninger umulige at gemme - og bagefter
+  klagede faerdiggoerelsen over, at de manglede. "Paakraevet" foelger nu den
+  fane, man kan se.
+* Manglende firmaoplysninger siges nu paa kladden, foer fakturaen skrives, og
+  med en knap til hvert felt der mangler. Felterne ligger paa to forskellige
+  faner, og beskeden pegede ingen steder hen.
+* Feltet CVR hedder nu Tax ID, naar sproget ikke er dansk. Navnet kom fra den
+  oekonomiske profil i forvejen - fakturaens PDF brugte det - kun
+  indstillingsfeltet havde sit eget, haardkodede ord.
+* Betalingsoplysninger har faaet en forklaring. Felterne omkring det havde en.
+* Et klik paa en notifikation aabner nu den post, den handler om. Den sendte
+  til listen, og listen beholder det statusfilter, der sidst blev brugt - saa
+  en besked om en sendt faktura kunne lande paa en liste filtreret til betalt,
+  hvor fakturaen slet ikke stod. Posten har altid baaret sit eget id med;
+  ingen brugte det. Notifikationer om kalender og kvitteringer hoerer til Pro,
+  og uden Pro skete der ingenting ved et klik - nu siges det.
+
+= 1.37.31 =
+* En besked paa pluginnets egne skaermbilleder fortaeller at Pro findes, og linker
+  til produktsiden. Den vises kun dér - ikke paa Kontrolpanelet, Indlaeg eller
+  Plugins - den tier helt naar Pro-tillaegget koerer, og den kan lukkes med X'et.
+  Lukningen gemmes pr. bruger og gaelder derefter.
+
+= 1.37.30 =
+* Appen svarede "No route was found matching the URL and request method." paa
+  naesten alle sider, hvis sitet ikke bruger paene permalinks. REST-roden er saa
+  index.php?rest_route=..., hvor ruten ligger inde i en parameter, og appen
+  haengte sine egne parametre paa med ? i stedet for &. Hele halen blev en del af
+  rutenavnet. Kald uden parametre gik igennem, saa appen virkede halvt.
+
+Nimble Lead to Cash - full changelog
+====================================
+
+readme.txt carries only the most recent entries, because the plugin
+directory truncates that section at 5000 characters. Everything is here.
 
 = 1.37.29 =
 * Tabellen til udgaaende beskeder bliver nu faktisk oprettet naar en

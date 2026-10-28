@@ -170,7 +170,35 @@ final class CustomerController {
 				return new WP_Error( 'nimble_ltc_customer_not_found', 'The customer was not found.', array( 'status' => 404 ) );
 			}
 
-			$changes       = (array) $request->get_json_params();
+			$changes = (array) $request->get_json_params();
+
+			/*
+			 * Afslutter man en kunde, der stadig har en aaben opgave, skal det
+			 * siges hoejt. Opgaven forsvinder ikke af at kunden lukkes - den
+			 * bliver bare svaerere at finde, og dens budget bliver ved at staa
+			 * i tallene som arbejde, der venter paa en regning.
+			 *
+			 * Ikke en spaerring: en kunde kan godt vaere afsluttet, mens en
+			 * opgave afventer oprydning. Kalderen bekraefter blot, og de aabne
+			 * opgaver gives med tilbage, saa spoergsmaalet kan naevne dem i
+			 * stedet for at sende nogen ud at lede.
+			 *
+			 * Samme form som den dobbelte opgave i JobController: 409 og
+			 * open_jobs, saa appen kan behandle de to ens.
+			 */
+			if ( ( (string) ( $changes['engagement_status'] ?? '' ) === 'completed' )
+				&& ( (string) ( $before['engagement_status'] ?? 'active' ) !== 'completed' )
+				&& empty( $changes['confirm_open_jobs'] ) ) {
+				$openJobs = $this->jobs->openJobsForContact( $this->contacts->internalIdByPublicId( (string) $request['id'] ) );
+				if ( $openJobs !== array() ) {
+					return new WP_Error(
+						'customer_open_jobs_unconfirmed',
+						'The customer has an active job.',
+						array( 'status' => 409, 'open_jobs' => $openJobs )
+					);
+				}
+			}
+
 			$after         = $this->contacts->updateByPublicId( (string) $request['id'], $changes );
 			$changedFields = array();
 			foreach ( array_merge( ContactPii::fields(), array( 'engagement_status', 'excluded_from_figures' ) ) as $field ) {

@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace NimblePlugins\LeadToCash\Repositories;
 
 use NimblePlugins\LeadToCash\Services\FiguresScope;
+use NimblePlugins\LeadToCash\Services\LeadAttribution;
 use NimblePlugins\LeadToCash\Services\SalesScope;
+use NimblePlugins\LeadToCash\Services\UninvoicedValue;
 use NimblePlugins\LeadToCash\Services\CompanySettings;
 use NimblePlugins\LeadToCash\Services\CreditedInvoices;
 use NimblePlugins\LeadToCash\Services\Crypto;
@@ -113,6 +115,20 @@ final class ReportRepository {
 				 * Invoiced revenue above is period-bound as it always was.
 				 */
 				'job_expected_ex_vat_minor'=>$jobValue['expected_ex_vat_minor'],
+				/*
+				 * Hvad der er vundet og ikke faktureret, opgjort som kundelisten
+				 * goer det: opgavebudget hvor der ikke er faktureret, ellers
+				 * estimatet paa henvendelsen, og aldrig to kilder paa samme
+				 * henvendelse.
+				 *
+				 * job_expected ovenfor staar uroert - noget laeser det - men det
+				 * kan ikke laegges til det fakturerede: det udelukker kun en
+				 * opgave, hvis fakturaen peger direkte paa den, og de fleste
+				 * bilag her peger paa henvendelsen i stedet. En opgave, der var
+				 * betalt, blev derfor talt med baade som faktureret og som
+				 * forventet.
+				 */
+				'uninvoiced_value_ex_vat_minor'=>array_sum( ( new UninvoicedValue( $this->crypto ) )->byContact() ),
 				'job_expected_count'=>$jobValue['expected_count'],
 			),
 			'lead_statuses'=>$leadStatuses,'sources'=>$sources,'channels'=>$channels,'quotes'=>$quotes['by_status'],'invoices'=>$invoices['by_status'],
@@ -471,6 +487,51 @@ final class ReportRepository {
 		}
 		$groups = ReportMath::wonGroups( $shape );
 		$known  = ReportMath::knownValue( $shape );
+
+		/*
+		 * Fem kategorier, der udelukker hinanden, saa de altid summerer til de
+		 * vundne henvendelser.
+		 *
+		 * De gamle taellere bliver staaende uroert ved siden af - noget laeser
+		 * dem - men de kunne ikke bruges til at svare paa spoergsmaalet alene:
+		 * unknown_value_count lagde estimater og det helt tomme i samme bunke
+		 * og sagde elleve, mens won_value_without_source_count sagde ni om
+		 * praecis den samme population. Begge tal var rigtige om hver sit, og
+		 * det er netop derfor de ikke kunne staa alene.
+		 *
+		 * Et estimat er ikke en accepteret ordre og faar sin egen kategori. Et
+		 * delvist faktureret stykke arbejde staar som faktureret - det er en
+		 * delmaengde, ikke en sjette kategori - og beloebet, der endnu ikke er
+		 * faktureret paa det, ligger i partly_invoiced_remaining_ex_vat_minor.
+		 */
+		$categories = array(
+			'invoiced'                             => 0,
+			'partly_invoiced'                      => 0,
+			'partly_invoiced_remaining_ex_vat_minor' => 0,
+			'agreed_not_invoiced'                  => 0,
+			'estimated_only'                       => 0,
+			'no_value'                             => 0,
+		);
+		foreach ( $shape as $leadId => $state ) {
+			if ( ! empty( $state['has_invoice'] ) ) {
+				++$categories['invoiced'];
+				$remaining = (int) $state['agreed'] - (int) $state['billed'];
+				if ( $remaining > 0 ) {
+					++$categories['partly_invoiced'];
+					$categories['partly_invoiced_remaining_ex_vat_minor'] += $remaining;
+				}
+				continue;
+			}
+			if ( (int) $state['agreed'] > 0 ) {
+				++$categories['agreed_not_invoiced'];
+				continue;
+			}
+			if ( (int) ( $leadEstimates[ $leadId ] ?? 0 ) > 0 ) {
+				++$categories['estimated_only'];
+				continue;
+			}
+			++$categories['no_value'];
+		}
 		$backlog      = $groups['backlog_minor'];
 		$backlogLeads = count( $groups['backlog_lead_ids'] );
 		$unpriced     = count( $groups['unpriced'] );
@@ -489,6 +550,8 @@ final class ReportRepository {
 		$total = array_sum( $amounts );
 
 		return array(
+			'value_categories_version'         => 1,
+			'value_categories'                 => $categories,
 			'won_count'                        => count( $periodLeadIds ),
 			'invoiced_count'                   => $count,
 			'invoice_count'                    => $invoiceCount,
@@ -582,16 +645,14 @@ final class ReportRepository {
 	 *
 	 * @param list<array{id:int,won_at:string}> $won Ordered by won_at, ascending.
 	 */
+	/*
+	 * Reglen selv ligger i LeadAttribution, fordi diagnostikken skal kunne give
+	 * det samme svar som rapporten. To kopier ville kunne drive fra hinanden,
+	 * og et diagnoseværktøj, der forklarer noget andet end det tal det
+	 * forklarer, er værre end intet.
+	 */
 	private function leadForInvoice( array $won, string $documentAt ): int {
-		if ( $won === array() ) { return 0; }
-
-		$chosen = (int) $won[0]['id'];
-		foreach ( $won as $lead ) {
-			if ( $lead['won_at'] <= $documentAt ) { $chosen = (int) $lead['id']; continue; }
-			break;
-		}
-
-		return $chosen;
+		return LeadAttribution::leadForDocument( $won, $documentAt );
 	}
 
 	/**

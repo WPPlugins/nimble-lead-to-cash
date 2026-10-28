@@ -128,11 +128,11 @@ final class JobRepository {
 	 *
 	 * Titles live inside the encrypted details, so each row is decrypted. A
 	 * customer has a handful of jobs, not thousands, and this runs only when a
-	 * new one is being created.
+	 * new job is being created or the customer is being closed.
 	 *
 	 * @return list<array{job_number:string,title:string,status:string}>
 	 */
-	private function openJobsForContact( int $contactId ): array {
+	public function openJobsForContact( int $contactId ): array {
 		global $wpdb;
 
 		$rows = $wpdb->get_results(

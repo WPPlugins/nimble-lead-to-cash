@@ -14,6 +14,7 @@ use NimblePlugins\LeadToCash\Auth\AccessScope;
 use NimblePlugins\LeadToCash\Services\ContactPii;
 use NimblePlugins\LeadToCash\Services\Crypto;
 use NimblePlugins\LeadToCash\Services\OpenBalances;
+use NimblePlugins\LeadToCash\Services\UninvoicedValue;
 use RuntimeException;
 
 final class ContactRepository {
@@ -503,6 +504,7 @@ final class ContactRepository {
                         COALESCE(i.invoice_count,0) AS invoice_count,
                         COALESCE(i.outstanding_minor,0) AS outstanding_minor,
                         COALESCE(i.outstanding_subtotal_minor,0) AS outstanding_subtotal_minor,
+                        COALESCE(i.invoiced_net_subtotal_minor,0) AS invoiced_net_subtotal_minor,
                         l.latest_lead_at,j.latest_job_at,i.latest_invoice_at
                  FROM %i c
                  LEFT JOIN (
@@ -519,6 +521,7 @@ final class ContactRepository {
                      SELECT contact_id,COUNT(*) AS invoice_count,
                             SUM(CASE WHEN status IN ('finalized','booked','sent') THEN total_minor ELSE 0 END) AS outstanding_minor,
                             SUM(CASE WHEN status IN ('finalized','booked','sent') THEN subtotal_minor ELSE 0 END) AS outstanding_subtotal_minor,
+                            SUM(CASE WHEN status IN ('finalized','booked','sent','paid') THEN subtotal_minor ELSE 0 END) AS invoiced_net_subtotal_minor,
                             MAX(updated_at) AS latest_invoice_at
                      FROM %i WHERE company_id=1 GROUP BY contact_id
                  ) i ON i.contact_id=c.id
@@ -545,6 +548,7 @@ final class ContactRepository {
                         COALESCE(i.invoice_count,0) AS invoice_count,
                         COALESCE(i.outstanding_minor,0) AS outstanding_minor,
                         COALESCE(i.outstanding_subtotal_minor,0) AS outstanding_subtotal_minor,
+                        COALESCE(i.invoiced_net_subtotal_minor,0) AS invoiced_net_subtotal_minor,
                         l.latest_lead_at,j.latest_job_at,i.latest_invoice_at
                  FROM %i c
                  LEFT JOIN (
@@ -561,6 +565,7 @@ final class ContactRepository {
                      SELECT contact_id,COUNT(*) AS invoice_count,
                             SUM(CASE WHEN status IN ('finalized','booked','sent') THEN total_minor ELSE 0 END) AS outstanding_minor,
                             SUM(CASE WHEN status IN ('finalized','booked','sent') THEN subtotal_minor ELSE 0 END) AS outstanding_subtotal_minor,
+                            SUM(CASE WHEN status IN ('finalized','booked','sent','paid') THEN subtotal_minor ELSE 0 END) AS invoiced_net_subtotal_minor,
                             MAX(updated_at) AS latest_invoice_at
                      FROM %i WHERE company_id=1 GROUP BY contact_id
                  ) i ON i.contact_id=c.id
@@ -652,6 +657,30 @@ final class ContactRepository {
 		$owed                             = ( new OpenBalances( $this->crypto ) )->byContact()[ (int) ( $row['id'] ?? 0 ) ] ?? array( 'total_minor' => 0, 'subtotal_minor' => 0 );
 		$item['outstanding_minor']        = $restricted ? 0 : (int) $owed['total_minor'];
 		$item['outstanding_ex_vat_minor'] = $restricted ? 0 : (int) $owed['subtotal_minor'];
+		/*
+		 * Hvad der er faktureret, ikke hvad der mangler at blive betalt.
+		 *
+		 * De to er blevet forvekslet, og det er til at forstaa: en kunde med en
+		 * betalt faktura paa 20.000 stod med 0,00 kr. i listen, fordi 0 var det
+		 * rigtige svar paa et andet spoergsmaal end det, man laeste den som.
+		 *
+		 * Summen er subtotalerne paa bogfoerte bilag. Kreditnotaer er negative
+		 * raekker i den samme tabel, saa de traekker fra af sig selv, og hvert
+		 * bilag taelles én gang. Kilden er den samme tabel som udestaaende
+		 * regnes af - der opstaar ingen ny oekonomisk sandhed her.
+		 */
+		$item['invoiced_net_ex_vat_minor'] = $restricted ? 0 : (int) ( $row['invoiced_net_subtotal_minor'] ?? 0 );
+		/*
+		 * Hvad der staar paa kundens opgaver uden at vaere faktureret endnu.
+		 *
+		 * Budgettet paa opgaven, eller - er der ingen opgave - estimatet paa
+		 * henvendelsen. Ikke en pris kunden har accepteret, derfor "estimeret".
+		 * Listen viste 0 kr. for en kunde med 20.000 paa en opgave og 0 kr. for
+		 * en kunde med 41.907 i estimat; begge tal var rigtige om fakturering,
+		 * og begge gange manglede der et tal ved siden af.
+		 */
+		$estimated = ( new UninvoicedValue( $this->crypto ) )->byContact()[ (int) ( $row['id'] ?? 0 ) ] ?? 0;
+		$item['estimated_not_invoiced_ex_vat_minor'] = $restricted ? 0 : (int) $estimated;
 		$item['last_activity_at']  = max( array_filter( array( (string) ( $row['updated_at'] ?? '' ), (string) ( $row['latest_lead_at'] ?? '' ), (string) ( $row['latest_job_at'] ?? '' ), (string) ( $row['latest_invoice_at'] ?? '' ) ) ) ) ?: (string) ( $row['updated_at'] ?? '' );
 		return $item;
 	}
@@ -666,7 +695,7 @@ final class ContactRepository {
 		$excluded = ! empty( $row['excluded_from_figures'] );
 		unset( $row['excluded_from_figures'] );
 		$pii = $this->sanitizePii( $this->crypto->decryptArray( (string) $row['pii_cipher'] ) );
-		unset( $row['pii_cipher'], $row['id'], $row['lead_count'], $row['open_lead_count'], $row['job_count'], $row['invoice_count'], $row['outstanding_minor'], $row['outstanding_subtotal_minor'], $row['latest_lead_at'], $row['latest_job_at'], $row['latest_invoice_at'] );
+		unset( $row['pii_cipher'], $row['id'], $row['lead_count'], $row['open_lead_count'], $row['job_count'], $row['invoice_count'], $row['outstanding_minor'], $row['outstanding_subtotal_minor'], $row['invoiced_net_subtotal_minor'], $row['latest_lead_at'], $row['latest_job_at'], $row['latest_invoice_at'] );
 		$row['excluded_from_figures'] = $excluded;
 		return array_merge( $row, $pii );
 	}

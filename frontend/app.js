@@ -4390,7 +4390,13 @@ function renderInvoices() {
  */
 function jobValueCard(k) {
   const invoiced = Number(k.invoiced_ex_vat_minor ?? k.invoiced_minor ?? 0);
-  const expected = Number(k.job_expected_ex_vat_minor || 0);
+  /*
+   * Det ufakturerede regnes samme sted som kundelistens kolonne, saa de to
+   * skaerme ikke kan sige hver sit om det samme arbejde. job_expected er
+   * fallback for en aeldre server: det udelukker kun en opgave, hvis
+   * fakturaen peger direkte paa den, og talte derfor betalt arbejde med.
+   */
+  const expected = Number(k.uninvoiced_value_ex_vat_minor ?? k.job_expected_ex_vat_minor ?? 0);
   return [
     localeText("Job value (excl. VAT)", "Samlet opgaveværdi (ekskl. moms)"),
     formatMoney(invoiced + expected),
@@ -4406,7 +4412,17 @@ function amountWithVat(inclusiveMinor, exclusiveMinor) {
 }
 
 function renderCustomerStats() {
-  const totalOutstanding = customers.reduce(
+  /*
+   * Beloebene regnes kun paa de kunder, der taeller med i tallene.
+   *
+   * En kontakt kan vaere slaaet fra med "hold ude af tallene" - typisk en
+   * testkontakt. Rapporten respekterer flaget; de her summer gjorde ikke, og
+   * tre proevefakturaer paa en krone fik "Faktureret netto" til at staa 3,00
+   * kr. over rapportens tal. Raekken viser stadig sit eget beloeb; det er
+   * sandt om den kunde. Det er summen, flaget handler om.
+   */
+  const counted = customers.filter((customer) => !customer.excluded_from_figures);
+  const totalOutstanding = counted.reduce(
     (sum, customer) => sum + Number(customer.outstanding_ex_vat_minor ?? customer.outstanding_minor ?? 0),
     0,
   );
@@ -4417,12 +4433,28 @@ function renderCustomerStats() {
   const invoicedCustomers = customers.filter(
     (customer) => Number(customer.invoice_count || 0) > 0,
   ).length;
+  /*
+   * De to summer staar ved siden af udestaaende, fordi de svarer paa hver sit
+   * spoergsmaal om de samme kunder: hvad der er sendt regning paa, hvad der
+   * ligger paa opgaverne uden at vaere faktureret, og hvad der mangler at
+   * blive betalt. Hver for sig er de til at misforstaa; sammen er de ikke.
+   */
+  const totalInvoiced = counted.reduce(
+    (sum, customer) => sum + Number(customer.invoiced_net_ex_vat_minor || 0),
+    0,
+  );
+  const totalEstimated = counted.reduce(
+    (sum, customer) => sum + Number(customer.estimated_not_invoiced_ex_vat_minor || 0),
+    0,
+  );
   const target = $("#customer-stats");
   if (!target) return;
   target.innerHTML = [
     ["Customers", customers.length],
     ["Active enquiries", activeRelationships],
     ["With invoice", invoicedCustomers],
+    [localeText("Invoiced net (excl. VAT)", "Faktureret netto (ekskl. moms)"), formatMoney(totalInvoiced)],
+    [localeText("Estimated not invoiced (excl. VAT)", "Estimeret, ikke faktureret (ekskl. moms)"), formatMoney(totalEstimated)],
     [localeText("Outstanding (excl. VAT)", "Udestående (ekskl. moms)"), formatMoney(totalOutstanding)],
   ]
     .map(
@@ -4542,12 +4574,14 @@ function renderCustomers() {
     .map(
       (customer) => `
     <tr class="customer-row" data-id="${escapeHtml(customer.public_id)}" tabindex="0" aria-label="Open ${escapeHtml(customer.name || "customer")}">
-      <td><div class="customer-name"><strong>${escapeHtml(customer.name || "Unknown")}</strong><small>${localeText("Contact created", "Kontakt oprettet")} ${escapeHtml(String(customer.created_at || "").slice(0, 10))}</small></div></td>
+      <td><div class="customer-name"><strong>${escapeHtml(customer.name || "Unknown")}</strong>${customer.lead_count ? "" : `<span class="badge existing-customer-badge" title="${escapeHtml(localeText("No enquiry is linked to this customer. Nothing can hang a price, a job or an invoice on, and the customer stays out of the enquiry figures. An enquiry can be added at any time from the customer record.", "Der er ingen henvendelse på denne kunde. Der er dermed intet at hænge en pris, en opgave eller en faktura på, og kunden står uden for henvendelsestallene. En henvendelse kan oprettes på kundekortet når som helst."))}">${escapeHtml(localeText("No enquiry", "Ingen henvendelse"))}</span>`}<small>${localeText("Contact created", "Kontakt oprettet")} ${escapeHtml(String(customer.created_at || "").slice(0, 10))}</small></div></td>
       <td><div class="contact-stack"><span>${escapeHtml(customer.phone || "—")}</span><small>${escapeHtml(customer.email || "")}</small></div></td>
       <td>${escapeHtml(customer.work_address || customer.billing_address || "—")}</td>
       <td><select class="customer-status-select" data-status-select data-id="${escapeHtml(customer.public_id)}" aria-label="${escapeHtml(localeText("Customer status", "Kundestatus"))}"><option value="active"${customer.engagement_status !== "completed" ? " selected" : ""}>${escapeHtml(localeText("Active", "Aktiv"))}</option><option value="completed"${customer.engagement_status === "completed" ? " selected" : ""}>${escapeHtml(localeText("Completed", "Afsluttet"))}</option></select></td>
-      <td>${Number(customer.lead_count || 0) === 0 ? `<span class="badge existing-customer-badge" title="${escapeHtml(localeText("No enquiries are linked to this customer. This can happen to customers who became a customer before a data-integrity fix shipped.", "Ingen henvendelser er tilknyttet denne kunde. Dette kan ske for kunder, der blev kunde før en datarettelse blev udgivet."))}">0</span>` : Number(customer.lead_count || 0)}</td>
+      <td><strong>${Number(customer.lead_count || 0)}</strong></td>
       <td><strong>${Number(customer.invoice_count || 0)}</strong></td>
+      <td class="num">${escapeHtml(formatMoney(Number(customer.invoiced_net_ex_vat_minor || 0)))}</td>
+      <td class="num">${escapeHtml(formatMoney(Number(customer.estimated_not_invoiced_ex_vat_minor || 0)))}</td>
       <td class="num">${amountWithVat(customer.outstanding_minor, customer.outstanding_ex_vat_minor)}</td>
       <td>${escapeHtml(formatDateTime(customer.last_activity_at))}</td>
     </tr>`,
@@ -4555,16 +4589,52 @@ function renderCustomers() {
     .join("");
 }
 
+/*
+ * Saetter kundens status, og spoerger foerst hvis en opgave stadig er aaben.
+ *
+ * Opgaven forsvinder ikke af at kunden lukkes - men den holder op med at
+ * ligge oeverst, og dens budget bliver ved at staa i tallene som arbejde,
+ * der venter paa en regning. Derfor skal det siges hoejt, og med opgavens
+ * nummer, saa der ikke skal ledes efter den.
+ *
+ * Serveren naevner de aabne opgaver i sit afslag, saa spoergsmaalet kan
+ * navngive dem. Samme form som den dobbelte opgave.
+ */
 async function updateCustomerEngagementStatus(publicId, status) {
   const customer = customers.find((item) => item.public_id === publicId);
   const previous = customer?.engagement_status || "active";
   if (customer) customer.engagement_status = status;
-  try {
-    await request(`/customers/${publicId}?compact=1`, {
+  let openJobs = null;
+  const send = (body) =>
+    request(`/customers/${publicId}?compact=1`, {
       method: "PATCH",
-      body: JSON.stringify({ engagement_status: status }),
+      body: JSON.stringify(body),
       successMessage: localeText("Customer status updated.", "Kundestatus opdateret."),
+      onErrorData: (data) => {
+        if (data?.code === "customer_open_jobs_unconfirmed") openJobs = data?.data || data;
+      },
     });
+  try {
+    try {
+      await send({ engagement_status: status });
+    } catch (error) {
+      if (!openJobs) throw error;
+      const list = (openJobs.open_jobs || [])
+        .map((job) => "\u2022 " + [job.job_number, job.title].filter(Boolean).join("  "))
+        .join("\n");
+      const accepted = window.confirm(
+        localeText(
+          `This customer has an active job:\n\n${list}\n\nClose the customer anyway?`,
+          `Denne kunde har en aktiv opgave:\n\n${list}\n\nSkal kunden afsluttes alligevel?`,
+        ),
+      );
+      if (!accepted) {
+        throw new Error(
+          localeText("The customer status was left as it was.", "Kundestatus blev ikke ændret."),
+        );
+      }
+      await send({ engagement_status: status, confirm_open_jobs: true });
+    }
     renderCustomers();
   } catch (e) {
     if (customer) customer.engagement_status = previous;
@@ -8033,6 +8103,62 @@ function askDuplicateCustomer(data) {
   });
 }
 
+/*
+ * Skal der laves en henvendelse paa den kunde, der lige blev oprettet?
+ *
+ * En kunde oprettet direkte har ingen henvendelse, og saa er der intet at
+ * haenge en pris, en opgave eller en faktura paa - kunden staar uden for
+ * henvendelsestallene, og det kan ingen se paa selve oprettelsen. Derfor
+ * spoerges der med det samme, mens man staar ved kunden.
+ *
+ * Ikke et krav. Flytter man et bestaaende kundekartotek ind, er svaret nej
+ * hver gang, og et krav ville spaerre for det. Listen maerker i stedet de
+ * kunder, der ingen henvendelse har, saa fravalget er til at se bagefter.
+ */
+function askCustomerEnquiry() {
+  const dialog = $("#customer-enquiry-dialog");
+  if (!dialog) {
+    return Promise.resolve(
+      window.confirm(
+        localeText(
+          "Create an enquiry for this customer?",
+          "Skal der oprettes en henvendelse på kunden?",
+        ),
+      ),
+    );
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const handlers = new Map();
+    const buttons = [
+      [$("#customer-enquiry-create"), true],
+      [$("#customer-enquiry-skip"), false],
+      [$("#close-customer-enquiry"), false],
+    ];
+    // Samme grund som i askDuplicateCustomer: "cancel" fyrer kun ved Escape.
+    const onCancel = (event) => {
+      event.preventDefault();
+      finish(false);
+    };
+    function finish(choice) {
+      if (settled) return;
+      settled = true;
+      buttons.forEach(([button, value]) => button?.removeEventListener("click", handlers.get(value)));
+      dialog.removeEventListener("cancel", onCancel);
+      if (dialog.open) dialog.close();
+      resolve(choice);
+    }
+    buttons.forEach(([button, value]) => {
+      if (!button) return;
+      if (!handlers.has(value)) handlers.set(value, () => finish(value));
+      button.addEventListener("click", handlers.get(value));
+    });
+    dialog.addEventListener("cancel", onCancel);
+    dialog.showModal();
+  });
+}
+
 async function openCreateLead(prefillContact = null) {
   await ensureAssignableUsers();
   resetCreateLeadActions();
@@ -8439,7 +8565,17 @@ $("#customer-create-form")?.addEventListener("submit", async (event) => {
     await loadCustomers();
     renderCustomers();
     const created = response?.customer?.public_id;
-    if (created) await openCustomer(created);
+    if (!created) return;
+    /*
+     * Spoerg om henvendelsen, foer kundekortet aabner. Svarer man ja, er
+     * kunden allerede udfyldt i henvendelsen; svarer man nej, aabner kortet
+     * som foer, og listen baerer maerket.
+     */
+    if (await askCustomerEnquiry()) {
+      await openCreateLead(response.customer);
+      return;
+    }
+    await openCustomer(created);
   } catch (exception) {
     error.textContent = exception.message;
     error.hidden = false;
