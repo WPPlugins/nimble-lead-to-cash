@@ -149,6 +149,8 @@ let notificationLoadPromise = null;
 let jobs = [];
 let jobUsers = [];
 let activeJob = null;
+let activeJobVisits = [];
+let activeVisitId = "";
 let jobDialogSequence = 0;
 let navigationRefreshTimer = null;
 let dashboardRefreshTimer = null;
@@ -550,7 +552,7 @@ function showDashboard(user) {
       : localeText("User", "Bruger");
   }
   currentUser = user;
-  $("#audit-nav-item").hidden = !Boolean(user.can_view_log ?? user.is_admin);
+  $("#audit-nav-item").hidden = !canViewLog(user);
   applyAccessRole(user);
   void checkOverdueActions(true);
 }
@@ -1055,7 +1057,7 @@ function setView(view) {
   }
   if (view === "reports") loadViewWithIndicator(view, loadReports);
 
-  if (view === "audit" && currentUser?.is_admin) loadAudit();
+  if (view === "audit" && canViewLog()) loadAudit();
 }
 
 function auditEntityLabel(value) {
@@ -1178,7 +1180,13 @@ function auditAffectedItem(item) {
   const verb = String(item.action || "")
     .split(".")
     .pop();
-  return verb === "created" ? `${tr("New")} ${entity.toLowerCase()}` : entity;
+  const fallback = verb === "created" ? `${tr("New")} ${entity.toLowerCase()}` : entity;
+  /*
+   * The record's own name, captured when the action happened. The area column
+   * already says what kind of thing it was, so repeating the type here only
+   * pushed the one useful detail off the row.
+   */
+  return item.entity_label || fallback;
 }
 function auditFieldChange(item, field) {
   const label = tr(auditFieldLabel(field));
@@ -1186,8 +1194,20 @@ function auditFieldChange(item, field) {
   if (!change) return `${label} ${tr("was provided")}`;
   return `${label}: ${tr(auditValueLabel(change.before))} → ${tr(auditValueLabel(change.after))}`;
 }
+/*
+ * One gate for the log, matching what the server actually enforces on
+ * /audit-log: nimble_ltc_manage plus nimble_ltc_decrypt. The menu entry used
+ * this while loading still asked for WordPress manage_options, so a Lead to
+ * Cash manager without it saw the menu, opened it and got a silently empty
+ * page while the rows sat in the table.
+ */
+function canViewLog(user) {
+  const u = user ?? currentUser;
+  return Boolean(u?.can_view_log ?? u?.is_admin);
+}
+
 async function loadAudit(page = auditPage) {
-  if (!currentUser?.is_admin) return;
+  if (!canViewLog()) return;
   auditPage = Math.max(1, page);
   const error = $("#audit-error");
   error.hidden = true;
@@ -2335,6 +2355,7 @@ async function openJob(job = null, presetCustomerId = "") {
   $("#job-error").hidden = true;
   $("#job-save-status").textContent = "";
   renderJobInvoices(Array.isArray(job?.invoices) ? job.invoices : []);
+  renderJobVisits(Array.isArray(job?.visits) ? job.visits : []);
   updateCreateInvoiceState();
   renderJobTimeline(job?.timeline || []);
   $("#job-dialog").showModal();
@@ -2351,12 +2372,100 @@ function renderJobInvoices(items = []) {
         .join("")
     : '<p class="muted small">There are no invoices on this job yet.</p>';
 }
+function visitStatusLabel(status) {
+  return (
+    {
+      planned: localeText("Planned", "Planlagt"),
+      performed: localeText("Carried out", "Udført"),
+      cancelled: localeText("Cancelled", "Aflyst"),
+    }[status] || status
+  );
+}
+function renderJobVisits(items = []) {
+  const target = $("#job-visit-list");
+  if (!target) return;
+  activeJobVisits = Array.isArray(items) ? items : [];
+  const minutes = activeJobVisits
+    .filter((visit) => visit.status === "performed")
+    .reduce((sum, visit) => sum + Number(visit.duration_minutes || 0), 0);
+  const logged = $("#job-form")?.elements?.actual_minutes;
+  if (logged) {
+    /*
+     * Once a job has visits, its logged time is their total and the server
+     * keeps it that way. Leaving the field editable would invite a number
+     * that the next saved visit silently overwrites.
+     */
+    logged.readOnly = activeJobVisits.length > 0;
+    if (activeJobVisits.length > 0) logged.value = String(minutes);
+  }
+  target.innerHTML = activeJobVisits.length
+    ? activeJobVisits
+        .map((visit) => {
+          const when = visit.performed_at || visit.scheduled_at || "";
+          const meta = [visitStatusLabel(visit.status)];
+          if (when) meta.push(formatDateTime(when));
+          if (visit.performed_by_name) meta.push(visit.performed_by_name);
+          const heading = `${localeText("Visit", "Tilsyn")} ${Number(visit.visit_number || 0)} · ${visit.title || ""}`;
+          return `<button type="button" class="customer-invoice-item job-visit-item" data-visit-id="${escapeHtml(visit.public_id)}"><span><strong>${escapeHtml(heading)}</strong><small>${escapeHtml(meta.join(" · "))}</small></span><span class="customer-invoice-total">${Number(visit.duration_minutes || 0)} min.</span></button>`;
+        })
+        .join("")
+    : `<p class="muted small">${escapeHtml(localeText("No visits have been recorded on this job yet.", "Der er endnu ikke registreret tilsyn på opgaven."))}</p>`;
+}
+function openJobVisitDialog(visit = null) {
+  if (!activeJob) return;
+  const f = $("#job-visit-form");
+  f.reset();
+  activeVisitId = visit?.public_id || "";
+  f.elements.public_id.value = activeVisitId;
+  f.elements.title.value = visit?.title || "";
+  f.elements.status.value = visit?.status || "planned";
+  f.elements.duration_minutes.value = Number(visit?.duration_minutes || 0);
+  f.elements.scheduled_at.value = inputDateTime(visit?.scheduled_at || "");
+  f.elements.performed_at.value = inputDateTime(visit?.performed_at || "");
+  f.elements.findings.value = visit?.findings || "";
+  const performer = f.elements.performed_by;
+  performer.innerHTML =
+    `<option value="">${escapeHtml(localeText("Not stated", "Ikke angivet"))}</option>` +
+    jobUsers
+      .map((user) => `<option value="${Number(user.id)}">${escapeHtml(user.name)}</option>`)
+      .join("");
+  performer.value = visit?.performed_by ? String(visit.performed_by) : "";
+  $("#job-visit-dialog-title").textContent = visit
+    ? localeText("Edit visit", "Redigér tilsyn")
+    : localeText("New visit", "Nyt tilsyn");
+  $("#delete-job-visit").hidden = !visit;
+  $("#job-visit-error").hidden = true;
+  $("#job-visit-dialog").showModal();
+}
+async function submitJobVisit(method, path, body) {
+  const error = $("#job-visit-error");
+  error.hidden = true;
+  try {
+    activeJob = await request(path, method === "DELETE" ? { method } : { method, body: JSON.stringify(body) });
+    renderJobVisits(activeJob.visits || []);
+    renderJobTimeline(activeJob.timeline || []);
+    $("#job-visit-dialog").close();
+  } catch (e) {
+    error.textContent = e.message;
+    error.hidden = false;
+  }
+}
+function jobEventLabel(type) {
+  return (
+    {
+      "job.note": localeText("Internal note", "Intern note"),
+      "job.visit_added": localeText("Visit added", "Tilsyn tilføjet"),
+      "job.visit_updated": localeText("Visit updated", "Tilsyn opdateret"),
+      "job.visit_deleted": localeText("Visit deleted", "Tilsyn slettet"),
+    }[type] || localeText("Job updated", "Opgaven blev opdateret")
+  );
+}
 function renderJobTimeline(items) {
   $("#job-timeline").innerHTML = items.length
     ? items
         .map(
           (e) =>
-            `<article class="timeline-item"><strong>${e.event_type === "job.note" ? "Internal note" : "Job updated"}</strong>${e.payload?.note ? `<p>${escapeHtml(e.payload.note)}</p>` : ""}<div class="timeline-meta">${escapeHtml(e.actor_name || "System")} · ${escapeHtml(formatDateTime(e.created_at))}</div></article>`,
+            `<article class="timeline-item"><strong>${jobEventLabel(e.event_type)}</strong>${e.payload?.note ? `<p>${escapeHtml(e.payload.note)}</p>` : ""}<div class="timeline-meta">${escapeHtml(e.actor_name || "System")} · ${escapeHtml(formatDateTime(e.created_at))}</div></article>`,
         )
         .join("")
     : '<p class="muted small">No activity yet.</p>';
@@ -9563,6 +9672,36 @@ $("#add-job-note").addEventListener("click", async () => {
   $("#job-note").value = "";
   renderJobTimeline(activeJob.timeline || []);
 });
+
+$("#job-add-visit").addEventListener("click", () => openJobVisitDialog(null));
+$("#job-visit-list").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-visit-id]");
+  if (!button) return;
+  openJobVisitDialog(activeJobVisits.find((visit) => visit.public_id === button.dataset.visitId) || null);
+});
+$("#cancel-job-visit").addEventListener("click", () => $("#job-visit-dialog").close());
+$("#close-job-visit").addEventListener("click", () => $("#job-visit-dialog").close());
+$("#job-visit-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!activeJob) return;
+  const f = $("#job-visit-form");
+  const base = `/jobs/${activeJob.public_id}/visits`;
+  submitJobVisit(activeVisitId ? "PATCH" : "POST", activeVisitId ? `${base}/${activeVisitId}` : base, {
+    title: f.elements.title.value,
+    status: f.elements.status.value,
+    duration_minutes: f.elements.duration_minutes.value,
+    scheduled_at: f.elements.scheduled_at.value,
+    performed_at: f.elements.performed_at.value,
+    performed_by: f.elements.performed_by.value,
+    findings: f.elements.findings.value,
+  });
+});
+$("#delete-job-visit").addEventListener("click", () => {
+  if (!activeJob || !activeVisitId) return;
+  if (!window.confirm(localeText("Delete this visit?", "Skal tilsynet slettes?"))) return;
+  submitJobVisit("DELETE", `/jobs/${activeJob.public_id}/visits/${activeVisitId}`);
+});
+
 
 ["#completed-search", "#completed-from", "#completed-to"].forEach((selector) =>
   $(selector).addEventListener("input", renderCompleted),

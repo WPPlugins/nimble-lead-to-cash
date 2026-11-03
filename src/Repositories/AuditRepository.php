@@ -81,46 +81,18 @@ final class AuditRepository {
 			}
 		}
 
-		$whereSql   = implode( ' AND ', $where );
-		$table      = $wpdb->prefix . 'nimble_ltc_audit_log';
-		$action     = preg_replace( '/[^a-z0-9_.-]/', '', strtolower( (string) ( $filters['action'] ?? '' ) ) ) ?: '';
-		$entityType = sanitize_key( (string) ( $filters['entity_type'] ?? '' ) );
-		$result     = sanitize_key( (string) ( $filters['result'] ?? '' ) );
-		$from       = sanitize_text_field( (string) ( $filters['from'] ?? '' ) );
-		$to         = sanitize_text_field( (string) ( $filters['to'] ?? '' ) );
-		$from       = preg_match( '/^\d{4}-\d{2}-\d{2}$/', $from ) ? $from . ' 00:00:00' : '';
-		$to         = preg_match( '/^\d{4}-\d{2}-\d{2}$/', $to ) ? $to . ' 23:59:59' : '';
+		$whereSql = implode( ' AND ', $where );
+		$table    = $wpdb->prefix . 'nimble_ltc_audit_log';
 
-		$total = (int) $wpdb->get_var(
-			$wpdb->prepare(
-				'SELECT COUNT(*) FROM %i
-                 WHERE company_id = 1
-                   AND (%s = %s OR action = %s)
-                   AND (%s = %s OR entity_type = %s)
-                   AND (%s = %s OR result = %s)
-                   AND (%d = 0 OR actor_user_id = %d)
-                   AND (%s = %s OR created_at >= %s)
-                   AND (%s = %s OR created_at <= %s)',
-				$table,
-				$action,
-				'',
-				$action,
-				$entityType,
-				'',
-				$entityType,
-				$result,
-				'',
-				$result,
-				$userId,
-				$userId,
-				$from,
-				'',
-				$from,
-				$to,
-				'',
-				$to
-			)
-		);
+		/*
+		 * The count must be the same question as the list, asked once. It used to
+		 * be a separately written query with its own placeholder scheme; it
+		 * answered 0 while the list returned a full page, so the pager could never
+		 * offer a second page.
+		 */
+		$countSql = "SELECT COUNT(*) FROM %i WHERE {$whereSql}";
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter,WordPress.DB.PreparedSQL.NotPrepared
+		$total = (int) $wpdb->get_var( $wpdb->prepare( $countSql, ...array_merge( array( $table ), $args ) ) );
 
 		$queryArgs = array_merge( $args, array( $perPage, ( $page - 1 ) * $perPage ) );
 		$sql       = "SELECT public_id,actor_user_id,action,entity_type,entity_public_id,result,metadata_cipher,created_at
@@ -142,6 +114,7 @@ final class AuditRepository {
 				'action'           => (string) $row['action'],
 				'entity_type'      => (string) ( $row['entity_type'] ?? '' ),
 				'entity_public_id' => (string) ( $row['entity_public_id'] ?? '' ),
+				'entity_label'     => sanitize_text_field( (string) ( $metadata['entity_label'] ?? '' ) ),
 				'result'           => (string) $row['result'],
 				'changed_fields'   => array_values( array_filter( array_map( 'sanitize_key', (array) ( $metadata['changed_fields'] ?? array() ) ) ) ),
 				'changes'          => $this->safeChanges( (array) ( $metadata['changes'] ?? array() ) ),

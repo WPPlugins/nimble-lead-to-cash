@@ -524,6 +524,14 @@ final class DeletionController {
 					array( 'entity_type' => 'job', 'entity_id' => $id, 'company_id' => 1 ),
 					array( '%s', '%d', '%d' )
 				);
+				// Visits have no meaning without their job, so they go with it.
+				if ( $this->tableExists( $prefix . 'job_visits' ) ) {
+					$wpdb->delete(
+						$prefix . 'job_visits',
+						array( 'job_id' => $id, 'company_id' => 1 ),
+						array( '%d', '%d' )
+					);
+				}
 				$wpdb->delete(
 					$prefix . 'access_grants',
 					array( 'entity_type' => 'job', 'entity_id' => $id, 'company_id' => 1 ),

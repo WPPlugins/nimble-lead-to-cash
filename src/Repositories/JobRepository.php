@@ -18,13 +18,21 @@ final class JobRepository {
 	private const PRIORITIES = array( 'low', 'normal', 'high', 'urgent' );
 
 	private readonly ResponsibilityRepository $responsibilities;
+	private readonly JobVisitRepository $visits;
 
 	public function __construct(
 		private readonly Crypto $crypto,
 		private readonly EventRepository $events,
-		?ResponsibilityRepository $responsibilities = null
+		?ResponsibilityRepository $responsibilities = null,
+		?JobVisitRepository $visits = null
 	) {
 		$this->responsibilities = $responsibilities ?? new ResponsibilityRepository();
+		$this->visits           = $visits ?? new JobVisitRepository( $crypto, $events );
+	}
+
+	/** The visits carried out under a job; the REST layer writes through this. */
+	public function visits(): JobVisitRepository {
+		return $this->visits;
 	}
 
 	/** @return list<array<string,mixed>> */
@@ -119,6 +127,9 @@ final class JobRepository {
 		$job['invoices']      = $this->jobInvoices( (int) $row['id'] );
 		$job['invoice_count'] = count( $job['invoices'] );
 		$job['timeline']      = $this->events->timeline( 'job', (int) $row['id'] );
+		$job['visits']        = $this->visits->listForJob( (int) $row['id'] );
+		$job['visit_count']   = count( $job['visits'] );
+		$job['visit_minutes'] = $this->visits->performedMinutes( (int) $row['id'] );
 
 		return $job;
 	}

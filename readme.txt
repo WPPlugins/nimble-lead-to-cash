@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.51
+Stable tag: 1.37.54
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -154,6 +154,48 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.54 =
+* 1.37.53 tog hele sitet ned, hvis Pro var aeldre end Free. AuditTrail fik en
+  paakraevet fjerde parameter, men Pro booter sin egen kopi af den klasse og
+  kaldte fortsat med tre. Parameteren er nu valgfri, saa en aeldre Pro ikke
+  kan vaelte Free igen.
+
+= 1.37.53 =
+* Loggen skrev "AEndrede opgave" uden at sige hvilken. Navnet paa det beroerte
+  element gemmes nu, naar handlingen sker - opgavenummer, titel og kunde - og
+  vises i loggen. At slaa det op bagefter ville efterlade netop sletningerne
+  uden navn, for der findes raekken ikke mere.
+* Slettes en henvendelse, en kunde eller en opgave helt, staar det nu i loggen
+  med navnet paa det, der blev slettet.
+* Over halvdelen af loggen var brugerflade-husholdning: markering af badges som
+  set, aabning af dagens overblik, laesning af notifikationer. Det logges ikke
+  laengere. Kun handlinger paa forretningsdata.
+* Titler og emner ligger krypteret og blev aldrig sammenlignet, saa loggen
+  kunne kun sige at titlen "blev angivet". De laeses nu, saa aendringen staar
+  med foer og efter.
+* Feltnavne blev filtreret bort, hvis de lignede noget personfoelsomt, saa en
+  aendret adresse forsvandt helt ud af loggen. Navnet paa et felt er ikke det
+  foelsomme - vaerdien er. Navnene staar nu altid, mens vaerdierne for
+  personoplysninger fortsat holdes ude.
+* Loggens taeller svarede 0, mens listen leverede en fuld side, saa Forrige og
+  Naeste aldrig kunne virke. Taellingen stiller nu samme spoergsmaal som listen.
+
+= 1.37.52 =
+* En opgave kan nu holde flere tilsyn. Hvert tilsyn har titel, status,
+  planlagt og udfoert tidspunkt, varighed, hvem der var der og en
+  bemaerkning, og de staar som en liste paa opgaven. Foer dette var den
+  eneste maade at notere to tilsyn paa at skrive det i opgavens titel, hvor
+  ingen optaelling eller sum kunne laese det.
+* Registreret tid paa en opgave er nu summen af de tilsyn, der er markeret
+  udfoert, og vedligeholdes automatisk. Opgaver uden tilsyn beholder det tal,
+  der er skrevet i haanden.
+* Loggen blev tegnet tom for brugere, der har Lead to Cash-rettighederne,
+  men ikke ogsaa er WordPress-administratorer. Menupunktet blev vist ud fra
+  den rettighed, serveren faktisk kraever, mens indlaesningen spurgte efter
+  WordPress' manage_options og derfor aldrig sendte forespoergslen. Siden saa
+  tom ud uden fejlbesked, mens raekkerne laa urorte i databasen. Begge steder
+  bruger nu samme port som serveren.
 
 = 1.37.51 =
 * Aendringsloggen i readme.txt stoppede ved 1.37.29, og det er den, der vises

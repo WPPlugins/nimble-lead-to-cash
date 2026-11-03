@@ -62,6 +62,31 @@ final class JobController {
 				'callback'            => array( $this, 'note' ),
 				'permission_callback' => array( $this, 'canWrite' ),
 			)
+		);
+		register_rest_route(
+			'nimble-ltc/v1',
+			'/jobs/(?P<id>[a-f0-9-]{36})/visits',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'visitCreate' ),
+				'permission_callback' => array( $this, 'canWrite' ),
+			)
+		);
+		register_rest_route(
+			'nimble-ltc/v1',
+			'/jobs/(?P<id>[a-f0-9-]{36})/visits/(?P<visit>[a-f0-9-]{36})',
+			array(
+				array(
+					'methods'             => 'PATCH',
+					'callback'            => array( $this, 'visitUpdate' ),
+					'permission_callback' => array( $this, 'canWrite' ),
+				),
+				array(
+					'methods'             => 'DELETE',
+					'callback'            => array( $this, 'visitDelete' ),
+					'permission_callback' => array( $this, 'canWrite' ),
+				),
+			)
 		);}
 	public function index(): WP_REST_Response {
 		return new WP_REST_Response( array( 'items' => $this->jobs->list() ) );
@@ -76,6 +101,27 @@ final class JobController {
 	}public function note( WP_REST_Request $r ): WP_REST_Response|WP_Error {
 		$p = (array) $r->get_json_params();
 		return $this->run( fn()=>$this->jobs->addNote( (string) $r['id'], (string) ( $p['note'] ?? '' ), (int) $this->sessions->currentUser()?->ID ) );}
+	public function visitCreate( WP_REST_Request $r ): WP_REST_Response|WP_Error {
+		$id = (string) $r['id'];
+		return $this->run( fn()=>$this->afterVisit( $id, fn()=>$this->jobs->visits()->create( $id, (array) $r->get_json_params(), $this->actor() ) ), 201 );}
+	public function visitUpdate( WP_REST_Request $r ): WP_REST_Response|WP_Error {
+		$id = (string) $r['id'];
+		return $this->run( fn()=>$this->afterVisit( $id, fn()=>$this->jobs->visits()->update( $id, (string) $r['visit'], (array) $r->get_json_params(), $this->actor() ) ) );}
+	public function visitDelete( WP_REST_Request $r ): WP_REST_Response|WP_Error {
+		$id = (string) $r['id'];
+		return $this->run( fn()=>$this->afterVisit( $id, fn()=>$this->jobs->visits()->delete( $id, (string) $r['visit'], $this->actor() ) ) );}
+	/**
+	 * The whole job answers a visit change, so the app can redraw the panel and
+	 * the logged time in one go. Removing the last visit leaves an empty list,
+	 * which must not read as a missing job.
+	 *
+	 * @return array<string,mixed>
+	 */
+	private function afterVisit( string $jobPublicId, callable $mutation ): array {
+		$mutation();
+		return $this->jobs->get( $jobPublicId );}
+	private function actor(): int {
+		return (int) $this->sessions->currentUser()?->ID;}
 	private function found( array $v ): WP_REST_Response|WP_Error {
 		return $v === array() ? new WP_Error( 'not_found', 'The job was not found.', array( 'status' => 404 ) ) : new WP_REST_Response( $v );
 	}private function run( callable $fn, int $status = 200 ): WP_REST_Response|WP_Error {
@@ -93,7 +139,7 @@ final class JobController {
 				array( 'status' => 409, 'open_jobs' => $e->openJobs )
 			);
 		} catch ( Throwable $e ) {
-			$safe = array( 'The customer was not found.', 'The selected enquiry does not belong to this customer.', 'The selected quote does not belong to this customer.', 'The job could not be created.', 'The title is required.', 'The job status is invalid.', 'The date is invalid.', 'The note must not be empty.', 'The invoice could not be linked to the job.', 'The job has changed since it was opened. Reload it before saving.', 'At least one responsible user is required.', 'The responsible users could not be saved.', 'The source enquiry is required.', 'Only a won enquiry can be converted to a job.', 'A job has already been created from this enquiry.' );
+			$safe = array( 'The customer was not found.', 'The selected enquiry does not belong to this customer.', 'The selected quote does not belong to this customer.', 'The job could not be created.', 'The title is required.', 'The job status is invalid.', 'The date is invalid.', 'The note must not be empty.', 'The invoice could not be linked to the job.', 'The job has changed since it was opened. Reload it before saving.', 'At least one responsible user is required.', 'The responsible users could not be saved.', 'The source enquiry is required.', 'Only a won enquiry can be converted to a job.', 'A job has already been created from this enquiry.', 'The visit needs a title.', 'The visit status is invalid.', 'The visit could not be saved.' );
 			return new WP_Error( 'job_error', in_array( $e->getMessage(), $safe, true ) ? $e->getMessage() : 'The job action could not be completed.', array( 'status' => 409 ) );
 		}}private function foundStatus( array $v, int $s ): WP_REST_Response|WP_Error {
 		return $v === array() ? new WP_Error( 'not_found', 'The job was not found.', array( 'status' => 404 ) ) : new WP_REST_Response( $v, $s );}

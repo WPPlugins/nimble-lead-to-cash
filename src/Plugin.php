@@ -123,7 +123,7 @@ final class Plugin {
 		$sessions        = new SessionService();
 		$settings        = new CompanySettings();
 		$auditRepository = new AuditRepository( $crypto );
-		( new AuditTrail( $auditRepository, $sessions, $settings ) )->register();
+		( new AuditTrail( $auditRepository, $sessions, $settings, $crypto ) )->register();
 
 		$events           = new EventRepository( $crypto );
 		$responsibilities = new ResponsibilityRepository();

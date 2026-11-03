@@ -235,6 +235,17 @@
     "City": "By",
     "Country": "Land",
     "Not stated": "Ikke angivet",
+    "Visits": "Tilsyn",
+    "Visit": "Tilsyn",
+    "Add visit": "Tilføj tilsyn",
+    "New visit": "Nyt tilsyn",
+    "Edit visit": "Redigér tilsyn",
+    "Delete visit": "Slet tilsyn",
+    "Carried out": "Udført",
+    "Carried out by": "Udført af",
+    "Duration (min.)": "Varighed (min.)",
+    "Findings": "Bemærkninger",
+    "Inspections and other visits carried out under this job. Logged time is their total.": "Tilsyn og andre besøg udført under denne opgave. Registreret tid er summen af dem.",
     "Default payment terms":
       "Standard betalingsbetingelser",
     "Printed on every invoice exactly as written. Bank registration and account number, MobilePay number, IBAN — whatever the customer needs in order to pay you.":

@@ -943,6 +943,28 @@ final class Installer {
             KEY company_status_due (company_id,status,due_at)
         ) {$charset};";
 
+		$queries[] = "CREATE TABLE {$prefix}job_visits (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            public_id char(36) NOT NULL,
+            company_id bigint(20) unsigned NOT NULL DEFAULT 1,
+            job_id bigint(20) unsigned NOT NULL,
+            visit_number int(10) unsigned NOT NULL DEFAULT 0,
+            status varchar(20) NOT NULL DEFAULT 'planned',
+            scheduled_at datetime DEFAULT NULL,
+            performed_at datetime DEFAULT NULL,
+            performed_by bigint(20) unsigned DEFAULT NULL,
+            duration_minutes int(10) unsigned NOT NULL DEFAULT 0,
+            details_cipher longtext NOT NULL,
+            created_by bigint(20) unsigned NOT NULL,
+            created_at datetime NOT NULL,
+            updated_at datetime NOT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY public_id (public_id),
+            KEY job_order (job_id,visit_number),
+            KEY job_status (job_id,status),
+            KEY company_scheduled (company_id,status,scheduled_at)
+        ) {$charset};";
+
 		$queries[] = "CREATE TABLE {$prefix}invoices (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             public_id char(36) NOT NULL,
