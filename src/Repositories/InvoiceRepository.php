@@ -754,6 +754,86 @@ final class InvoiceRepository {
 	 * @param array<string,mixed> $metadata
 	 * @return array<string,mixed>
 	 */
+	/**
+	 * Correct the address a finalised invoice is delivered to.
+	 *
+	 * An invoice carries its own copy of the customer, taken when it was
+	 * created, and that copy is frozen on purpose: the amounts, the lines and
+	 * the recipient block on the PDF must say what was agreed, not what the
+	 * customer card happens to say today.
+	 *
+	 * A wrong email address is not that. It is not booked content; it is where
+	 * the document is sent. Freezing it meant an invoice typed with a mistyped
+	 * address could never reach the customer at all - and correcting the
+	 * customer card did not help, because the invoice reads its own copy. The
+	 * only way out was to retype the address by hand in the send dialog, every
+	 * single time, and hope whoever sent it noticed.
+	 *
+	 * So this changes the address and nothing else. Name, addresses, VAT
+	 * number, lines and totals are untouched, and the change is written to the
+	 * invoice's own history, so it can be seen afterwards who redirected it and
+	 * from what.
+	 */
+	public function updateRecipientEmail( string $publicId, string $email, int $userId ): array {
+		global $wpdb;
+
+		$table    = $wpdb->prefix . 'nimble_ltc_invoices';
+		$existing = $wpdb->get_row(
+			$wpdb->prepare( 'SELECT * FROM %i WHERE public_id = %s AND company_id = 1 LIMIT 1', $table, $publicId ),
+			ARRAY_A
+		);
+		if ( ! is_array( $existing ) ) {
+			return array();
+		}
+
+		$status = $this->normalizeStatus( (string) ( $existing['status'] ?? 'draft' ) );
+		if ( ! in_array( $status, array( 'finalized', 'sent', 'paid' ), true ) ) {
+			throw new RuntimeException( 'A draft invoice is edited through its own form.' );
+		}
+
+		$next = sanitize_email( $email );
+		if ( $next === '' || ! is_email( $next ) ) {
+			throw new RuntimeException( 'The recipient email address is invalid.' );
+		}
+
+		$snapshot = $this->crypto->decryptArray( (string) $existing['snapshot_cipher'] );
+		$customer = is_array( $snapshot['customer'] ?? null ) ? $snapshot['customer'] : array();
+		$before   = (string) ( $customer['email'] ?? '' );
+		if ( $before === $next ) {
+			return $this->getByPublicId( $publicId );
+		}
+
+		$customer['email']    = $next;
+		$snapshot['customer'] = $customer;
+
+		$result = $wpdb->update(
+			$table,
+			array(
+				'snapshot_cipher' => $this->crypto->encryptArray( $snapshot ),
+				'updated_at'      => current_time( 'mysql', true ),
+			),
+			array( 'id' => (int) $existing['id'] ),
+			array( '%s', '%s' ),
+			array( '%d' )
+		);
+		if ( $result === false ) {
+			throw new RuntimeException( 'The recipient email address could not be updated.' );
+		}
+
+		$this->events->add(
+			'invoice',
+			(int) $existing['id'],
+			'invoice_recipient_email_updated',
+			array(
+				'from' => $before,
+				'to'   => $next,
+			),
+			$userId
+		);
+
+		return $this->getByPublicId( $publicId );
+	}
+
 	public function updateElectronicDeliveryMetadata( string $publicId, array $metadata, int $userId ): array {
 		global $wpdb;
 

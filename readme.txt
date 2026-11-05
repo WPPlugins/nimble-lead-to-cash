@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.54
+Stable tag: 1.37.56
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -154,6 +154,28 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.56 =
+* En afsluttet kunde uden nogen oekonomi er nu maerket i kundelisten. Det er
+  seks nuller i traek - ingen opgave, ingen faktura, intet faktureret, intet
+  anslaaet, intet udestaaende - som ellers skulle laegges sammen i hovedet for
+  hver raekke. Den er enten aldrig blevet til noget eller lukket for tidligt,
+  og begge dele er vaerd at faa oeje paa.
+* En sletning er markeret med roedt i loggen. Resultatfeltet siger kun om
+  handlingen lykkedes, ikke hvor meget den fjernede, saa en vellykket sletning
+  saa ud som enhver anden linje. Det gaelder enhver sletning, ikke kun kunder:
+  det er handlingen, der ikke kan fortrydes.
+
+= 1.37.55 =
+* Adressen en faktura sendes til kan rettes, ogsaa efter at den er sendt. En
+  faktura baerer sin egen kopi af kunden, taget da den blev dannet, og den kopi
+  var laast sammen med belob og linjer. Var adressen tastet forkert, kunne
+  fakturaen derfor aldrig naa kunden: at rette kundekortet hjalp ikke, for
+  fakturaen laeser sin egen kopi, og den eneste vej uden om var at taste
+  adressen ind i haanden i sende-dialogen hver eneste gang. Nu rettes den paa
+  fakturaen, og aendringen staar i fakturaens forlob med foer og efter. Belob,
+  linjer, navn og fakturaadresse er fortsat laaste - det er hele grunden til at
+  en sendt faktura er laast.
 
 = 1.37.54 =
 * 1.37.53 tog hele sitet ned, hvis Pro var aeldre end Free. AuditTrail fik en

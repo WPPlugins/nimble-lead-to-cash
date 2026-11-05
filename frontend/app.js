@@ -1258,8 +1258,16 @@ function renderAudit() {
   actionSelect.value = selectedAction;
   $("#audit-rows").innerHTML = items
     .map(
-      (item) =>
-        `<tr><td>${escapeHtml(formatDateTime(item.created_at))}</td><td>${escapeHtml(item.actor)}</td><td>${escapeHtml(auditEntityLabel(item.entity_type))}</td><td><strong>${escapeHtml(auditActionLabel(item.action))}</strong></td><td>${escapeHtml(auditAffectedItem(item))}</td><td><div class="audit-fields">${(item.changed_fields || []).map((field) => `<span>${escapeHtml(auditFieldChange(item, field))}</span>`).join("") || "—"}</div></td><td><span class="audit-result audit-result-${escapeHtml(item.result)}">${item.result === "success" ? "Completed" : "Failed"}</span></td></tr>`,
+      (item) => {
+        /*
+         * En sletning kan ikke fortrydes, og resultatfeltet siger kun om
+         * handlingen lykkedes - ikke hvor meget den fjernede. En vellykket
+         * sletning ser derfor ud som enhver anden linje i loggen. Den skal
+         * kunne ses i et hurtigt blik ned over siden.
+         */
+        const destructive = String(item.action || "").split(".")[1] === "deleted";
+        return `<tr class="${destructive ? "audit-row-destructive" : ""}"><td>${escapeHtml(formatDateTime(item.created_at))}</td><td>${escapeHtml(item.actor)}</td><td>${escapeHtml(auditEntityLabel(item.entity_type))}</td><td><strong>${escapeHtml(auditActionLabel(item.action))}</strong></td><td>${escapeHtml(auditAffectedItem(item))}</td><td><div class="audit-fields">${(item.changed_fields || []).map((field) => `<span>${escapeHtml(auditFieldChange(item, field))}</span>`).join("") || "—"}</div></td><td><span class="audit-result audit-result-${escapeHtml(item.result)}">${item.result === "success" ? "Completed" : "Failed"}</span></td></tr>`;
+      },
     )
     .join("");
   $("#audit-empty").hidden = items.length > 0;
@@ -4681,8 +4689,28 @@ function renderCustomers() {
   updateCustomerSortIndicators();
   body.innerHTML = visible
     .map(
-      (customer) => `
-    <tr class="customer-row" data-id="${escapeHtml(customer.public_id)}" tabindex="0" aria-label="Open ${escapeHtml(customer.name || "customer")}">
+      (customer) => {
+        /*
+         * Afsluttet, og intet at vise for det: ingen opgave, ingen faktura,
+         * ingen krone - hverken faktureret, anslaaet eller udestaaende. Det er
+         * enten en kunde der aldrig blev til noget, eller en der er lukket for
+         * tidligt, og begge dele er vaerd at faa oeje paa naar listen loebes
+         * igennem. Derfor et maerke paa raekken i stedet for seks nuller, man
+         * selv skal laegge sammen.
+         */
+        const noEconomy =
+          String(customer.engagement_status || "") === "completed" &&
+          !Number(customer.job_count || 0) &&
+          !Number(customer.invoice_count || 0) &&
+          !Number(customer.invoiced_net_ex_vat_minor || 0) &&
+          !Number(customer.estimated_not_invoiced_ex_vat_minor || 0) &&
+          !Number(customer.outstanding_minor || 0);
+        const noEconomyTitle = localeText(
+          "Completed without any economy: no job, no invoice and no amount.",
+          "Afsluttet uden nogen \u00f8konomi: ingen opgave, ingen faktura og intet bel\u00f8b.",
+        );
+        return `
+    <tr class="customer-row${noEconomy ? " customer-row-no-economy" : ""}"${noEconomy ? ` title="${escapeHtml(noEconomyTitle)}"` : ""} data-id="${escapeHtml(customer.public_id)}" tabindex="0" aria-label="Open ${escapeHtml(customer.name || "customer")}">
       <td><div class="customer-name"><strong>${escapeHtml(customer.name || "Unknown")}</strong>${customer.lead_count ? "" : `<span class="badge existing-customer-badge" title="${escapeHtml(localeText("No enquiry is linked to this customer. Nothing can hang a price, a job or an invoice on, and the customer stays out of the enquiry figures. An enquiry can be added at any time from the customer record.", "Der er ingen henvendelse på denne kunde. Der er dermed intet at hænge en pris, en opgave eller en faktura på, og kunden står uden for henvendelsestallene. En henvendelse kan oprettes på kundekortet når som helst."))}">${escapeHtml(localeText("No enquiry", "Ingen henvendelse"))}</span>`}<small>${localeText("Contact created", "Kontakt oprettet")} ${escapeHtml(String(customer.created_at || "").slice(0, 10))}</small></div></td>
       <td><div class="contact-stack"><span>${escapeHtml(customer.phone || "—")}</span><small>${escapeHtml(customer.email || "")}</small></div></td>
       <td>${escapeHtml(customer.work_address || customer.billing_address || "—")}</td>
@@ -4693,7 +4721,8 @@ function renderCustomers() {
       <td class="num">${escapeHtml(formatMoney(Number(customer.estimated_not_invoiced_ex_vat_minor || 0)))}</td>
       <td class="num">${amountWithVat(customer.outstanding_minor, customer.outstanding_ex_vat_minor)}</td>
       <td>${escapeHtml(formatDateTime(customer.last_activity_at))}</td>
-    </tr>`,
+    </tr>`;
+      },
     )
     .join("");
 }
@@ -6825,6 +6854,21 @@ function setInvoiceEditable(editable, invoice = null) {
     form.elements.e_invoice_att_person.readOnly = true;
   }
 
+  // Where the invoice is delivered is not what the invoice says. Freezing the
+  // address with the rest meant a mistyped one could never be corrected: the
+  // customer card does not reach the invoice, which reads its own copy, so the
+  // only way out was to retype it in the send dialog every single time.
+  const recipientField = form.elements.customer_email;
+  if (recipientField && ["finalized", "sent", "paid"].includes(String(invoice?.status || ""))) {
+    recipientField.disabled = false;
+    if (!recipientField.dataset.recipientWired) {
+      recipientField.dataset.recipientWired = "1";
+      recipientField.addEventListener("change", () => {
+        persistRecipientEmail();
+      });
+    }
+  }
+
   $("#add-invoice-line").hidden = !editable;
   $("#add-invoice-text-line").hidden = !editable;
   document.querySelectorAll(".remove-line").forEach((button) => {
@@ -7505,6 +7549,43 @@ async function advanceInvoiceLifecycle() {
     document.querySelectorAll("#invoice-dialog button").forEach((button) => {
       button.disabled = false;
     });
+  }
+}
+
+/**
+ * Save a corrected delivery address on an invoice that is already out.
+ *
+ * Only the address: the server refuses anything else on a finalised invoice,
+ * and the change is written to the invoice's history so it can be seen who
+ * redirected it and from what.
+ */
+async function persistRecipientEmail() {
+  if (!activeInvoice?.public_id) return activeInvoice;
+  if (!["finalized", "sent", "paid"].includes(String(activeInvoice.status || ""))) return activeInvoice;
+
+  const form = $("#invoice-form");
+  const next = String(form.elements.customer_email?.value || "").trim();
+  const current = String(activeInvoice.customer?.email || "").trim();
+  if (next === current) return activeInvoice;
+
+  const error = $("#invoice-error");
+  try {
+    const updated = await request(
+      `/invoices/${encodeURIComponent(activeInvoice.public_id)}/recipient-email`,
+      { method: "PATCH", body: JSON.stringify({ customer_email: next }), feedback: false },
+    );
+    fillInvoice(updated);
+    if (error) error.hidden = true;
+    return updated;
+  } catch (exception) {
+    // Put the saved address back, so the field never shows something the
+    // invoice does not carry.
+    if (form.elements.customer_email) form.elements.customer_email.value = current;
+    if (error) {
+      error.textContent = exception.message;
+      error.hidden = false;
+    }
+    return activeInvoice;
   }
 }
 

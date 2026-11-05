@@ -2129,3 +2129,18 @@ html[data-ltc-theme="dark"] .customer-related-customers .customer-related-link:f
 .invoice-gap-intro{margin:0 0 10px}
 .invoice-gap-actions{display:flex;flex-wrap:wrap;gap:8px}
 .is-flagged{outline:2px solid var(--danger,#f87171);outline-offset:2px;border-radius:8px}
+
+/*
+ * To ting der skal kunne ses i et blik ned over en liste.
+ *
+ * En afsluttet kunde uden nogen oekonomi er seks nuller i traek, som ellers
+ * skal laegges sammen i hovedet. En sletning kan ikke fortrydes, og
+ * resultatfeltet siger kun om handlingen lykkedes - ikke hvor meget den
+ * fjernede. Derfor gult for det foerste og roedt for det andet: to forskellige
+ * ting skal ikke ligne hinanden.
+ */
+.customer-row-no-economy>td{background:color-mix(in srgb,var(--warning) 9%,transparent)}
+.customer-row-no-economy>td:first-child{box-shadow:inset 3px 0 0 var(--warning)}
+.audit-row-destructive>td{background:color-mix(in srgb,var(--danger) 9%,transparent)}
+.audit-row-destructive>td:first-child{box-shadow:inset 3px 0 0 var(--danger)}
+.audit-row-destructive strong{color:var(--danger)}
