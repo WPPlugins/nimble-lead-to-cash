@@ -611,6 +611,52 @@ const navigationBadgeDefinitions = {
   completed: ["#completed-nav-count", localeText("Newly completed jobs", "Nye afsluttede opgaver")],
 };
 
+/*
+ * Et tal i menuen er et spoergsmaal om hvilken raekke det handler om, og det
+ * svar laa ikke noget sted. Serveren sender nu de id'er, tallet er talt paa,
+ * og raekkerne faar et maerke. Badgen og listen kan derfor ikke sige
+ * forskellige ting - det er de samme rows begge veje.
+ *
+ * Hver liste har sin egen beholder og sit eget id-attribut, og de er ikke ens:
+ * opgaver bruger data-job, afsluttede data-completed-id, resten data-id.
+ */
+const navigationHighlightTargets = {
+  enquiries: ["#lead-rows", "data-id"],
+  customers: ["#customer-rows", "data-id"],
+  jobs: ["#job-rows", "data-job"],
+  invoices: ["#invoice-rows", "data-id"],
+  completed: ["#completed-rows", "data-completed-id"],
+};
+let navigationHighlights = {};
+
+function isNavigationHighlighted(section, id) {
+  const ids = navigationHighlights[section];
+  return Boolean(id && ids && ids.has(String(id)));
+}
+
+/** Klassen saettes paa raekken mens den bygges; tom streng naar den ikke er talt med. */
+function attentionClass(section, id) {
+  return isNavigationHighlighted(section, id) ? " row-attention" : "";
+}
+
+/*
+ * Tallene og listerne hentes hver for sig, og rækkefølgen er ikke givet. Den
+ * her saetter maerket paa det der allerede staar paa skaermen, saa en liste
+ * der blev tegnet foer tallene kom, ikke bliver staaende umarkeret.
+ */
+function applyNavigationHighlights() {
+  Object.entries(navigationHighlightTargets).forEach(([section, [container, attribute]]) => {
+    const body = $(container);
+    if (!body) return;
+    body.querySelectorAll("tr").forEach((row) => {
+      row.classList.toggle(
+        "row-attention",
+        isNavigationHighlighted(section, row.getAttribute(attribute)),
+      );
+    });
+  });
+}
+
 function renderNavigationCounts(counts = {}) {
   Object.entries(navigationBadgeDefinitions).forEach(([key, [selector, label]]) => {
     const badge = $(selector);
@@ -621,6 +667,13 @@ function renderNavigationCounts(counts = {}) {
     badge.setAttribute("aria-label", `${label}: ${count}`);
     badge.hidden = count === 0;
   });
+  navigationHighlights = Object.fromEntries(
+    Object.keys(navigationHighlightTargets).map((key) => [
+      key,
+      new Set((counts.highlights?.[key] || []).map(String)),
+    ]),
+  );
+  applyNavigationHighlights();
 }
 
 async function loadNavigationCounts() {
@@ -642,12 +695,24 @@ async function markNavigationSectionSeen(section) {
   const definition = navigationBadgeDefinitions[key];
   const badge = definition ? $(definition[0]) : null;
   if (badge) badge.hidden = true;
+  /*
+   * At aabne siden er netop det, der slukker tallet - og det ville ogsaa
+   * fjerne maerket paa de raekker, man kom for at se, i samme oejeblik som
+   * siden blev tegnet. Markeringen for dette afsnit beholdes derfor resten af
+   * besoeget. Naeste gang listen hentes, er der intet nyt, og den er vaek af
+   * sig selv.
+   */
+  const keepForThisVisit = navigationHighlights[key];
   try {
     renderNavigationCounts(await request("/navigation-counts/seen", {
       method: "PATCH",
       body: JSON.stringify({ section }),
       feedback: false,
     }));
+    if (keepForThisVisit) {
+      navigationHighlights[key] = keepForThisVisit;
+      applyNavigationHighlights();
+    }
   } catch {
     scheduleNavigationCountsRefresh();
   }
@@ -1368,7 +1433,7 @@ function renderCompleted() {
   ].map(([label, value]) => `<article class="card stat"><span>${escapeHtml(label)}</span><strong>${escapeHtml(String(value))}</strong></article>`).join("");
   $("#completed-result-count").textContent = String(visible.length);
   $("#completed-rows").innerHTML = visible.map((item) =>
-    `<tr class="completed-row" tabindex="0" data-completed-type="job" data-completed-id="${escapeHtml(item.public_id)}"><td>${escapeHtml(formatDateTime(item.completed_at))}</td><td><strong>${escapeHtml(item.number || "—")}</strong><span class="completed-title">${escapeHtml(item.title || "")}</span></td><td>${escapeHtml(item.customer_name || "—")}</td><td><span class="badge status-completed">${escapeHtml(jobStatus.completed)}</span></td><td class="num">${Number(item.invoice_count || 0)}</td></tr>`
+    `<tr class="completed-row${attentionClass("completed", item.public_id)}" tabindex="0" data-completed-type="job" data-completed-id="${escapeHtml(item.public_id)}"><td>${escapeHtml(formatDateTime(item.completed_at))}</td><td><strong>${escapeHtml(item.number || "—")}</strong><span class="completed-title">${escapeHtml(item.title || "")}</span></td><td>${escapeHtml(item.customer_name || "—")}</td><td><span class="badge status-completed">${escapeHtml(jobStatus.completed)}</span></td><td class="num">${Number(item.invoice_count || 0)}</td></tr>`
   ).join("");
   $("#completed-empty").hidden = visible.length > 0;
 }
@@ -2256,7 +2321,7 @@ function renderJobs() {
   $("#job-rows").innerHTML = list
     .map(
       (j) =>
-        `<tr data-job="${j.public_id}"><td><strong>${escapeHtml(j.job_number || "Draft")}</strong><small>${escapeHtml(j.title || "")}</small></td><td>${escapeHtml(j.customer_name || "—")}</td><td><span class="badge status-${escapeHtml(j.status)}">${jobStatus[j.status] || j.status}</span></td><td><span class="job-priority priority-${j.priority}">${jobPriority[j.priority] || j.priority}</span></td><td>${escapeHtml((j.responsible_user_names || []).join(", ") || j.assigned_user_name || "—")}</td><td>${j.due_at ? escapeHtml(formatDateTime(j.due_at)) : "—"}</td><td class="num">${Number(j.economy_ex_vat_minor ?? j.budget_minor ?? 0) > 0 ? escapeHtml(formatMoney(j.economy_ex_vat_minor ?? j.budget_minor ?? 0)) : "—"}</td><td title="Logged time / estimated time">${Number(j.actual_minutes || 0)} / ${Number(j.estimated_minutes || 0)} min.</td></tr>`,
+        `<tr class="job-row${attentionClass("jobs", j.public_id)}" data-job="${j.public_id}"><td><strong>${escapeHtml(j.job_number || "Draft")}</strong><small>${escapeHtml(j.title || "")}</small></td><td>${escapeHtml(j.customer_name || "—")}</td><td><span class="badge status-${escapeHtml(j.status)}">${jobStatus[j.status] || j.status}</span></td><td><span class="job-priority priority-${j.priority}">${jobPriority[j.priority] || j.priority}</span></td><td>${escapeHtml((j.responsible_user_names || []).join(", ") || j.assigned_user_name || "—")}</td><td>${j.due_at ? escapeHtml(formatDateTime(j.due_at)) : "—"}</td><td class="num">${Number(j.economy_ex_vat_minor ?? j.budget_minor ?? 0) > 0 ? escapeHtml(formatMoney(j.economy_ex_vat_minor ?? j.budget_minor ?? 0)) : "—"}</td><td title="Logged time / estimated time">${Number(j.actual_minutes || 0)} / ${Number(j.estimated_minutes || 0)} min.</td></tr>`,
     )
     .join("");
   $("#job-empty").hidden = list.length > 0;
@@ -4417,7 +4482,7 @@ function renderLeads() {
   $("#lead-rows").innerHTML = visible
     .map(
       (lead) => `
-    <tr class="lead-row" data-id="${escapeHtml(lead.public_id)}" tabindex="0" aria-label="Open ${escapeHtml(lead.contact?.name || "enquiry")}">
+    <tr class="lead-row${attentionClass("enquiries", lead.public_id)}" data-id="${escapeHtml(lead.public_id)}" tabindex="0" aria-label="Open ${escapeHtml(lead.contact?.name || "enquiry")}">
       <td><span class="received-at">${escapeHtml(formatDateTime(lead.intake_received_at || lead.created_at))}</span></td>
       <td><span class="source-label">${escapeHtml(labelForSource(lead.source))}</span>${(() => {
         const under = [labelForMedium(lead.medium), lead.campaign].filter(Boolean).join(" · ");
@@ -4462,7 +4527,7 @@ function renderInvoices() {
     .map((invoice) => {
       const displayStatus = invoiceDisplayStatus(invoice);
       return `
-    <tr class="invoice-row" data-id="${escapeHtml(invoice.public_id)}" tabindex="0" aria-label="${escapeHtml(localeText("Open invoice for", "Åbn faktura for"))} ${escapeHtml(invoice.customer?.name || localeText("customer", "kunde"))}">
+    <tr class="invoice-row${attentionClass("invoices", invoice.public_id)}" data-id="${escapeHtml(invoice.public_id)}" tabindex="0" aria-label="${escapeHtml(localeText("Open invoice for", "Åbn faktura for"))} ${escapeHtml(invoice.customer?.name || localeText("customer", "kunde"))}">
       <td><strong>${escapeHtml(invoice.customer?.name || "Unknown")}</strong><br><span class="muted">${escapeHtml(invoice.customer?.email || "")}</span></td>
       <td>${escapeHtml(invoice.invoice_number || "Draft")}</td>
       <td>${escapeHtml(invoice.job_number || invoice.origin?.job_number || invoice.origin?.subject || "—")}</td>
@@ -4710,7 +4775,7 @@ function renderCustomers() {
           "Afsluttet uden nogen \u00f8konomi: ingen opgave, ingen faktura og intet bel\u00f8b.",
         );
         return `
-    <tr class="customer-row${noEconomy ? " customer-row-no-economy" : ""}"${noEconomy ? ` title="${escapeHtml(noEconomyTitle)}"` : ""} data-id="${escapeHtml(customer.public_id)}" tabindex="0" aria-label="Open ${escapeHtml(customer.name || "customer")}">
+    <tr class="customer-row${noEconomy ? " customer-row-no-economy" : ""}${attentionClass("customers", customer.public_id)}"${noEconomy ? ` title="${escapeHtml(noEconomyTitle)}"` : ""} data-id="${escapeHtml(customer.public_id)}" tabindex="0" aria-label="Open ${escapeHtml(customer.name || "customer")}">
       <td><div class="customer-name"><strong>${escapeHtml(customer.name || "Unknown")}</strong>${customer.lead_count ? "" : `<span class="badge existing-customer-badge" title="${escapeHtml(localeText("No enquiry is linked to this customer. Nothing can hang a price, a job or an invoice on, and the customer stays out of the enquiry figures. An enquiry can be added at any time from the customer record.", "Der er ingen henvendelse på denne kunde. Der er dermed intet at hænge en pris, en opgave eller en faktura på, og kunden står uden for henvendelsestallene. En henvendelse kan oprettes på kundekortet når som helst."))}">${escapeHtml(localeText("No enquiry", "Ingen henvendelse"))}</span>`}<small>${localeText("Contact created", "Kontakt oprettet")} ${escapeHtml(String(customer.created_at || "").slice(0, 10))}</small></div></td>
       <td><div class="contact-stack"><span>${escapeHtml(customer.phone || "—")}</span><small>${escapeHtml(customer.email || "")}</small></div></td>
       <td>${escapeHtml(customer.work_address || customer.billing_address || "—")}</td>

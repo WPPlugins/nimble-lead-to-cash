@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.56
+Stable tag: 1.37.57
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -154,6 +154,19 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.57 =
+* Et tal i menuen peger nu paa sine egne raekker. Henvendelser, Kunder,
+  Opgaver, Fakturaer og Afsluttede kan alle vise et tal, men det sagde kun hvor
+  mange - ikke hvilke, og den ene opgave bag et 1-tal skulle findes i hovedet.
+  De raekker, tallet er talt paa, faar nu en blaa markering i listen.
+* Markeringen kommer fra serveren sammen med tallet, saa badgen og listen ikke
+  kan blive uenige: det er de samme raekker begge veje. Aabner man et afsnit,
+  hvor tallet slukkes ved at se det - Kunder og Afsluttede - bliver markeringen
+  staaende besoeget ud, saa man naar at se hvad der var nyt.
+* Tallet ved Kunder taeller nu kunder i stedet for vundne henvendelser. Vandt
+  en kunde to henvendelser siden sidst, sagde det to om en liste, der kun havde
+  en enkelt raekke at vise for det.
 
 = 1.37.56 =
 * En afsluttet kunde uden nogen oekonomi er nu maerket i kundelisten. Det er

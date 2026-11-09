@@ -2144,3 +2144,17 @@ html[data-ltc-theme="dark"] .customer-related-customers .customer-related-link:f
 .audit-row-destructive>td{background:color-mix(in srgb,var(--danger) 9%,transparent)}
 .audit-row-destructive>td:first-child{box-shadow:inset 3px 0 0 var(--danger)}
 .audit-row-destructive strong{color:var(--danger)}
+
+/*
+ * Raekken bag tallet i menuen.
+ *
+ * Et tal siger hvor mange, ikke hvilke, og svaret laa ikke noget sted. Maerket
+ * her sidder paa praecis de raekker, tallet er talt paa - serveren sender
+ * id'erne sammen med tallet - saa badgen og listen ikke kan komme i utakt.
+ *
+ * Blaat, fordi badgen er blaa. Gult betyder allerede "afsluttet uden
+ * oekonomi" og roedt "slettet"; en tredje ting maa ikke ligne nogen af dem.
+ */
+:root{--attention:#599eff}
+.row-attention>td{background:color-mix(in srgb,var(--attention) 10%,transparent)}
+.row-attention>td:first-child{box-shadow:inset 3px 0 0 var(--attention)}

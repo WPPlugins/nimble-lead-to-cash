@@ -1,3 +1,16 @@
+= 1.37.57 =
+* Et tal i menuen peger nu paa sine egne raekker. Henvendelser, Kunder,
+  Opgaver, Fakturaer og Afsluttede kan alle vise et tal, men det sagde kun hvor
+  mange - ikke hvilke, og den ene opgave bag et 1-tal skulle findes i hovedet.
+  De raekker, tallet er talt paa, faar nu en blaa markering i listen.
+* Markeringen kommer fra serveren sammen med tallet, saa badgen og listen ikke
+  kan blive uenige: det er de samme raekker begge veje. Aabner man et afsnit,
+  hvor tallet slukkes ved at se det - Kunder og Afsluttede - bliver markeringen
+  staaende besoeget ud, saa man naar at se hvad der var nyt.
+* Tallet ved Kunder taeller nu kunder i stedet for vundne henvendelser. Vandt
+  en kunde to henvendelser siden sidst, sagde det to om en liste, der kun havde
+  en enkelt raekke at vise for det.
+
 = 1.37.56 =
 * En afsluttet kunde uden nogen oekonomi er nu maerket i kundelisten. Det er
   seks nuller i traek - ingen opgave, ingen faktura, intet faktureret, intet

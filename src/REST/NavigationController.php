@@ -70,8 +70,38 @@ final class NavigationController {
 		return new WP_REST_Response( $this->counts( $userId ) );
 	}
 
-	/** @return array<string,int> */
+	/**
+	 * The badge, and the rows behind it, from one source.
+	 *
+	 * The counters were five COUNT(*) subqueries, and each list worked out for
+	 * itself which rows deserved attention. That is the same rule written
+	 * twice, and the note further down about the invoice counter is what
+	 * happens when two copies drift apart: the badge chased a claim the list
+	 * no longer showed.
+	 *
+	 * So the rows are selected here, and the count is how many came back. The
+	 * app marks exactly those rows, which means a badge can no longer point at
+	 * something the list does not show. The ids ride along under 'highlights';
+	 * the five plain numbers stay where they were, so a Pro that has not been
+	 * updated yet reads the response exactly as before.
+	 *
+	 * @return array<string,int|array<string,list<string>>>
+	 */
 	private function counts( int $userId ): array {
+		$highlights = $this->highlighted( $userId );
+		$counts     = array();
+		foreach ( $highlights as $section => $ids ) {
+			$counts[ $section ] = count( $ids );
+		}
+		$counts['highlights'] = $highlights;
+
+		return $counts;
+	}
+
+	/**
+	 * @return array<string,list<string>> Section => public ids of the rows counted.
+	 */
+	private function highlighted( int $userId ): array {
 		global $wpdb;
 
 		/*
@@ -83,11 +113,11 @@ final class NavigationController {
 		 */
 		if ( AccessScope::restrictedNow() ) {
 			return array(
-				'enquiries' => 0,
-				'customers' => 0,
-				'jobs'      => 0,
-				'invoices'  => 0,
-				'completed' => 0,
+				'enquiries' => array(),
+				'customers' => array(),
+				'jobs'      => array(),
+				'invoices'  => array(),
+				'completed' => array(),
 			);
 		}
 
@@ -113,35 +143,55 @@ final class NavigationController {
 		 */
 		$notCredited = ( new CreditedInvoices( new Crypto() ) )->sqlExclusion();
 
-		$counts = $wpdb->get_row(
-			$wpdb->prepare(
-				"SELECT
-				 (SELECT COUNT(*) FROM %i WHERE company_id=1 AND status='new' AND archived_at IS NULL) AS enquiries,
-				 (SELECT COUNT(*) FROM %i WHERE company_id=1 AND status='won' AND archived_at IS NULL AND won_at IS NOT NULL AND won_at>%s) AS customers,
-				 (SELECT COUNT(*) FROM %i WHERE company_id=1 AND status IN ('planned','in_progress','waiting') AND due_at IS NOT NULL AND due_at<=%s) AS jobs,
-				 (SELECT COUNT(*) FROM %i WHERE company_id=1 AND status='sent' AND due_date IS NOT NULL AND due_date<%s{$notCredited}) AS invoices,
-				 (SELECT COUNT(*) FROM %i WHERE company_id=1 AND status='completed' AND COALESCE(completed_at,updated_at)>%s) AS completed",
+		/*
+		 * The customer badge asks about enquiries but hangs over a list of
+		 * customers, and the two are not the same thing: one customer can win
+		 * two enquiries in the same stretch. It counted the enquiries, so it
+		 * could say two about a list with one row to show for it. It now
+		 * counts the customers it can point at - DISTINCT does that - which is
+		 * what the word next to it has always said.
+		 */
+		return array(
+			'enquiries' => $this->ids(
+				"SELECT public_id FROM %i WHERE company_id=1 AND status='new' AND archived_at IS NULL ORDER BY created_at DESC",
+				$wpdb->prefix . 'nimble_ltc_leads'
+			),
+			'customers' => $this->ids(
+				"SELECT DISTINCT c.public_id FROM %i l INNER JOIN %i c ON c.id=l.contact_id AND c.company_id=l.company_id
+				 WHERE l.company_id=1 AND l.status='won' AND l.archived_at IS NULL AND l.won_at IS NOT NULL AND l.won_at>%s",
 				$wpdb->prefix . 'nimble_ltc_leads',
-				$wpdb->prefix . 'nimble_ltc_leads',
-				$customersSeen,
+				$wpdb->prefix . 'nimble_ltc_contacts',
+				$customersSeen
+			),
+			'jobs'      => $this->ids(
+				"SELECT public_id FROM %i WHERE company_id=1 AND status IN ('planned','in_progress','waiting') AND due_at IS NOT NULL AND due_at<=%s ORDER BY due_at ASC",
 				$wpdb->prefix . 'nimble_ltc_jobs',
-				$nowUtc,
+				$nowUtc
+			),
+			'invoices'  => $this->ids(
+				"SELECT public_id FROM %i WHERE company_id=1 AND status='sent' AND due_date IS NOT NULL AND due_date<%s{$notCredited} ORDER BY due_date ASC",
 				$wpdb->prefix . 'nimble_ltc_invoices',
-				$todayLocal,
+				$todayLocal
+			),
+			'completed' => $this->ids(
+				"SELECT public_id FROM %i WHERE company_id=1 AND status='completed' AND COALESCE(completed_at,updated_at)>%s",
 				$wpdb->prefix . 'nimble_ltc_jobs',
 				$completedSeen
 			),
-			ARRAY_A
 		);
-		$counts = is_array( $counts ) ? $counts : array();
+	}
 
-		return array(
-			'enquiries' => max( 0, (int) ( $counts['enquiries'] ?? 0 ) ),
-			'customers' => max( 0, (int) ( $counts['customers'] ?? 0 ) ),
-			'jobs'      => max( 0, (int) ( $counts['jobs'] ?? 0 ) ),
-			'invoices'  => max( 0, (int) ( $counts['invoices'] ?? 0 ) ),
-			'completed' => max( 0, (int) ( $counts['completed'] ?? 0 ) ),
-		);
+	/**
+	 * @param  string                $sql  Query selecting a single public_id column.
+	 * @param  string|int|float|bool ...$args Placeholder values, in order.
+	 * @return list<string>
+	 */
+	private function ids( string $sql, ...$args ): array {
+		global $wpdb;
+
+		$rows = $wpdb->get_col( $wpdb->prepare( $sql, ...$args ) );
+
+		return is_array( $rows ) ? array_values( array_map( 'strval', $rows ) ) : array();
 	}
 
 	private function initializeSeenMarkers( int $userId ): void {
