@@ -2584,7 +2584,15 @@ async function showSystemNotification(item) {
   }
 }
 async function loadNotifications(force = false) {
-  if (!currentUser || document.hidden) return;
+  /*
+   * Her stod ogsaa document.hidden. Det gav mening, da klokken kun blev
+   * laest af en, der sad og saa paa den - men tallet staar nu i selve
+   * fanebladet, og et faneblad i baggrunden er praecis det tilfaelde,
+   * mærket er til for. Holdt vi op med at spoerge, mens det var skjult,
+   * ville tallet foerst rette sig, naar man kom tilbage og alligevel
+   * kunne se klokken selv.
+   */
+  if (!currentUser) return;
   if (notificationLoadPromise && !force) return notificationLoadPromise;
 
   notificationLoadPromise = (async () => {
@@ -2618,7 +2626,80 @@ async function loadNotifications(force = false) {
   return notificationLoadPromise;
 }
 
+/*
+ * Fanebladet er det eneste sted, appen kan gøre opmærksom på sig selv uden
+ * at bede om lov. En systemnotifikation kræver en tilladelse, de fleste
+ * afviser; titlen og ikonet i fanebladet kræver ingen.
+ *
+ * Tre kanaler, med vilje, for de fejler hver for sig: titlen virker overalt,
+ * ikonet kun hvor en SVG kan tegnes om, og app-mærket kun i en installeret
+ * app. Falder to af dem bort, står den tredje tilbage.
+ *
+ * Tallet er klokkens ulæste - det samme, panelet viser. Menupunkternes
+ * badges er en anden optælling (ting der venter), og den hører ikke til her:
+ * den står på et toptal, så længe noget ligger uafsluttet, og et faneblad,
+ * der altid råber, siger ingenting.
+ */
+const pristineDocumentTitle = document.title;
+let tabBadgeShown = null;
+let tabIconPristine = null;
+const tabIconBadged = new Map();
+
+function badgedIconSource(source, label) {
+  const close = source.lastIndexOf("</svg>");
+  const box = /viewBox="\s*([-\d.]+)[\s,]+([-\d.]+)[\s,]+([-\d.]+)[\s,]+([-\d.]+)\s*"/.exec(source);
+  if (close < 0 || !box) return "";
+  const [minX, minY, width, height] = box.slice(1).map(Number);
+  if (!(width > 0) || !(height > 0)) return "";
+  const radius = Math.min(width, height) * 0.3;
+  const cx = minX + width - radius;
+  const cy = minY + radius;
+  const size = radius * (label.length > 1 ? 1.05 : 1.3);
+  const mark =
+    `<circle cx="${cx}" cy="${cy}" r="${radius}" fill="#e5484d" stroke="#0b1524" stroke-width="${radius * 0.14}"/>` +
+    `<text x="${cx}" y="${cy + size * 0.35}" fill="#ffffff" font-family="Helvetica,Arial,sans-serif"` +
+    ` font-size="${size}" font-weight="bold" text-anchor="middle">${label}</text>`;
+  return source.slice(0, close) + mark + source.slice(close);
+}
+
+async function paintTabIcon(count) {
+  const link = document.querySelector('link[rel~="icon"]');
+  if (!link) return;
+  if (tabIconPristine === null) tabIconPristine = link.getAttribute("href") || "";
+  if (!tabIconPristine) return;
+  if (count === 0) {
+    link.setAttribute("href", tabIconPristine);
+    return;
+  }
+  const label = count > 9 ? "9+" : String(count);
+  if (!tabIconBadged.has(label)) {
+    const response = await fetch(tabIconPristine, { credentials: "same-origin" });
+    if (!response.ok) return;
+    const badged = badgedIconSource(await response.text(), label);
+    if (!badged) return;
+    tabIconBadged.set(label, "data:image/svg+xml;charset=utf-8," + encodeURIComponent(badged));
+  }
+  link.setAttribute("href", tabIconBadged.get(label));
+}
+
+function applyTabBadge(unread) {
+  const count = Math.max(0, Number(unread) || 0);
+  if (count === tabBadgeShown) return;
+  tabBadgeShown = count;
+  document.title = count > 0 ? `(${count}) ${pristineDocumentTitle}` : pristineDocumentTitle;
+  /* Ikonet hentes og tegnes om; et nej undervejs må ikke tage titlen med. */
+  void paintTabIcon(count).catch(() => {});
+  try {
+    const badge =
+      count > 0 ? navigator.setAppBadge?.(count) : navigator.clearAppBadge?.();
+    badge?.catch?.(() => {});
+  } catch (error) {
+    /* Mærket findes ikke uden for en installeret app. Det er ikke en fejl. */
+  }
+}
+
 function renderNotifications(unread) {
+  applyTabBadge(unread);
   const count = $("#notification-count");
   count.textContent = String(unread);
   count.hidden = unread === 0;
@@ -9970,7 +10051,7 @@ easySetupDialog?.addEventListener("cancel", (event) => {
 bootstrap();
 
 const notificationPollTimer = window.setInterval(() => {
-  if (currentUser && !document.hidden) void loadNotifications();
+  if (currentUser) void loadNotifications();
 }, 90000);
 
 document.addEventListener("visibilitychange", () => {

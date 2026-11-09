@@ -1,3 +1,14 @@
+= 1.37.58 =
+* En ulaest notifikation staar nu i selve fanebladet. Klokken inde i appen kan
+  kun laeses, mens man ser paa appen, og en besked er mest vaerd, naar man
+  laver noget andet. Fanebladets titel faar tallet foran - "(2) Lead to Cash"
+  - og fanebladets ikon faar et roedt maerke med samme tal.
+* Er appen installeret paa maskinen, saettes app-ikonets eget maerke med. Alle
+  tre foelger samme tal som klokken, og de falder bort hver for sig: kan
+  ikonet ikke tegnes om, staar tallet stadig i titlen.
+* Appen holdt op med at hente notifikationer, saa snart fanebladet var skjult.
+  Det var netop det tilfaelde, maerket er til for, saa den spoerger nu videre.
+
 = 1.37.57 =
 * Et tal i menuen peger nu paa sine egne raekker. Henvendelser, Kunder,
   Opgaver, Fakturaer og Afsluttede kan alle vise et tal, men det sagde kun hvor

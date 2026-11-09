@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.57
+Stable tag: 1.37.58
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -154,6 +154,19 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.58 =
+* An unread notification now shows in the browser tab itself. The bell inside
+  the app can only be read while you are looking at the app, and a message is
+  worth the most when you are doing something else. The tab title now carries
+  the count - "(2) Lead to Cash" - and the tab icon carries a red badge with
+  the same number.
+* When the app is installed on the machine, the application icon's own badge
+  is set as well. All three follow the same number as the bell, and they fail
+  independently: if the icon cannot be redrawn, the count still stands in the
+  title.
+* The app stopped asking for notifications as soon as the tab was hidden. That
+  is exactly the case the badge exists for, so it keeps asking now.
 
 = 1.37.57 =
 * Et tal i menuen peger nu paa sine egne raekker. Henvendelser, Kunder,
@@ -701,6 +714,9 @@ the plugin.
   clauses, so the report still listed them. No code changed.
 
 == Upgrade Notice ==
+
+= 1.37.58 =
+Unread notifications now appear in the browser tab title and icon. Nothing else changes.
 
 = 1.4.46 =
 The encryption key moves out of wp-content automatically. If you have defined NIMBLE_LTC_ENCRYPTION_KEY_B64 in wp-config.php, nothing changes at all. Do not roll back to an older version after updating.
