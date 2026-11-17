@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.64
+Stable tag: 1.37.67
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -154,6 +154,38 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.67 =
+* A job is now marked when its deadline is within a day, not only once it has
+  passed. A deadline tomorrow morning is the one that can still be met; once
+  it has gone by, the damage is done and the mark came too late.
+* Overdue and due-within-24-hours share one mark. Both ask something of you
+  today, and two kinds of mark would only have to be learned by heart. The
+  menu badge now says what it counts.
+* "Overdue" on the job list still counts only what has passed. The two answer
+  different questions.
+
+= 1.37.66 =
+* The Clear button from 1.37.65 now covers every optional date field, not just
+  a job's deadline: a quote's "Valid until", a recurrence's "Repeat until", a
+  visit's "Planned" and "Carried out", an enquiry's "Received", and the
+  MobilePay filter's from-date. The same trap sat on all of them.
+* Fields that must have a value - invoice date, quote date, due date, start
+  and end - get no button.
+* Why it matters in each place: a quote with the wrong "Valid until" reads as
+  expired for good, and an enquiry with the wrong "Received" is counted in the
+  wrong month - "Received" is the date every weekly and monthly figure is
+  built on.
+
+= 1.37.65 =
+* A job's deadline can be cleared again. A Clear button now sits beside the
+  field whenever a deadline is set. The back end could always do it - an empty
+  field means no deadline - but a datetime-local can only be emptied from the
+  keyboard, and on a phone it opens a picker with no clear. A deadline set by
+  accident could only be moved, never removed.
+* That is not a small thing: the job is marked overdue and counted in the menu
+  badge until the deadline passes - and a deadline set by accident has already
+  passed, so the mark never went out.
 
 = 1.37.64 =
 * The VAT hint wrote the amount with two full stops - "2,765.00 kr.." -

@@ -606,7 +606,7 @@ dateInputObserver.observe(document.documentElement, { childList: true, subtree: 
 const navigationBadgeDefinitions = {
   enquiries: ["#lead-nav-count", localeText("New enquiries", "Nye henvendelser")],
   customers: ["#customer-nav-count", localeText("New customers from won enquiries", "Nye kunder fra vundne henvendelser")],
-  jobs: ["#job-nav-count", localeText("Jobs past their deadline", "Opgaver over deadline")],
+  jobs: ["#job-nav-count", localeText("Jobs due within 24 hours or past their deadline", "Opgaver der forfalder inden for 24 timer eller er over deadline")],
   invoices: ["#invoice-nav-count", localeText("Invoices due", "Fakturaer til forfald")],
   completed: ["#completed-nav-count", localeText("Newly completed jobs", "Nye afsluttede opgaver")],
 };
@@ -2401,6 +2401,7 @@ async function openJob(job = null, presetCustomerId = "") {
   const selectedCustomerId = job?.customer_id || presetCustomerId;
   if (selectedCustomerId) f.elements.customer_id.value = selectedCustomerId;
   f.elements.due_at.value = inputDateTime(job?.due_at || "");
+  refreshDateClearButtons();
 
   const refreshRelations = (preferredLead = "", preferredQuote = "") => {
     const customerId = f.elements.customer_id.value;
@@ -4823,6 +4824,77 @@ document.addEventListener("click", (event) => {
   input.dispatchEvent(new Event("input", { bubbles: true }));
   input.focus();
 });
+
+/*
+ * Valgfrie datoer kan ryddes igen.
+ *
+ * Bagsiden kunne det hele tiden: et tomt felt bliver til NULL. Men en
+ * datetime-local og en date kan kun toemmes med tastaturet, og paa en telefon
+ * aabner de en vaelger, der ikke har et "ryd" - saa en dato, der var sat ved
+ * et uheld, kunne kun flyttes, aldrig fjernes.
+ *
+ * Og den slags dato forsvinder ikke af sig selv. En opgave med en passeret
+ * frist staar maerket som forfalden og taelles i menuen, indtil fristen
+ * passerer - men den er jo allerede passeret. Et tilbud med en forkert
+ * "Gyldig til" staar udloebet. En henvendelse med en forkert "Modtaget"
+ * taelles i den forkerte maaned.
+ *
+ * Knappen saettes paa hvert felt, der ikke er paakraevet. Fakturadato,
+ * tilbudsdato, forfaldsdato, start og slut skal have en vaerdi og faar ingen.
+ * Den vises kun naar der staar noget; en Ryd-knap uden noget at rydde er
+ * stoej.
+ */
+const clearableDateSelector =
+  'input[type="date"]:not([required]), input[type="datetime-local"]:not([required])';
+
+function refreshDateClearButtons() {
+  $$(clearableDateSelector).forEach((input) => {
+    const button = input.parentElement?.querySelector(":scope > [data-clear-date]");
+    if (button) button.hidden = String(input.value || "").trim() === "";
+  });
+}
+
+function addDateClearButtons() {
+  $$(clearableDateSelector).forEach((input) => {
+    if (input.parentElement?.querySelector(":scope > [data-clear-date]")) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "secondary compact date-clear";
+    button.dataset.clearDate = "";
+    button.textContent = localeText("Clear", "Ryd");
+    button.title = localeText("Clear the date", "Ryd datoen");
+    button.hidden = String(input.value || "").trim() === "";
+    input.insertAdjacentElement("afterend", button);
+    input.parentElement?.classList.add("has-date-clear");
+  });
+}
+
+document.addEventListener("input", (event) => {
+  const target = event.target;
+  if (target?.matches?.(clearableDateSelector)) refreshDateClearButtons();
+});
+
+/*
+ * En dialog fyldes ud i kode, og det udloeser ingen input-haendelse. Et klik
+ * gaar forud for enhver aabning, saa feltet laeses igen lige efter - det er
+ * billigt, og det er den eneste maade at naa dem alle uden at skulle finde
+ * hvert eneste sted, en formular udfyldes.
+ */
+document.addEventListener("click", (event) => {
+  const button = event.target.closest?.("[data-clear-date]");
+  if (button) {
+    const input = button.previousElementSibling;
+    if (input?.matches?.(clearableDateSelector)) {
+      input.value = "";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.focus();
+    }
+    return;
+  }
+  setTimeout(refreshDateClearButtons, 0);
+});
+
+addDateClearButtons();
 
 function renderCustomerStats() {
   /*

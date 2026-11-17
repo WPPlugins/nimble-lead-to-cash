@@ -124,6 +124,9 @@ final class NavigationController {
 		$customersSeen = (string) get_user_meta( $userId, self::CUSTOMER_SEEN_META, true );
 		$completedSeen = (string) get_user_meta( $userId, self::COMPLETED_SEEN_META, true );
 		$nowUtc        = current_time( 'mysql', true );
+		/* Et doegn frem. Regnet i UTC som alt andet her, saa et sommertidsskift
+		   ikke goer vinduet til 23 eller 25 timer. */
+		$soonUtc       = gmdate( 'Y-m-d H:i:s', strtotime( $nowUtc . ' UTC' ) + 86400 );
 		$todayLocal    = wp_date( 'Y-m-d', null, wp_timezone() );
 
 		/*
@@ -163,10 +166,19 @@ final class NavigationController {
 				$wpdb->prefix . 'nimble_ltc_contacts',
 				$customersSeen
 			),
+			/*
+			 * Et doegn frem, ikke kun det der allerede er overskredet.
+			 *
+			 * En frist i morgen tidlig er den, der kan naas - er den foerst
+			 * passeret, er skaden sket, og maerket kommer for sent. Derfor
+			 * taeller baade det forfaldne og det, der forfalder inden for 24
+			 * timer, med i det samme maerke: begge dele kraever noget af en i
+			 * dag, og to slags maerker ville bare skulle laeres udenad.
+			 */
 			'jobs'      => $this->ids(
 				"SELECT public_id FROM %i WHERE company_id=1 AND status IN ('planned','in_progress','waiting') AND due_at IS NOT NULL AND due_at<=%s ORDER BY due_at ASC",
 				$wpdb->prefix . 'nimble_ltc_jobs',
-				$nowUtc
+				$soonUtc
 			),
 			'invoices'  => $this->ids(
 				"SELECT public_id FROM %i WHERE company_id=1 AND status='sent' AND due_date IS NOT NULL AND due_date<%s{$notCredited} ORDER BY due_date ASC",

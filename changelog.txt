@@ -1,3 +1,35 @@
+= 1.37.67 =
+* En opgave bliver nu maerket, naar dens frist er inden for et doegn - ikke
+  foerst naar den er overskredet. En frist i morgen tidlig er den, der kan
+  naas; er den foerst passeret, er skaden sket, og maerket kom for sent.
+* Det forfaldne og det, der forfalder inden for 24 timer, deler maerke. Begge
+  dele kraever noget af en i dag, og to slags maerker skulle bare laeres
+  udenad. Tallet i menuen siger nu hvad det taeller.
+* "Forfaldne" paa opgavelisten taeller stadig kun det overskredne. De to
+  svarer paa hver sit spoergsmaal.
+
+= 1.37.66 =
+* Ryd-knappen fra 1.37.65 gaelder nu alle valgfrie datofelter, ikke kun
+  opgavens deadline: tilbuddets "Gyldig til", gentagelsens "Gentag til",
+  tilsynets "Planlagt" og "Udfoert", henvendelsens "Modtaget" og
+  MobilePay-filterets fra-dato. Den samme faelde stod paa dem alle.
+* Felter, der skal have en vaerdi - fakturadato, tilbudsdato, forfaldsdato,
+  start og slut - faar ingen knap.
+* Hvorfor det betyder noget det enkelte sted: et tilbud med en forkert
+  "Gyldig til" staar udloebet for altid, og en henvendelse med en forkert
+  "Modtaget" taelles i den forkerte maaned - "Modtaget" er den dato, alle
+  uge- og maanedstal regner paa.
+
+= 1.37.65 =
+* En opgaves deadline kan ryddes igen. Der staar nu en Ryd-knap ved siden af
+  feltet, naar der er sat en frist. Bagsiden kunne det hele tiden - et tomt
+  felt bliver til ingen frist - men en datetime-local kan kun toemmes med
+  tastaturet, og paa en telefon aabner den en vaelger uden et "ryd". En frist
+  sat ved et uheld kunne derfor kun flyttes, aldrig fjernes.
+* Det er ikke en lille ting: opgaven staar maerket som forfalden, og tallet i
+  menuen taeller den, indtil fristen passerer - og en frist sat ved et uheld
+  er allerede passeret, saa maerket gik aldrig ud.
+
 = 1.37.64 =
 * Vinket om moms skrev beloebet med to punktummer - "2.765,00 kr.." - fordi
   beloebet selv slutter paa "kr." og saetningen lagde et punktum oveni.

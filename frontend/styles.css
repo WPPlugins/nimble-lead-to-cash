@@ -2165,6 +2165,13 @@ html[data-ltc-theme="dark"] .customer-related-customers .customer-related-link:f
  * beloebet baerer fingeraftrykket paa et inklusivt tal, og saa er der
  * sandsynligvis skrevet det forkerte af de to tal fra tilbuddet.
  */
+/* Valgfrie datofelter faar en Ryd-knap ved siden af. Knappen vises kun naar
+   der staar noget i feltet. Etiketten bliver et gitter, saa knappen staar ved
+   siden af feltet og ikke under det. */
+label.has-date-clear{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center}
+label.has-date-clear>input{grid-column:1;min-width:0}
+label.has-date-clear>.date-clear{grid-column:2;justify-self:start}
+label.has-date-clear>:not(input):not(.date-clear){grid-column:1 / -1}
 .budget-vat-mirror{display:block;margin-top:3px;font-size:.82em;color:var(--muted)}
 .budget-vat-hint{display:block;margin-top:4px;font-size:.82em;color:var(--danger)}
 .budget-vat-hint .button-link{margin:0 0 0 4px;font-size:1em}
