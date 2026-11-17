@@ -10,37 +10,65 @@ namespace NimblePlugins\LeadToCash\Services;
 /**
  * Hvad kunden har liggende, som der endnu ikke er sendt en regning paa.
  *
- * Kundeoversigten kunne vise 0 kr. for en kunde med 20.000 paa en opgave, og
- * senere 0 kr. for en kunde med 41.907 i estimat paa selve henvendelsen. Begge
- * tal var rigtige om fakturering, og begge gange saa listen ud, som om der ikke
- * laa noget arbejde paa kunden.
+ * Reglerne er besluttet 16-11-2026, efter at "Samlet opgavevaerdi" paa
+ * rapporten ikke kunne afstemmes med nogen anden skaerm i appen:
  *
- * Vaerdien tages fra den bedste kilde, henvendelsen har - samme raekkefoelge
- * som rapporten bruger, saa de to ikke kan give hvert sit svar:
+ *   1. Afsluttet opgave  -> kun fakturaen. Budgettet taeller ingenting.
+ *   2. Aaben opgave      -> det stoerste af budget og faktureret.
+ *   3. Annulleret opgave -> nul. Arbejdet bliver ikke til noget.
+ *   4. Ingen opgave      -> estimatet paa henvendelsen, samme regel som 2.
+ *   5. Afsluttet kunde   -> kun det fakturerede, uanset alt ovenstaaende.
  *
- *   1. Er der faktureret, taeller intet her. Det staar i fakturerings-kolonnen.
- *   2. Ellers budgettet paa kundens opgaver.
- *   3. Ellers estimatet skrevet paa henvendelsen.
+ * Det der returneres er **resten** - det der skal laegges til det fakturerede
+ * for at naa kundens samlede vaerdi. Selve regnereglen staar i ReportMath, saa
+ * den kan proeves uden en database under sig.
  *
- * Aldrig to af dem paa samme henvendelse. Et estimat og et opgavebudget er to
- * gaet paa det samme arbejde, ikke to stykker arbejde.
+ * Aldrig baade budget og estimat paa samme henvendelse. Et estimat og et
+ * opgavebudget er to gaet paa det samme arbejde, ikke to stykker arbejde.
  *
  * Og det er gaet: ingen af tallene er en pris, kunden har skrevet under paa.
  * Derfor hedder feltet "estimeret" og ikke "aftalt".
  *
- * Kontakter, der er holdt ude af tallene, er ogsaa holdt ude her. Ellers
- * kunne proevebilag paa en testkontakt staa i en total, rapporten ikke
- * taeller med - og to skaerme, der skulle vise det samme, viste to tal.
+ * Kontakter, der er holdt ude af tallene, er ogsaa holdt ude her. Ellers kunne
+ * proevebilag paa en testkontakt staa i en total, rapporten ikke taeller med -
+ * og to skaerme, der skulle vise det samme, viste to tal.
  */
 final class UninvoicedValue {
 
-	/** @var array<int,int>|null Memoiseret for requesten. */
+	/** Opgavestatusser der ikke laengere er arbejde. Samme liste som JobRepository::openJobsForContact(). */
+	private const LUKKET = "'completed','cancelled'";
+
+	/** Bilagsstatusser der taeller som faktureret. Samme som kundelistens "Faktureret netto". */
+	private const BOGFOERT = "'finalized','booked','sent','paid'";
+
+	/** @var array<int,array{budget:int,estimate:int,total:int}>|null Memoiseret for requesten. */
 	private static ?array $memo = null;
 
 	public function __construct( private readonly Crypto $crypto ) {}
 
-	/** @return array<int,int> Beloeb i oere, pr. kontakt-id. */
+	/**
+	 * Beloeb i oere pr. kontakt-id.
+	 *
+	 * @return array<int,int>
+	 */
 	public function byContact(): array {
+		return array_map(
+			static fn ( array $post ): int => $post['total'],
+			$this->detailsByContact()
+		);
+	}
+
+	/**
+	 * Det samme, delt op efter hvor tallet kommer fra.
+	 *
+	 * Kundelisten viser de to hver for sig, fordi de ikke er lige meget vaerd:
+	 * et budget er skrevet paa en opgave, der findes, og et estimat er et tal
+	 * nogen skoennede paa en henvendelse. Et kort, der lagde dem sammen uden at
+	 * sige hvad der var hvad, kunne ikke efterproeves.
+	 *
+	 * @return array<int,array{budget:int,estimate:int,total:int}>
+	 */
+	public function detailsByContact(): array {
 		if ( self::$memo !== null ) {
 			return self::$memo;
 		}
@@ -49,92 +77,80 @@ final class UninvoicedValue {
 
 		$jobs     = $wpdb->prefix . 'nimble_ltc_jobs';
 		$leads    = $wpdb->prefix . 'nimble_ltc_leads';
-		$invoices = $wpdb->prefix . 'nimble_ltc_invoices';
 		$contacts = $wpdb->prefix . 'nimble_ltc_contacts';
 
-		$byContact = array();
-		$leadsWithJobValue = array();
+		$lukket = self::LUKKET;
 
 		/*
-		 * Hvilke henvendelser der er faktureret, afgjort med samme regel som
-		 * rapporten - direkte, via opgaven, ellers kundens senest vundne
-		 * henvendelse foer bilaget.
+		 * Kun kunder, der stadig er i gang.
 		 *
-		 * Det er ikke nok at spoerge, om fakturaen baerer et lead_id. De
-		 * fleste bilag her goer ikke, og en forsimplet udgave af reglen lod
-		 * en faktureret henvendelse se ufaktureret ud - saa stod dens estimat
-		 * ved siden af det beloeb, der allerede var faktureret paa den.
+		 * At lukke en kunde betyder "der kommer ikke mere", og saa er budgetter
+		 * og estimater paa hende historie. Reglen staar her og ikke kun som en
+		 * spaerring ved lukningen, fordi der ligger kunder i basen fra foer
+		 * spaerringen fandtes.
 		 */
-		$invoiced = $this->invoicedLeads();
+		$aktive = "c.excluded_from_figures = 0 AND c.engagement_status <> 'completed'";
 
-		/*
-		 * Opgaver uden faktura. Fakturaen haenger ikke altid paa opgaven - den
-		 * kan vaere skrevet paa henvendelsen - saa begge veje skal lukkes,
-		 * ellers staar en delvist faktureret opgave med hele sit budget ved
-		 * siden af det, der allerede er faktureret.
-		 */
+		/* Opgavebudgetter pr. henvendelse. Afsluttede og annullerede taeller nul,
+		   men opgaven taelles stadig med i job_count: den har afloest estimatet
+		   paa henvendelsen, og et lukket stykke arbejde maa ikke faa estimatet
+		   til at dukke op igen. */
 		$jobRows = $wpdb->get_results(
-			"SELECT j.contact_id, j.lead_id, SUM(j.budget_minor) AS amount
+			"SELECT j.contact_id, COALESCE(j.lead_id,0) AS lead_id,
+			        SUM(CASE WHEN j.status NOT IN ({$lukket}) THEN j.budget_minor ELSE 0 END) AS open_budget,
+			        COUNT(*) AS job_count
 			   FROM {$jobs} j
 			   JOIN {$contacts} c ON c.id = j.contact_id AND c.company_id = j.company_id
-			  WHERE j.company_id = 1
-			    AND j.budget_minor > 0
-			    AND c.excluded_from_figures = 0
-			    AND NOT EXISTS (
-			        SELECT 1 FROM {$invoices} i
-			         WHERE i.company_id = 1
-			           AND i.status IN ('finalized','booked','sent','paid')
-			           AND ( i.job_id = j.id OR ( j.lead_id IS NOT NULL AND i.lead_id = j.lead_id ) )
-			    )
-			  GROUP BY j.contact_id, j.lead_id",
+			  WHERE j.company_id = 1 AND {$aktive}
+			  GROUP BY j.contact_id, COALESCE(j.lead_id,0)",
 			ARRAY_A
 		) ?: array();
 
-		foreach ( $jobRows as $row ) {
-			$leadId = (int) ( $row['lead_id'] ?? 0 );
-			if ( $leadId > 0 && isset( $invoiced['jobless'][ $leadId ] ) ) {
-				continue;
-			}
-			$contactId = (int) $row['contact_id'];
-			$byContact[ $contactId ] = ( $byContact[ $contactId ] ?? 0 ) + (int) $row['amount'];
-			if ( $leadId > 0 ) {
-				$leadsWithJobValue[ $leadId ] = true;
-			}
-		}
-
-		/*
-		 * Estimatet staar i henvendelsens krypterede felter og kan derfor ikke
-		 * laegges sammen i SQL - raekkerne aabnes én ad gangen. Kun vundne
-		 * henvendelser: et estimat paa noget, der endnu ikke er vundet, er et
-		 * tilbud, ikke noget kunden har liggende.
-		 */
+		/* Vundne henvendelser med deres estimat. Kun vundne: et estimat paa noget
+		   der endnu ikke er vundet, er et tilbud, ikke noget kunden har liggende. */
 		$leadRows = $wpdb->get_results(
 			"SELECT l.id, l.contact_id, l.details_cipher
 			   FROM {$leads} l
 			   JOIN {$contacts} c ON c.id = l.contact_id AND c.company_id = l.company_id
-			  WHERE l.company_id = 1
-			    AND l.status = 'won'
-			    AND c.excluded_from_figures = 0
-			    AND NOT EXISTS (
-			        SELECT 1 FROM {$invoices} i
-			         WHERE i.company_id = 1
-			           AND i.status IN ('finalized','booked','sent','paid')
-			           AND i.lead_id = l.id
-			    )",
+			  WHERE l.company_id = 1 AND l.status = 'won' AND {$aktive}",
 			ARRAY_A
 		) ?: array();
 
+		$billed = $this->billedAgainstOpenWork();
+
+		/** @var array<int,array<int,array{budget:int,jobs:int,estimate:int}>> $grupper */
+		$grupper = array();
+		foreach ( $jobRows as $row ) {
+			$grupper[ (int) $row['contact_id'] ][ (int) $row['lead_id'] ] = array(
+				'budget'   => max( 0, (int) $row['open_budget'] ),
+				'jobs'     => (int) $row['job_count'],
+				'estimate' => 0,
+			);
+		}
 		foreach ( $leadRows as $row ) {
-			$leadId = (int) $row['id'];
-			if ( isset( $leadsWithJobValue[ $leadId ] ) || isset( $invoiced['any'][ $leadId ] ) ) {
-				continue;
-			}
-			$estimate = $this->estimate( (string) $row['details_cipher'] );
-			if ( $estimate <= 0 ) {
-				continue;
-			}
 			$contactId = (int) $row['contact_id'];
-			$byContact[ $contactId ] = ( $byContact[ $contactId ] ?? 0 ) + $estimate;
+			$leadId    = (int) $row['id'];
+			$grupper[ $contactId ][ $leadId ] ??= array( 'budget' => 0, 'jobs' => 0, 'estimate' => 0 );
+			$grupper[ $contactId ][ $leadId ]['estimate'] = $this->estimate( (string) $row['details_cipher'] );
+		}
+
+		$byContact = array();
+		foreach ( $grupper as $contactId => $leadGrupper ) {
+			foreach ( $leadGrupper as $leadId => $gruppe ) {
+				$post = ReportMath::uninvoicedForLead(
+					$gruppe['budget'],
+					$gruppe['jobs'] > 0,
+					$gruppe['estimate'],
+					(int) ( $billed[ $leadId ] ?? 0 )
+				);
+				if ( $post['total'] <= 0 ) {
+					continue;
+				}
+				$byContact[ $contactId ] ??= array( 'budget' => 0, 'estimate' => 0, 'total' => 0 );
+				$byContact[ $contactId ]['budget']   += $post['budget'];
+				$byContact[ $contactId ]['estimate'] += $post['estimate'];
+				$byContact[ $contactId ]['total']    += $post['total'];
+			}
 		}
 
 		self::$memo = $byContact;
@@ -143,34 +159,43 @@ final class UninvoicedValue {
 	}
 
 	/**
-	 * Henvendelser, der har en faktura paa sig - i to udgaver.
+	 * Hvad der allerede er faktureret af det arbejde, der stadig er aabent.
 	 *
-	 * Samme tre trin som rapporten: bilagets eget henvendelses-id, henvendelsen
-	 * paa dets opgave, og ellers kundens senest vundne henvendelse foer
-	 * bilagets dato. Reglen selv ligger i LeadAttribution, saa der er ét sted
-	 * at rette den.
+	 * To slags bilag taeller med, og ét goer ikke.
 	 *
-	 * "any" er alle bilag. Den bruges til estimatet paa henvendelsen: er der
-	 * sendt en regning paa henvendelsen, er dens estimat ikke laengere noget,
-	 * kunden har liggende.
+	 * Med: bilag uden opgave. De kan godt vaere regningen for henvendelsens
+	 * arbejde - der er ingen anden maade at naa det - og skal traekke fra.
 	 *
-	 * "jobless" er kun de bilag, der ikke selv naevner en opgave. Den bruges
-	 * til opgavebudgetterne, og forskellen er hele pointen: naevner fakturaen
-	 * en opgave, har den betalt for den opgave - ikke for kundens andre. Én
-	 * kunde her har to opgaver paa samme henvendelse, en vaskehal og et
-	 * salgskontor; fakturaen for salgskontoret lukkede ogsaa vaskehallen, og
-	 * 43.250 kr. planlagt arbejde forsvandt ud af tallene. Et bilag uden
-	 * opgave kan derimod godt vaere regningen for henvendelsens opgave - der
-	 * er ingen anden maade at naa den - og skal stadig lukke den.
+	 * Med: bilag der peger paa en opgave, der stadig er aaben. En delbetaling
+	 * paa en opgave, der koerer, er betalt af netop det budget. Uden den her
+	 * blev arbejdet talt to gange - én gang som omsaetning og én gang som
+	 * forventning - og det var en fejl, jeg selv lagde ind, da jeg skrev
+	 * reglen om.
 	 *
-	 * @return array{any:array<int,true>,jobless:array<int,true>}
+	 * Ikke med: bilag der peger paa en afsluttet eller annulleret opgave. De
+	 * har betalt for den opgave, og en lukket opgave er kun sin faktura vaerd.
+	 * Lod man dem traekke fra, aad de et andet, aabent budget paa samme
+	 * henvendelse. Én kunde her har to opgaver paa samme henvendelse, en
+	 * vaskehal og et salgskontor; lod man salgskontorets faktura traekke fra
+	 * begge, forsvandt 43.250 kr. planlagt arbejde.
+	 *
+	 * Gruppen et bilag traekker fra i, er den opgaven hoerer til - og har det
+	 * ingen opgave, den henvendelse bilaget hoerer til. Henvendelsen findes med
+	 * samme trin som rapporten: bilagets eget henvendelses-id, og ellers
+	 * kundens senest vundne henvendelse foer bilagets dato. Reglen selv ligger
+	 * i LeadAttribution, saa der er ét sted at rette den.
+	 *
+	 * Kreditnotaer er negative raekker i den samme tabel og traekker fra af sig
+	 * selv - praecis som kundelistens "Faktureret netto" goer det.
+	 *
+	 * @return array<int,int>
 	 */
-	private function invoicedLeads(): array {
+	private function billedAgainstOpenWork(): array {
 		global $wpdb;
 
 		$leads    = $wpdb->prefix . 'nimble_ltc_leads';
 		$invoices = $wpdb->prefix . 'nimble_ltc_invoices';
-		$jobs     = $wpdb->prefix . 'nimble_ltc_jobs';
+		$bogfoert = self::BOGFOERT;
 
 		$wonByContact = array();
 		$won = $wpdb->get_results(
@@ -183,18 +208,31 @@ final class UninvoicedValue {
 			$wonByContact[ (int) $row['contact_id'] ][] = $row;
 		}
 
+		$jobs   = $wpdb->prefix . 'nimble_ltc_jobs';
+		$lukket = self::LUKKET;
+
 		$rows = $wpdb->get_results(
-			"SELECT i.contact_id, i.lead_id, i.job_id, j.lead_id AS job_lead_id,
-			        COALESCE(i.booked_at,i.created_at) AS doc_at
+			"SELECT i.contact_id, i.lead_id, i.subtotal_minor,
+			        COALESCE(i.booked_at,i.created_at) AS doc_at,
+			        COALESCE(i.job_id,0) AS job_id,
+			        COALESCE(j.lead_id,0) AS job_lead_id
 			   FROM {$invoices} i
-			   LEFT JOIN {$jobs} j ON j.id = i.job_id AND j.company_id = 1
-			  WHERE i.company_id = 1 AND i.status IN ('finalized','booked','sent','paid')",
+			   LEFT JOIN {$jobs} j ON j.id = i.job_id AND j.company_id = i.company_id
+			  WHERE i.company_id = 1 AND i.status IN ({$bogfoert})
+			    AND ( COALESCE(i.job_id,0) < 1 OR j.status NOT IN ({$lukket}) )",
 			ARRAY_A
 		) ?: array();
 
-		$invoiced = array( 'any' => array(), 'jobless' => array() );
+		$billed = array();
 		foreach ( $rows as $row ) {
-			$leadId = (int) ( $row['lead_id'] ?? 0 ) ?: (int) ( $row['job_lead_id'] ?? 0 );
+			if ( (int) $row['job_id'] > 0 ) {
+				/* Bilaget peger paa en aaben opgave: det traekker fra i den
+				   gruppe, opgaven selv hoerer til - ogsaa hvis opgaven slet
+				   ingen henvendelse har, hvor gruppen er noeglen nul. */
+				$billed[ (int) $row['job_lead_id'] ] = ( $billed[ (int) $row['job_lead_id'] ] ?? 0 ) + (int) $row['subtotal_minor'];
+				continue;
+			}
+			$leadId = (int) ( $row['lead_id'] ?? 0 );
 			if ( $leadId <= 0 ) {
 				$leadId = LeadAttribution::leadForDocument(
 					$wonByContact[ (int) $row['contact_id'] ] ?? array(),
@@ -204,13 +242,10 @@ final class UninvoicedValue {
 			if ( $leadId <= 0 ) {
 				continue;
 			}
-			$invoiced['any'][ $leadId ] = true;
-			if ( (int) ( $row['job_id'] ?? 0 ) < 1 ) {
-				$invoiced['jobless'][ $leadId ] = true;
-			}
+			$billed[ $leadId ] = ( $billed[ $leadId ] ?? 0 ) + (int) $row['subtotal_minor'];
 		}
 
-		return $invoiced;
+		return $billed;
 	}
 
 	/**

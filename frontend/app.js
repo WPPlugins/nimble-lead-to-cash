@@ -1744,10 +1744,36 @@ function renderReportInsights(d) {
       localeText("Not invoiced, but priced", "Ikke faktureret, men prissat"),
       Number(v.group_priced_not_invoiced_count || 0),
     ],
-    [
-      localeText("No invoice, quote or budget", "Hverken faktura, tilbud eller budget"),
-      Number(v.group_unpriced_count || 0),
-    ],
+    /*
+     * De uden faktura og uden aftalt pris, delt i to.
+     *
+     * Før stod de som ét tal, og det var misvisende: to af dem havde et
+     * estimat skrevet på henvendelsen, og det estimat står med sit beløb på
+     * kundelisten og tæller med i den samlede kundeværdi. Kortet sagde altså
+     * "hverken faktura, tilbud eller budget" om en henvendelse, man kunne se
+     * et beløb på en skærm længere henne.
+     *
+     * De to kategorier summer til det gamle tal, så de tre grupper stadig
+     * giver vundet i perioden. Falder kategorierne bort - en ældre server -
+     * står det gamle tal igen, samlet.
+     */
+    ...(v.value_categories
+      ? [
+          [
+            localeText("Estimate only", "Kun et estimat"),
+            Number(v.value_categories.estimated_only || 0),
+          ],
+          [
+            localeText("No amount at all", "Uden noget beløb"),
+            Number(v.value_categories.no_value || 0),
+          ],
+        ]
+      : [
+          [
+            localeText("No invoice, quote or budget", "Hverken faktura, tilbud eller budget"),
+            Number(v.group_unpriced_count || 0),
+          ],
+        ]),
     [localeText("Invoiced in total", "Faktureret i alt"), invoicedLeads ? formatMoney(v.total_ex_vat_minor || 0) : "—"],
     [
       localeText("Average per invoiced won enquiry", "Gns. pr. faktureret vundet henvendelse"),
@@ -2308,7 +2334,7 @@ function renderJobs() {
       localeText("Expected (excl. VAT)", "Forventet (ekskl. moms)"),
       formatMoney(
         list
-          .filter((j) => j.economy_source !== "invoiced")
+          .filter((j) => j.economy_source !== "invoiced" && j.status !== "cancelled")
           .reduce((sum, j) => sum + Number(j.economy_ex_vat_minor ?? j.budget_minor ?? 0), 0),
       ),
     ],
@@ -4659,7 +4685,12 @@ function jobValueCard(k) {
    * fallback for en aeldre server: det udelukker kun en opgave, hvis
    * fakturaen peger direkte paa den, og talte derfor betalt arbejde med.
    */
-  const expected = Number(k.uninvoiced_value_ex_vat_minor ?? k.job_expected_ex_vat_minor ?? 0);
+  /*
+   * Kun ét felt. Reservetallet job_expected fulgte en anden regel - det
+   * udelukkede kun en opgave, hvis fakturaen pegede direkte paa den - saa det
+   * samme kort kunne vise to forskellige beloeb alt efter serverversion.
+   */
+  const expected = Number(k.uninvoiced_value_ex_vat_minor || 0);
   return [
     localeText("Job value (excl. VAT)", "Samlet opgaveværdi (ekskl. moms)"),
     formatMoney(invoiced + expected),
@@ -4672,6 +4703,55 @@ function amountWithVat(inclusiveMinor, exclusiveMinor) {
   const headline = `<strong>${escapeHtml(formatMoney(exclusive))}</strong>`;
   if (!inclusive || exclusive === inclusive) return headline;
   return `${headline}<br><span class="muted amount-exvat">${escapeHtml(formatMoney(inclusive))} ${escapeHtml(localeText("incl. VAT", "inkl. moms"))}</span>`;
+}
+
+/**
+ * Det anslaaede, med kilden under.
+ *
+ * Et budget og et estimat er ikke lige meget vaerd, og et tal, der ikke siger
+ * hvad det er, kan ikke efterproeves. Staar der kun én af delene, siger
+ * underlinjen hvilken; staar der begge, staar de hver for sig.
+ */
+function uninvoicedCell(customer) {
+  const budget = Number(customer.job_budget_not_invoiced_ex_vat_minor || 0);
+  const estimate = Number(customer.lead_estimate_not_invoiced_ex_vat_minor || 0);
+  const total = Number(customer.estimated_not_invoiced_ex_vat_minor || 0);
+  const headline = escapeHtml(formatMoney(total));
+  if (!total) return headline;
+  /*
+   * Falder de to dele ikke sammen med totalen, svarer serveren efter en aeldre
+   * udgave af reglerne. Saa er det aerligere at tie om opdelingen end at
+   * gaette paa den.
+   */
+  if (budget + estimate !== total) return headline;
+  const parts = [];
+  if (budget) parts.push(`${escapeHtml(localeText("job budget", "opgavebudget"))} ${escapeHtml(formatMoney(budget))}`);
+  if (estimate) parts.push(`${escapeHtml(localeText("estimate", "estimat"))} ${escapeHtml(formatMoney(estimate))}`);
+  return `${headline}<br><span class="muted amount-exvat">${parts.join(" \u00b7 ")}</span>`;
+}
+
+/**
+ * Totallinjen under kundelisten.
+ *
+ * Den foelger ikke filteret. Alle tallene regnes over de kunder, der taeller
+ * med i tallene, og bliver staaende naar man soeger eller skifter status -
+ * ellers ville en kolonnesum og rapportens tal sige hver sit uden at nogen
+ * kunne se hvorfor.
+ */
+function fillCustomerTotals(invoiced, budget, estimate, total, outstanding, counted) {
+  const row = $("#customer-totals");
+  if (!row) return;
+  const note = localeText(
+    `All ${counted} customers counted in the figures, whatever is filtered`,
+    `Alle ${counted} kunder der tæller med, uanset filter`,
+  );
+  row.innerHTML = `
+      <th scope="row" colspan="5">${escapeHtml(localeText("Total", "I alt"))}<br><span class="muted amount-exvat">${escapeHtml(note)}</span></th>
+      <td class="num">${escapeHtml(formatMoney(invoiced))}</td>
+      <td class="num">${escapeHtml(formatMoney(budget + estimate))}</td>
+      <td class="num"><strong>${escapeHtml(formatMoney(total))}</strong></td>
+      <td class="num">${escapeHtml(formatMoney(outstanding))}</td>
+      <td></td>`;
 }
 
 function renderCustomerStats() {
@@ -4710,6 +4790,33 @@ function renderCustomerStats() {
     (sum, customer) => sum + Number(customer.estimated_not_invoiced_ex_vat_minor || 0),
     0,
   );
+  /*
+   * De to kilder bag det anslaaede, hver for sig.
+   *
+   * Et budget staar paa en opgave, der findes. Et estimat er et tal, nogen
+   * skoennede paa en henvendelse, hvor der aldrig blev lavet en opgave. Lagt
+   * sammen uden at sige hvad der var hvad, kunne totalen ikke efterproeves -
+   * og det var praecis derfor kundelistens tal ikke kunne stemmes af mod
+   * rapporten.
+   */
+  const totalJobBudget = counted.reduce(
+    (sum, customer) => sum + Number(customer.job_budget_not_invoiced_ex_vat_minor || 0),
+    0,
+  );
+  const totalLeadEstimate = counted.reduce(
+    (sum, customer) => sum + Number(customer.lead_estimate_not_invoiced_ex_vat_minor || 0),
+    0,
+  );
+  /*
+   * Hvad kunderne er vaerd i alt: regningen plus det, der ligger og venter.
+   *
+   * Regnet over alle kunder, der taeller med - aldrig over det filtrerede. Et
+   * filter er et spoergsmaal om hvem man vil se paa, ikke om hvad huset er
+   * vaerd, og en total, der faldt naar man valgte "Aktive", kunne hverken
+   * sammenlignes med rapporten eller med sig selv fra i gaar.
+   */
+  const totalValue = totalInvoiced + totalEstimated;
+  fillCustomerTotals(totalInvoiced, totalJobBudget, totalLeadEstimate, totalValue, totalOutstanding, counted.length);
   const target = $("#customer-stats");
   if (!target) return;
   target.innerHTML = [
@@ -4718,6 +4825,7 @@ function renderCustomerStats() {
     ["With invoice", invoicedCustomers],
     [localeText("Invoiced net (excl. VAT)", "Faktureret netto (ekskl. moms)"), formatMoney(totalInvoiced)],
     [localeText("Estimated not invoiced (excl. VAT)", "Estimeret, ikke faktureret (ekskl. moms)"), formatMoney(totalEstimated)],
+    [localeText("Total customer value (excl. VAT)", "Samlet kundeværdi (ekskl. moms)"), formatMoney(totalValue)],
     [localeText("Outstanding (excl. VAT)", "Udestående (ekskl. moms)"), formatMoney(totalOutstanding)],
   ]
     .map(
@@ -4857,14 +4965,14 @@ function renderCustomers() {
         );
         return `
     <tr class="customer-row${noEconomy ? " customer-row-no-economy" : ""}${attentionClass("customers", customer.public_id)}"${noEconomy ? ` title="${escapeHtml(noEconomyTitle)}"` : ""} data-id="${escapeHtml(customer.public_id)}" tabindex="0" aria-label="Open ${escapeHtml(customer.name || "customer")}">
-      <td><div class="customer-name"><strong>${escapeHtml(customer.name || "Unknown")}</strong>${customer.lead_count ? "" : `<span class="badge existing-customer-badge" title="${escapeHtml(localeText("No enquiry is linked to this customer. Nothing can hang a price, a job or an invoice on, and the customer stays out of the enquiry figures. An enquiry can be added at any time from the customer record.", "Der er ingen henvendelse på denne kunde. Der er dermed intet at hænge en pris, en opgave eller en faktura på, og kunden står uden for henvendelsestallene. En henvendelse kan oprettes på kundekortet når som helst."))}">${escapeHtml(localeText("No enquiry", "Ingen henvendelse"))}</span>`}<small>${localeText("Contact created", "Kontakt oprettet")} ${escapeHtml(String(customer.created_at || "").slice(0, 10))}</small></div></td>
-      <td><div class="contact-stack"><span>${escapeHtml(customer.phone || "—")}</span><small>${escapeHtml(customer.email || "")}</small></div></td>
+      <td><div class="customer-name"><strong>${escapeHtml(customer.name || "Unknown")}</strong>${customer.lead_count ? "" : `<span class="badge existing-customer-badge" title="${escapeHtml(localeText("No enquiry is linked to this customer. Nothing can hang a price, a job or an invoice on, and the customer stays out of the enquiry figures. An enquiry can be added at any time from the customer record.", "Der er ingen henvendelse på denne kunde. Der er dermed intet at hænge en pris, en opgave eller en faktura på, og kunden står uden for henvendelsestallene. En henvendelse kan oprettes på kundekortet når som helst."))}">${escapeHtml(localeText("No enquiry", "Ingen henvendelse"))}</span>`}${customer.excluded_from_figures ? `<span class="badge existing-customer-badge" title="${escapeHtml(localeText("Kept out of the figures. The amounts on this row are real, but they are in no total on the page.", "Holdt ude af tallene. Beløbene på denne række er rigtige nok, men de indgår ikke i nogen total på siden."))}">${escapeHtml(localeText("Not in the figures", "Ikke med i tallene"))}</span>` : ""}${String(customer.engagement_status || "active") !== "completed" && !Number(customer.job_count || 0) ? `<span class="badge existing-customer-badge" title="${escapeHtml(localeText("The customer is active but has no job. There is nothing to put the work on, nothing to budget, and an invoice can only be written straight on the customer - where neither the job list nor its figures will ever see it.", "Kunden er aktiv, men har ingen opgave. Der er intet at lægge arbejdet på, intet at budgettere, og en faktura kan kun skrives direkte på kunden - hvor hverken opgavelisten eller dens tal nogensinde ser den."))}">${escapeHtml(localeText("No job", "Ingen opgave"))}</span>` : ""}<small class="customer-contact">${escapeHtml(customer.phone || "\u2014")}${customer.email ? ` \u00b7 ${escapeHtml(customer.email)}` : ""}</small><small>${localeText("Contact created", "Kontakt oprettet")} ${escapeHtml(String(customer.created_at || "").slice(0, 10))}</small></div></td>
       <td>${escapeHtml(customer.work_address || customer.billing_address || "—")}</td>
       <td><select class="customer-status-select" data-status-select data-id="${escapeHtml(customer.public_id)}" aria-label="${escapeHtml(localeText("Customer status", "Kundestatus"))}"><option value="active"${customer.engagement_status !== "completed" ? " selected" : ""}>${escapeHtml(localeText("Active", "Aktiv"))}</option><option value="completed"${customer.engagement_status === "completed" ? " selected" : ""}>${escapeHtml(localeText("Completed", "Afsluttet"))}</option></select></td>
       <td><strong>${Number(customer.lead_count || 0)}</strong></td>
       <td><strong>${Number(customer.invoice_count || 0)}</strong></td>
       <td class="num">${escapeHtml(formatMoney(Number(customer.invoiced_net_ex_vat_minor || 0)))}</td>
-      <td class="num">${escapeHtml(formatMoney(Number(customer.estimated_not_invoiced_ex_vat_minor || 0)))}</td>
+      <td class="num">${uninvoicedCell(customer)}</td>
+      <td class="num"><strong>${escapeHtml(formatMoney(Number(customer.total_value_ex_vat_minor || 0)))}</strong></td>
       <td class="num">${amountWithVat(customer.outstanding_minor, customer.outstanding_ex_vat_minor)}</td>
       <td>${escapeHtml(formatDateTime(customer.last_activity_at))}</td>
     </tr>`;
@@ -4895,7 +5003,7 @@ async function updateCustomerEngagementStatus(publicId, status) {
       body: JSON.stringify(body),
       successMessage: localeText("Customer status updated.", "Kundestatus opdateret."),
       onErrorData: (data) => {
-        if (data?.code === "customer_open_jobs_unconfirmed") openJobs = data?.data || data;
+        if (data?.code === "customer_open_jobs") openJobs = data?.data || data;
       },
     });
   try {
@@ -4906,18 +5014,18 @@ async function updateCustomerEngagementStatus(publicId, status) {
       const list = (openJobs.open_jobs || [])
         .map((job) => "\u2022 " + [job.job_number, job.title].filter(Boolean).join("  "))
         .join("\n");
-      const accepted = window.confirm(
+      /*
+       * Det var et spoergsmaal foer, og det kunne besvares med ja. Nu er det et
+       * afslag: tallene regner med, at en lukket kunde ikke har levende
+       * arbejde, saa en aaben opgave bag en lukket kunde er arbejde, ingen kan
+       * se vaerdien af. Opgaverne naevnes med nummer, saa der ikke skal ledes.
+       */
+      throw new Error(
         localeText(
-          `This customer has an active job:\n\n${list}\n\nClose the customer anyway?`,
-          `Denne kunde har en aktiv opgave:\n\n${list}\n\nSkal kunden afsluttes alligevel?`,
+          `The customer has open jobs and cannot be completed:\n\n${list}\n\nClose them first.`,
+          `Kunden har åbne opgaver og kan ikke afsluttes:\n\n${list}\n\nLuk dem først.`,
         ),
       );
-      if (!accepted) {
-        throw new Error(
-          localeText("The customer status was left as it was.", "Kundestatus blev ikke ændret."),
-        );
-      }
-      await send({ engagement_status: status, confirm_open_jobs: true });
     }
     renderCustomers();
   } catch (e) {
@@ -5019,6 +5127,39 @@ function fillCustomer(customerPayload) {
   }
   $("#customer-detail-loading").hidden = true;
   form.hidden = false;
+  offerJobForCustomer(customerPayload);
+}
+
+/* Kunder, der er blevet spurgt i denne session. Spoergsmaalet staar ved magt,
+   saa laenge der ingen opgave er, men det skal stilles én gang - ikke hver gang
+   kortet aabnes. */
+const jobOfferAsked = new Set();
+
+/**
+ * En aktiv kunde uden en eneste opgave.
+ *
+ * Der er intet at laegge arbejdet paa og intet at budgettere, og en faktura kan
+ * kun skrives direkte paa kunden - hvor hverken opgavelisten eller dens tal
+ * nogensinde ser den. Derfor spoerges der, naar kortet aabnes, og et ja gaar
+ * direkte videre til opgaveformularen med kunden udfyldt.
+ *
+ * Afsluttede kunder spoerges ikke. Der kommer ikke mere paa dem, og en opgave
+ * kan heller ikke oprettes paa dem.
+ */
+function offerJobForCustomer(customerPayload) {
+  const customer = customerPayload?.customer || {};
+  const id = String(customer.public_id || "");
+  if (!id || jobOfferAsked.has(id)) return;
+  if (String(customer.engagement_status || "active") === "completed") return;
+  if ((Array.isArray(customerPayload?.jobs) ? customerPayload.jobs : []).length) return;
+  jobOfferAsked.add(id);
+  const ask = window.confirm(
+    localeText(
+      "This customer has no job.\n\nThere is nothing to put the work on and nothing to budget, and an invoice can only be written straight on the customer.\n\nCreate a job now?",
+      "Denne kunde har ingen opgave.\n\nDer er intet at lægge arbejdet på og intet at budgettere, og en faktura kan kun skrives direkte på kunden.\n\nVil du oprette en?",
+    ),
+  );
+  if (ask) $("#customer-new-job")?.click();
 }
 
 /* Jump to the other customer record for the same people. */
@@ -8700,30 +8841,6 @@ $("#new-invoice-form").addEventListener("submit", async (event) => {
   } finally {
     submit.disabled = false;
     submit.textContent = "Create invoice draft";
-  }
-});
-
-$("#create-invoice").addEventListener("click", async (event) => {
-  if (!activeLead?.public_id) return;
-  const button = event.currentTarget;
-  const error = $("#detail-error");
-  error.hidden = true;
-  button.disabled = true;
-  button.textContent = "Creating…";
-  try {
-    const invoice = await request(`/leads/${activeLead.public_id}/invoices`, {
-      method: "POST",
-      body: "{}",
-    });
-    await Promise.all([loadLeads(), loadInvoices(), loadCustomers()]);
-    $("#detail-dialog").close();
-    await openInvoice(invoice.public_id, invoice, { newDraft: true });
-  } catch (exception) {
-    error.textContent = exception.message;
-    error.hidden = false;
-  } finally {
-    button.disabled = false;
-    button.textContent = "New invoice draft";
   }
 });
 

@@ -679,8 +679,24 @@ final class ContactRepository {
 		 * en kunde med 41.907 i estimat; begge tal var rigtige om fakturering,
 		 * og begge gange manglede der et tal ved siden af.
 		 */
-		$estimated = ( new UninvoicedValue( $this->crypto ) )->byContact()[ (int) ( $row['id'] ?? 0 ) ] ?? 0;
-		$item['estimated_not_invoiced_ex_vat_minor'] = $restricted ? 0 : (int) $estimated;
+		$estimated = ( new UninvoicedValue( $this->crypto ) )->detailsByContact()[ (int) ( $row['id'] ?? 0 ) ]
+			?? array( 'budget' => 0, 'estimate' => 0, 'total' => 0 );
+		$item['estimated_not_invoiced_ex_vat_minor'] = $restricted ? 0 : (int) $estimated['total'];
+		/*
+		 * Og delt op efter hvor tallet kommer fra.
+		 *
+		 * De to er ikke lige meget vaerd. Et budget staar paa en opgave, der
+		 * findes; et estimat er et tal, nogen skoennede paa en henvendelse. Det
+		 * samlede tal kunne ikke efterproeves, fordi man ikke kunne se hvad der
+		 * var hvad - og det var netop derfor, kundelistens total ikke kunne
+		 * stemmes af mod rapporten.
+		 */
+		$item['job_budget_not_invoiced_ex_vat_minor'] = $restricted ? 0 : (int) $estimated['budget'];
+		$item['lead_estimate_not_invoiced_ex_vat_minor'] = $restricted ? 0 : (int) $estimated['estimate'];
+		/* Hvad kunden er vaerd i alt: regningen plus det, der ligger og venter. */
+		$item['total_value_ex_vat_minor'] = $restricted
+			? 0
+			: (int) $item['invoiced_net_ex_vat_minor'] + (int) $estimated['total'];
 		$item['last_activity_at']  = max( array_filter( array( (string) ( $row['updated_at'] ?? '' ), (string) ( $row['latest_lead_at'] ?? '' ), (string) ( $row['latest_job_at'] ?? '' ), (string) ( $row['latest_invoice_at'] ?? '' ) ) ) ) ?: (string) ( $row['updated_at'] ?? '' );
 		return $item;
 	}

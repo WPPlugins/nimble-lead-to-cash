@@ -134,17 +134,6 @@ final class InvoiceController {
 
 		register_rest_route(
 			'nimble-ltc/v1',
-			'/leads/(?P<id>[a-f0-9\-]{36})/invoices',
-			array(
-				'methods'             => 'POST',
-				'callback'            => array( $this, 'createFromLead' ),
-				'permission_callback' => array( $this, 'canWrite' ),
-			)
-		);
-
-
-		register_rest_route(
-			'nimble-ltc/v1',
 			'/jobs/(?P<id>[a-f0-9\-]{36})/invoices',
 			array(
 				'methods'             => 'POST',
@@ -197,6 +186,8 @@ final class InvoiceController {
 				'A customer reference / att. person is required for E-invoices.',
 				'The customer could not be found.',
 				'The invoice draft could not be created.',
+				'An invoice cannot be created from an enquiry. Win the enquiry first, then invoice the customer or the job.',
+				'The job is closed. Reopen it before invoicing.',
 			);
 			return new WP_Error(
 				'nimble_ltc_invoice_create_failed',
@@ -217,19 +208,6 @@ final class InvoiceController {
 			: new WP_REST_Response( $invoice );
 	}
 
-	public function createFromLead( WP_REST_Request $request ): WP_REST_Response|WP_Error {
-		try {
-			$user    = $this->sessions->currentUser();
-			$invoice = $this->invoices->createFromLead( (string) $request['id'], (int) $user?->ID );
-			return $invoice === array()
-				? new WP_Error( 'nimble_ltc_not_found', 'The enquiry was not found.', array( 'status' => 404 ) )
-				: new WP_REST_Response( $invoice, 201 );
-		} catch ( Throwable ) {
-			return new WP_Error( 'nimble_ltc_invoice_create_failed', 'The invoice draft could not be created.', array( 'status' => 500 ) );
-		}
-	}
-
-
 	public function createFromJob( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		try {
 			$user    = $this->sessions->currentUser();
@@ -237,8 +215,16 @@ final class InvoiceController {
 			return $invoice === array()
 				? new WP_Error( 'nimble_ltc_job_not_found', 'The job was not found.', array( 'status' => 404 ) )
 				: new WP_REST_Response( $invoice, 201 );
-		} catch ( Throwable ) {
-			return new WP_Error( 'nimble_ltc_invoice_create_failed', 'The invoice draft could not be created.', array( 'status' => 500 ) );
+		} catch ( Throwable $exception ) {
+			/*
+			 * En lukket opgave er en regel, ikke en serverfejl. Den skal kunne
+			 * laeses af den, der trykkede, saa hun ved at opgaven skal aabnes
+			 * igen - "fakturakladden kunne ikke oprettes" sender hende ud at
+			 * lede efter noget, der ikke er i stykker.
+			 */
+			return 'The job is closed. Reopen it before invoicing.' === $exception->getMessage()
+				? new WP_Error( 'nimble_ltc_job_closed', $exception->getMessage(), array( 'status' => 409 ) )
+				: new WP_Error( 'nimble_ltc_invoice_create_failed', 'The invoice draft could not be created.', array( 'status' => 500 ) );
 		}
 	}
 

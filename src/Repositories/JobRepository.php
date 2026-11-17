@@ -186,6 +186,26 @@ final class JobRepository {
 			throw new RuntimeException( 'The customer was not found.' );
 		}
 
+		/*
+		 * Ingen ny opgave paa en afsluttet kunde.
+		 *
+		 * At lukke en kunde betyder "der kommer ikke mere", og tallene regner
+		 * med det: budgetter og estimater paa en lukket kunde taeller ikke med
+		 * nogen steder. En opgave oprettet bagefter ville derfor staa til nul
+		 * kroner for altid, uden at noget paa skaermen sagde hvorfor.
+		 *
+		 * En spaerring og ikke en bekraeftelse. Kunden aktiveres foerst - saa
+		 * staar det i hendes historik, at der kom arbejde igen.
+		 */
+		if ( 'completed' === (string) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT engagement_status FROM {$wpdb->prefix}nimble_ltc_contacts WHERE id = %d AND company_id = 1 LIMIT 1",
+				$contactId
+			)
+		) ) {
+			throw new RuntimeException( 'The customer is completed. Make the customer active again before adding a job.' );
+		}
+
 		$leadId  = $this->related( 'leads', (string) ( $input['lead_id'] ?? '' ), $contactId );
 		$quoteId = $this->related( 'quotes', (string) ( $input['quote_id'] ?? '' ), $contactId );
 

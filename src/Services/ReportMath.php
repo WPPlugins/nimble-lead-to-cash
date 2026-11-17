@@ -166,6 +166,47 @@ final class ReportMath {
 		);
 	}
 
+	/**
+	 * Hvad der staar paa en henvendelse uden at vaere faktureret.
+	 *
+	 * Reglerne er Tims, besluttet 16-11-2026, og de staar her fordi de er ren
+	 * regning: en afsluttet opgave er kun sin faktura vaerd, en aaben opgave er
+	 * det stoerste af sit budget og det fakturerede, en annulleret er nul, og
+	 * har henvendelsen slet ingen opgave, gaelder estimatet paa samme maade.
+	 *
+	 * Det der returneres er **resten** - det der skal laegges til det
+	 * fakturerede, ikke vaerdien selv. Det fakturerede staar allerede i sin
+	 * egen kolonne, og "det stoerste af budget og faktureret" bliver derfor
+	 * max(0, budget - faktureret). Ellers taelles den samme regning to gange.
+	 *
+	 * Kun bilag **uden** opgave traekker fra. Peger fakturaen paa en bestemt
+	 * opgave, har den betalt for den opgave - ikke for kundens andre. Én kunde
+	 * her har to opgaver paa samme henvendelse, en vaskehal og et salgskontor;
+	 * lod man salgskontorets faktura traekke fra begge, forsvandt vaskehallens
+	 * planlagte arbejde ud af tallene.
+	 *
+	 * Budget og estimat udelukker hinanden. De er to gaet paa det samme
+	 * arbejde, ikke to stykker arbejde, og opgaven er det bedste af dem.
+	 *
+	 * @param int  $openBudget  Budgetter paa opgaver der hverken er afsluttede eller annullerede.
+	 * @param bool $hasJob      Har henvendelsen overhovedet en opgave, uanset status.
+	 * @param int  $estimate    Estimatet skrevet paa henvendelsen. Kun vundne henvendelser.
+	 * @param int  $billedFree  Faktureret paa henvendelsen uden at bilaget naevner en opgave.
+	 *
+	 * @return array{budget:int,estimate:int,total:int}
+	 */
+	public static function uninvoicedForLead( int $openBudget, bool $hasJob, int $estimate, int $billedFree ): array {
+		$budget = 0;
+		$left   = 0;
+		if ( $openBudget > 0 ) {
+			$budget = max( 0, $openBudget - max( 0, $billedFree ) );
+		} elseif ( ! $hasJob && $estimate > 0 ) {
+			$left = max( 0, $estimate - max( 0, $billedFree ) );
+		}
+
+		return array( 'budget' => $budget, 'estimate' => $left, 'total' => $budget + $left );
+	}
+
 	/** @param list<int> $sorted Ascending. */
 	public static function median( array $sorted ): float {
 		$count = count( $sorted );

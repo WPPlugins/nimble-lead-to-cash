@@ -50,6 +50,25 @@ final class InvoiceRepository {
 
 		$leadPublicId  = sanitize_text_field( (string) ( $input['lead_id'] ?? '' ) );
 		$quotePublicId = sanitize_text_field( (string) ( $input['quote_id'] ?? '' ) );
+		/*
+		 * En henvendelse kan ikke oprette en faktura. Aldrig.
+		 *
+		 * Ruten /leads/{id}/invoices er fjernet, og uden den her kunne det
+		 * samme gaa ind ad bagdoeren: et henvendelses-id med i kroppen paa en
+		 * almindelig oprettelse. Henvendelsen skal vindes og blive til en
+		 * kunde foerst, og derefter kommer regningen via kunden eller opgaven.
+		 *
+		 * Det er ikke en formalitet. En faktura skrevet paa en henvendelse, der
+		 * aldrig blev vundet, staar i omsaetningen uden at hoere til nogen
+		 * vundet sag - og saa kan hverken rapporten eller kundelisten goere
+		 * rede for, hvor pengene kom fra.
+		 *
+		 * Henvendelsen paa bilagets opgave saettes stadig nedenfor. Den er
+		 * afledt af opgaven og kommer ikke udefra.
+		 */
+		if ( $leadPublicId !== '' ) {
+			throw new RuntimeException( 'An invoice cannot be created from an enquiry. Win the enquiry first, then invoice the customer or the job.' );
+		}
 		$jobPublicId   = sanitize_text_field( (string) ( $input['job_id'] ?? '' ) );
 		$leadId        = $this->relatedId( 'leads', $leadPublicId, $contactId, 'The selected enquiry does not belong to this customer.' );
 		$quoteId       = $this->relatedId( 'quotes', $quotePublicId, $contactId, 'The selected quote does not belong to this customer.' );
@@ -118,34 +137,6 @@ final class InvoiceRepository {
 			$quoteId,
 			$jobPublicId !== '' ? $jobPublicId : null,
 			$jobNumber
-		);
-	}
-
-	/** @return array<string,mixed> */
-	public function createFromLead( string $leadPublicId, int $userId ): array {
-		global $wpdb;
-
-		$lead = $wpdb->get_row(
-			$wpdb->prepare(
-				"SELECT id, public_id, contact_id, details_cipher FROM {$wpdb->prefix}nimble_ltc_leads WHERE public_id = %s AND company_id = 1 LIMIT 1",
-				$leadPublicId
-			),
-			ARRAY_A
-		);
-
-		if ( ! is_array( $lead ) ) {
-			return array();
-		}
-
-		$leadDetails = $this->crypto->decryptArray( (string) $lead['details_cipher'] );
-		$subject     = sanitize_text_field( (string) ( $leadDetails['subject'] ?? __( 'Service', 'nimble-lead-to-cash' ) ) ) ?: __( 'Service', 'nimble-lead-to-cash' );
-
-		return $this->createDraft(
-			(int) $lead['contact_id'],
-			(int) $lead['id'],
-			(string) $lead['public_id'],
-			$subject,
-			$userId
 		);
 	}
 
@@ -1717,6 +1708,30 @@ final class InvoiceRepository {
 		);
 		if ( ! is_array( $contact ) ) {
 			throw new RuntimeException( 'The customer could not be found.' );
+		}
+
+		/*
+		 * Ingen faktura paa en afsluttet eller annulleret opgave.
+		 *
+		 * Er opgaven lukket, er dens vaerdi gjort op: kun det der allerede er
+		 * faktureret taeller. En regning mere bagefter ville aendre et tal, der
+		 * var lagt fast, uden at nogen kunne se det paa opgaven. Skal der
+		 * faktureres, aabnes opgaven igen foerst - saa staar det i dens
+		 * historik, at der kom mere arbejde.
+		 *
+		 * Kontrollen ligger her og ikke i de enkelte indgange, fordi det er
+		 * her de alle fire moedes. En ny indgang arver spaerringen.
+		 */
+		if ( $jobId !== null && $jobId > 0 ) {
+			$jobStatus = (string) $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT status FROM {$wpdb->prefix}nimble_ltc_jobs WHERE id = %d AND company_id = 1 LIMIT 1",
+					$jobId
+				)
+			);
+			if ( in_array( $jobStatus, array( 'completed', 'cancelled' ), true ) ) {
+				throw new RuntimeException( 'The job is closed. Reopen it before invoicing.' );
+			}
 		}
 
 		$contactPii                         = $this->crypto->decryptArray( (string) $contact['pii_cipher'] );

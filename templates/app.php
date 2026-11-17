@@ -208,7 +208,7 @@ else :
 			<div class="page-header"><div><h1>Customers</h1><p class="muted">A contact becomes a customer when an enquiry is won. The full history is collected on one customer record.</p></div><div><button type="button" id="new-customer">New customer</button></div></div>
 			<section class="stats customer-stats" id="customer-stats"></section>
 			<section class="card list-toolbar customer-toolbar" aria-label="Search customer directory"><label class="toolbar-search-wide">Search customer directory<input id="customer-search" type="search" placeholder="Name, email, Phone or address"></label><label>Status<select id="customer-engagement-filter"><option value="active">Active</option><option value="completed">Completed</option><option value="all">All</option></select></label><div class="toolbar-result"><strong id="customer-result-count">0</strong><span class="muted small">customers</span></div></section>
-			<section class="card table-card"><table class="customer-table"><thead><tr><th data-sort="name">Customer</th><th>Contact</th><th data-sort="address">Address</th><th data-sort="status">Status</th><th title="Enquiries linked to this customer">Enquiries</th><th>Invoices</th><th class="num" title="Invoiced excluding VAT, credit notes deducted">Invoiced net</th><th class="num" title="Value entered on jobs that have not been invoiced. A budget, not an agreed price.">Estimated not invoiced</th><th data-sort="outstanding" class="num">Outstanding</th><th data-sort="last_activity">Latest activity</th></tr></thead><tbody id="customer-rows"></tbody></table><div id="customer-empty-state" class="empty" hidden>No customers yet. A won enquiry appears here automatically.</div></section>
+			<section class="card table-card"><table class="customer-table"><thead><tr><th data-sort="name">Customer</th><th data-sort="address">Address</th><th data-sort="status">Status</th><th title="Enquiries linked to this customer">Enquiries</th><th>Invoices</th><th class="num" title="Invoiced excluding VAT, credit notes deducted">Invoiced net</th><th class="num" title="Value entered on jobs that have not been invoiced. A budget, not an agreed price.">Estimated not invoiced</th><th class="num" title="<?php echo $nimble_ltc_is_danish ? 'Faktureret plus det, der ligger og venter. Totallinjen nederst f&oslash;lger ikke filteret.' : 'Invoiced plus what is waiting. The total row below does not follow the filter.'; ?>"><?php echo $nimble_ltc_is_danish ? 'I alt' : 'Total'; ?></th><th data-sort="outstanding" class="num">Outstanding</th><th data-sort="last_activity">Latest activity</th></tr></thead><tbody id="customer-rows"></tbody><tfoot><tr id="customer-totals" class="customer-totals-row"></tr></tfoot></table><div id="customer-empty-state" class="empty" hidden>No customers yet. A won enquiry appears here automatically.</div></section>
 			</section>
 			<section id="jobs-view" class="app-view" hidden>
 			<div class="page-header"><div><h1>Jobs</h1><p class="muted">Plan owners, deadlines, time and progress for customer deliveries.</p></div><button type="button" id="new-job">New job</button></div>
@@ -564,9 +564,8 @@ else :
 			<div class="section-heading">
 				<div>
 				<h3 id="customer-invoices-heading">Customer invoices</h3>
-				<p class="muted small">Invoices belong to the customer. An invoice can also be linked to this enquiry.</p>
+				<p class="muted small">Invoices belong to the customer. An enquiry cannot be invoiced: win it first, then invoice the customer or the job.</p>
 				</div>
-				<button type="button" id="create-invoice" class="secondary compact">New invoice draft</button>
 			</div>
 			<div id="customer-invoice-list" class="customer-invoice-list"></div>
 			</section>

@@ -173,27 +173,28 @@ final class CustomerController {
 			$changes = (array) $request->get_json_params();
 
 			/*
-			 * Afslutter man en kunde, der stadig har en aaben opgave, skal det
-			 * siges hoejt. Opgaven forsvinder ikke af at kunden lukkes - den
-			 * bliver bare svaerere at finde, og dens budget bliver ved at staa
-			 * i tallene som arbejde, der venter paa en regning.
+			 * En kunde kan ikke lukkes med aabne opgaver.
 			 *
-			 * Ikke en spaerring: en kunde kan godt vaere afsluttet, mens en
-			 * opgave afventer oprydning. Kalderen bekraefter blot, og de aabne
-			 * opgaver gives med tilbage, saa spoergsmaalet kan naevne dem i
-			 * stedet for at sende nogen ud at lede.
+			 * Det var en bekraeftelse foer, med den begrundelse at en opgave
+			 * kunne afvente oprydning. Det holdt ikke: tallene regner nu med,
+			 * at en lukket kunde ikke har levende arbejde - budgetter og
+			 * estimater paa hende taeller ingen steder - saa en aaben opgave
+			 * bag en lukket kunde er arbejde, ingen kan se vaerdien af.
 			 *
-			 * Samme form som den dobbelte opgave i JobController: 409 og
-			 * open_jobs, saa appen kan behandle de to ens.
+			 * Sammen med spaerringen i JobRepository::create() holder det
+			 * invarianten hele vejen rundt: intet aabent arbejde kan lukkes
+			 * inde, og intet nyt kan laegges derind bagefter.
+			 *
+			 * De aabne opgaver gives stadig med tilbage, saa beskeden kan
+			 * naevne dem i stedet for at sende nogen ud at lede.
 			 */
 			if ( ( (string) ( $changes['engagement_status'] ?? '' ) === 'completed' )
-				&& ( (string) ( $before['engagement_status'] ?? 'active' ) !== 'completed' )
-				&& empty( $changes['confirm_open_jobs'] ) ) {
+				&& ( (string) ( $before['engagement_status'] ?? 'active' ) !== 'completed' ) ) {
 				$openJobs = $this->jobs->openJobsForContact( $this->contacts->internalIdByPublicId( (string) $request['id'] ) );
 				if ( $openJobs !== array() ) {
 					return new WP_Error(
-						'customer_open_jobs_unconfirmed',
-						'The customer has an active job.',
+						'customer_open_jobs',
+						'The customer has open jobs. Close them before completing the customer.',
 						array( 'status' => 409, 'open_jobs' => $openJobs )
 					);
 				}

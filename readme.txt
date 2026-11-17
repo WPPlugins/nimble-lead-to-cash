@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.58
+Stable tag: 1.37.62
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -154,6 +154,58 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.62 =
+* An active customer with no job at all can now be seen in the list. There is
+  nothing to put the work on and nothing to budget, and an invoice can only be
+  written straight on the customer - where neither the job list nor its figures
+  will ever see it. Free marks the row; Pro, which has a job column, shows the
+  zero in red inside white brackets.
+
+= 1.37.61 =
+* A part payment written directly on a job that is still running was counted
+  twice, once as revenue and once as expectation. A job with a 20,000 budget
+  and 16,000 invoiced read as 36,000. The offset only counted documents with no
+  job on them; it now counts documents on an open job as well.
+* Documents on a completed or cancelled job still do not offset anything. They
+  paid for that job, and a closed job is worth only its invoice - letting them
+  offset would eat another, open budget on the same enquiry.
+* The fault arrived in 1.37.59 with the new value rule and could only affect an
+  open job that had an invoice on it.
+
+= 1.37.60 =
+* The customer list scrolled sideways. Phone and email now sit under the name
+  instead of in a column of their own, so a whole row fits without pushing it
+  about. The table needed 1545 px and had 1402.
+* The "Value per won enquiry" card said "no invoice, quote or budget" about
+  eleven enquiries - but two of them had an estimate written on them, and that
+  estimate shows its amount on the customer list and counts towards total
+  customer value. Those two now have a tile of their own, "Estimate only", so
+  the number reads nine. The two categories sum to the old one.
+
+= 1.37.59 =
+* The customer list now shows what a customer is worth in total: what has been
+  invoiced plus what is still waiting. There is a "Total" column per customer
+  and a total row underneath, and that row does not follow the filter - every
+  customer counted in the figures is in it, whoever you are looking at. The
+  estimated amount is split by where it comes from: job budget and the estimate
+  written on the enquiry, each on its own.
+* What counts as uninvoiced value now follows one rule, the same everywhere. A
+  completed job is worth only its invoice; an open job the larger of its budget
+  and what has been invoiced; a cancelled job nothing. Where the enquiry has no
+  job at all, its estimate follows the same rule. A completed customer counts
+  only what has been invoiced.
+* Before, an open job's budget disappeared entirely as soon as a single invoice
+  touched the enquiry - even when that invoice was for something else - and an
+  invoice written on the enquiry could have the same work counted both as
+  revenue and as expectation. The report's job value and the customer list
+  could not be reconciled with each other.
+* Four things are no longer possible: creating an invoice from an enquiry,
+  adding a job to a completed customer, invoicing a completed job, and
+  completing a customer that still has open jobs. The last three ask you to
+  reopen the customer or the job first, and say so. Completing a customer with
+  open jobs used to be a question you could answer yes to.
+* The job list's "Expected" no longer counts the budget on a cancelled job.
 
 = 1.37.58 =
 * An unread notification now shows in the browser tab itself. The bell inside

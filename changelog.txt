@@ -1,3 +1,56 @@
+= 1.37.62 =
+* En aktiv kunde uden en eneste opgave kan nu ses i listen. Der er intet at
+  laegge arbejdet paa og intet at budgettere, og en faktura kan kun skrives
+  direkte paa kunden - hvor hverken opgavelisten eller dens tal nogensinde ser
+  den. Free viser det som et maerke paa raekken; Pro, der har en opgavekolonne,
+  viser nullet roedt i hvide parenteser.
+
+= 1.37.61 =
+* En delbetaling skrevet direkte paa en opgave, der stadig koerer, blev talt to
+  gange - én gang som omsaetning og én gang som forventning. En opgave med
+  20.000 i budget og 16.000 betalt stod til 36.000. Fratraekket taalte kun bilag
+  uden opgave; nu taeller ogsaa bilag paa en aaben opgave med.
+* Bilag paa en afsluttet eller annulleret opgave traekker stadig ikke fra. De
+  har betalt for den opgave, og en lukket opgave er kun sin faktura vaerd - lod
+  man dem traekke fra, aad de et andet, aabent budget paa samme henvendelse.
+* Fejlen kom ind i 1.37.59 sammen med den nye vaerdiregel og kunne kun ramme en
+  aaben opgave med en faktura paa sig.
+
+= 1.37.60 =
+* Kundelisten rullede sidelaens. Telefon og e-mail staar nu under navnet i
+  stedet for i deres egen kolonne, saa hele raekken kan ses uden at skubbe til
+  den. Tabellen kraevede 1545 px og havde 1402.
+* Kortet "Vaerdi pr. vundet henvendelse" sagde "hverken faktura, tilbud eller
+  budget" om elleve henvendelser - men to af dem havde et estimat skrevet paa
+  sig, og det estimat staar med sit beloeb paa kundelisten og taeller med i den
+  samlede kundevaerdi. De to har faaet deres egen flise, "Kun et estimat", saa
+  tallet nu er ni. De to kategorier summer til det gamle tal.
+
+= 1.37.59 =
+* Kundelisten viser nu hvad en kunde er vaerd i alt: det fakturerede plus det,
+  der ligger og venter. Der staar en "I alt"-kolonne pr. kunde og en totallinje
+  nederst, og totallinjen foelger ikke filteret - alle kunder, der taeller med,
+  er med i den, uanset hvem man ser paa. Det anslaaede er delt op efter hvor
+  tallet kommer fra: opgavebudget og estimat paa henvendelsen hver for sig.
+* Hvad der taelles som ufaktureret vaerdi foelger nu én regel, og den samme alle
+  steder. En afsluttet opgave er kun sin faktura vaerd; en aaben opgave det
+  stoerste af sit budget og det fakturerede; en annulleret opgave nul. Har
+  henvendelsen slet ingen opgave, gaelder estimatet paa samme maade. En
+  afsluttet kunde taeller kun sit fakturerede.
+* Foer forsvandt en aaben opgaves budget helt, saa snart ét bilag roerte
+  henvendelsen - ogsaa naar bilaget var for noget andet - og et bilag skrevet
+  paa henvendelsen kunne faa det samme arbejde talt baade som omsaetning og som
+  forventning. Rapportens "Samlet opgavevaerdi" og kundelisten kunne derfor
+  ikke stemmes af mod hinanden.
+* Fire ting kan ikke laengere lade sig goere: at oprette en faktura paa en
+  henvendelse, at oprette en opgave paa en afsluttet kunde, at fakturere en
+  afsluttet opgave, og at afslutte en kunde med aabne opgaver. De tre sidste
+  kraever at man aabner kunden eller opgaven igen foerst, og beskeden siger det.
+  At lukke en kunde med aabne opgaver var foer et spoergsmaal, man kunne svare
+  ja til.
+* Opgavelistens "Forventet" taeller ikke laengere budgettet paa en annulleret
+  opgave med.
+
 = 1.37.58 =
 * En ulaest notifikation staar nu i selve fanebladet. Klokken inde i appen kan
   kun laeses, mens man ser paa appen, og en besked er mest vaerd, naar man
