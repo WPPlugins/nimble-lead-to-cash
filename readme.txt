@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.62
+Stable tag: 1.37.64
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -155,12 +155,32 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 
 == Changelog ==
 
+= 1.37.64 =
+* The VAT hint wrote the amount with two full stops - "2,765.00 kr.." -
+  because the amount already ends in "kr." and the sentence added one more.
+
+= 1.37.63 =
+* A job's budget field now shows, as you type, what the amount comes to
+  including VAT. The field is labelled "Expected revenue (excl. VAT)", but a
+  quote states both figures side by side and the inclusive one can end up
+  there. The mirror line shows the figure you did not type, so the mistake
+  catches itself at once.
+* When the amount ends in .25, .50 or .75 and divides evenly by the VAT rate,
+  it is said out loud with a button that corrects it. Round numbers cannot be
+  told apart - 20,000 can be either - so this is a hint and not a block.
+* A budget with VAT in it stands 25 per cent too high in total customer value,
+  and on an open job the larger of budget and invoiced counts, so the wrong
+  figure wins.
+
 = 1.37.62 =
 * An active customer with no job at all can now be seen in the list. There is
   nothing to put the work on and nothing to budget, and an invoice can only be
   written straight on the customer - where neither the job list nor its figures
   will ever see it. Free marks the row; Pro, which has a job column, shows the
   zero in red inside white brackets.
+* And opening such a customer's record asks whether a job should be created. A
+  yes goes straight on to the job form with the customer filled in. It asks
+  once per customer per session, not every time the record is opened.
 
 = 1.37.61 =
 * A part payment written directly on a job that is still running was counted

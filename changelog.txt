@@ -1,9 +1,30 @@
+= 1.37.64 =
+* Vinket om moms skrev beloebet med to punktummer - "2.765,00 kr.." - fordi
+  beloebet selv slutter paa "kr." og saetningen lagde et punktum oveni.
+
+= 1.37.63 =
+* Budgetfeltet paa en opgave viser nu loebende, hvad beloebet er inkl. moms.
+  Feltet hedder "Forventet omsaetning (ekskl. moms)", men et tilbud skriver
+  begge tal side om side - "2.765,00 eksl moms (kr. 3.456,25 inkl. moms)" - og
+  det inklusive kan komme med. Spejllinjen viser det tal, man ikke skrev, saa
+  fejlen fanger sig selv i samme sekund.
+* Ender beloebet paa ,25 / ,50 / ,75 og gaar lige op divideret med momssatsen,
+  siges det hoejt med en knap, der retter det. Runde tal kan ikke afsloeres -
+  20.000 kan vaere begge dele - saa det er et vink og ingen spaerring.
+* Et budget med moms i staar 25 % for hoejt i kundevaerdien, og paa en aaben
+  opgave taeller det stoerste af budget og faktureret, saa det forkerte tal
+  vinder.
+
 = 1.37.62 =
 * En aktiv kunde uden en eneste opgave kan nu ses i listen. Der er intet at
   laegge arbejdet paa og intet at budgettere, og en faktura kan kun skrives
   direkte paa kunden - hvor hverken opgavelisten eller dens tal nogensinde ser
   den. Free viser det som et maerke paa raekken; Pro, der har en opgavekolonne,
   viser nullet roedt i hvide parenteser.
+* Og aabner man kundekortet paa en saadan kunde, bliver der spurgt, om der skal
+  oprettes en opgave. Et ja gaar direkte videre til opgaveformularen med kunden
+  udfyldt. Der spoerges én gang pr. kunde pr. session, ikke hver gang kortet
+  aabnes.
 
 = 1.37.61 =
 * En delbetaling skrevet direkte paa en opgave, der stadig koerer, blev talt to

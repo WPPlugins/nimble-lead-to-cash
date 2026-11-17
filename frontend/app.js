@@ -4754,6 +4754,76 @@ function fillCustomerTotals(invoiced, budget, estimate, total, outstanding, coun
       <td></td>`;
 }
 
+/*
+ * Momsen paa opgavens budget.
+ *
+ * Feltet hedder "Forventet omsaetning (ekskl. moms)", og etiketten var ikke
+ * nok: et tilbud skriver begge tal side om side - "2.765,00 eksl moms (kr.
+ * 3.456,25 inkl. moms)" - og det inklusive blev skrevet ind. Et budget med
+ * moms i staar 25 % for hoejt i kundevaerdien, og paa en aaben opgave taeller
+ * det stoerste af budget og faktureret, saa det forkerte tal vinder.
+ *
+ * Derfor vises det tal, man IKKE skrev. Skriver man det inklusive ind, staar
+ * der straks et inklusivt beloeb, der ikke passer med tilbuddet.
+ */
+function jobBudgetVatRate() {
+  const rate = Number(config.economic?.defaultVatRate ?? 0);
+  return rate > 0 ? rate : 0;
+}
+
+/*
+ * Fingeraftrykket: et inklusivt beloeb afledt af en rund pris ender paa
+ * ,25 / ,50 / ,75 og gaar lige op divideret med momssatsen. Runde tal kan
+ * ikke afsloeres - 20.000 kan vaere begge dele, og intet her kan se det.
+ */
+function jobBudgetLooksInclusive(amount, rate) {
+  if (!(amount > 0) || !(rate > 0)) return 0;
+  if (Number.isInteger(amount)) return 0;
+  const withoutVat = Math.round((amount / (1 + rate / 100)) * 100) / 100;
+  return Number.isInteger(withoutVat) ? withoutVat : 0;
+}
+
+function renderJobBudgetVat() {
+  const input = $("#job-form")?.elements?.budget;
+  const mirror = $("#job-budget-vat");
+  const hint = $("#job-budget-vat-hint");
+  if (!input || !mirror || !hint) return;
+  const rate = jobBudgetVatRate();
+  const amount = Number(String(input.value).replace(",", ".")) || 0;
+  mirror.textContent =
+    rate > 0 && amount > 0
+      ? localeText(
+          `= ${formatMoney(Math.round(amount * (1 + rate / 100) * 100))} incl. VAT`,
+          `= ${formatMoney(Math.round(amount * (1 + rate / 100) * 100))} inkl. moms`,
+        )
+      : "";
+  const exVat = jobBudgetLooksInclusive(amount, rate);
+  hint.hidden = !exVat;
+  if (!exVat) return;
+  hint.innerHTML = `${escapeHtml(
+    localeText(
+      `${formatMoney(Math.round(amount * 100))} looks like it includes VAT — excluding VAT that is ${formatMoney(Math.round(exVat * 100))}`,
+      `${formatMoney(Math.round(amount * 100))} ser ud til at være inkl. moms — ekskl. moms er ${formatMoney(Math.round(exVat * 100))}`,
+    ),
+  )} <button type="button" class="button-link" data-budget-ex-vat="${exVat}">${escapeHtml(
+    localeText("Use that", "Brug det"),
+  )}</button>`;
+}
+
+document.addEventListener("input", (event) => {
+  if (event.target?.name === "budget" && event.target.closest("#job-form")) renderJobBudgetVat();
+});
+
+document.addEventListener("click", (event) => {
+  const button = event.target.closest?.("[data-budget-ex-vat]");
+  if (!button) return;
+  const input = $("#job-form")?.elements?.budget;
+  if (!input) return;
+  input.value = String(button.dataset.budgetExVat);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.focus();
+});
+
 function renderCustomerStats() {
   /*
    * Beloebene regnes kun paa de kunder, der taeller med i tallene.
