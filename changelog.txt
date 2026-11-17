@@ -1,3 +1,40 @@
+= 1.37.71 =
+* Hovedsidens tolv nøgletal kan nu også klikkes. Kortene beholder deres form,
+  rækkefølgen kan trækkes som før, og et klik på trækhåndtaget åbner
+  ingenting. Hovedsiden henter med vilje ikke de store lister, så rækkerne
+  hentes først ved klik, og modalen åbner med det samme.
+* Bærer et kort et beløb, lægges rækkerne sammen og sammenlignes med tallet.
+  Stemmer de ikke, står det i modalen i stedet for at se rigtigt ud.
+* Oversigtskortene på Henvendelser, Opgaver og Fakturaer kan nu klikkes, som
+  Kunder kunne i forrige version. Hvert kort åbner en modal med populationen,
+  regnestykket og rækkerne bag, og en række åbner sin egen post.
+* Kortene siger nu, hvad de er regnet over. På Opgaver tæller de fire
+  statustal alle opgaver, mens Faktureret og Forventet følger filteret og
+  søgningen på skærmen - to populationer i samme række kort. Det stod ikke
+  nogen steder før.
+* På Fakturaer kommer tællerne fra serveren og beløbene fra hele
+  fakturabogen, en kunde holdt ude af tallene medregnet. Derfor står
+  Fakturaer med et andet beløb end Kunder, og nu kan hver enkelt faktura
+  udpeges i modalen.
+* Kortet "Kreditnotaer" er fjernet fra Fakturaer. "Krediteret" siger det samme
+  om samme rettelse. Status-filteret har stadig begge, hvor de er to
+  forskellige lister.
+* Et kort, man kunne klikke på, og rækkerne i en modal blev tegnet som
+  handlingsknapper. De har nu kortets egen flade.
+
+= 1.37.68 =
+* Oversigtskortene paa Kunder kan klikkes. Hvert kort aabner en modal, der
+  siger hvad tallet bestaar af: hvilken population det er regnet over, hvordan
+  beloebet er sammensat, og hvilke raekker der ligger bag. En raekke kan
+  aabnes derfra.
+* "Samlet kundevaerdi" viser nu sit eget regnestykke - faktureret plus
+  opgavebudget plus estimat - og siger det hoejt, hvis delene ikke giver
+  totalen.
+* "Kunder" taeller alle kontakter, mens pengekortene kun taeller dem, der er
+  med i tallene. Forskellen stod der foer, men kunne ikke ses. Nu staar
+  populationen paa hver enkelt.
+* De fire andre oversigter foelger.
+
 = 1.37.67 =
 * En opgave bliver nu maerket, naar dens frist er inden for et doegn - ikke
   foerst naar den er overskredet. En frist i morgen tidlig er den, der kan

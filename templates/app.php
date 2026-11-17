@@ -592,6 +592,18 @@ else :
 			</div></div>
 	</dialog>
 
+	<dialog id="stat-dialog" class="detail-dialog stat-dialog record-dialog">
+	  <header class="dialog-header">
+	    <div><div class="eyebrow" id="stat-dialog-eyebrow"></div><h2 id="stat-dialog-title"></h2></div>
+	    <button type="button" id="close-stat" class="icon" aria-label="Close">&times;</button>
+	  </header>
+	  <div class="stat-dialog-body">
+	    <div class="stat-dialog-headline"><strong id="stat-dialog-value"></strong><span class="muted small" id="stat-dialog-note"></span></div>
+	    <div id="stat-dialog-parts" class="stat-dialog-parts" hidden></div>
+	    <div id="stat-dialog-rows" class="stat-dialog-rows"></div>
+	    <p id="stat-dialog-empty" class="muted small" hidden></p>
+	  </div>
+	</dialog>
 	<dialog id="customer-dialog" class="detail-dialog customer-dialog record-dialog">
 	<header class="dialog-header">
 		<div><div class="eyebrow">Customer directory</div><h2 id="customer-detail-title">Loading…</h2></div>

@@ -718,7 +718,6 @@ async function markNavigationSectionSeen(section) {
   }
 }
 
-
 function onboardingStatusLabel(status) {
   return (
     {
@@ -1399,7 +1398,6 @@ async function loadJobs() {
         .join(""),
     );
 }
-
 
 async function loadCompleted() {
   try {
@@ -2292,58 +2290,93 @@ function renderJobs() {
       (user === "all" || (j.responsible_user_ids || [j.assigned_user_id]).map(String).includes(user)) &&
       `${j.job_number} ${j.customer_name} ${j.title}`.toLowerCase().includes(q),
   );
-  $("#job-stats").innerHTML = [
+  /*
+   * To populationer i én raekke kort, og det skal staa der.
+   *
+   * De fire taellere ser alle opgaver i kontoen. De to beloeb foelger listen
+   * paa skaermen, saa et filter eller en soegning flytter dem - det var den
+   * rettelse, der skilte "faktureret" fra "forventet", og den staar ved magt.
+   * Men saa langt som til at sige det paa kortene naaede den ikke, og to kort
+   * ved siden af hinanden, der taeller forskelligt, er netop den slags, man
+   * ikke kan regne efter.
+   */
+  const alleOpgaver = localeText(
+    "Counted on every job, whatever is filtered",
+    "Talt på alle opgaver, uanset filter og søgning",
+  );
+  const efterFilter = localeText(
+    "Follows the list on screen: filter and search count",
+    "Følger listen på skærmen: filter og søgning tæller med",
+  );
+  const faktureret = list.filter((j) => j.economy_source === "invoiced");
+  const forventet = list.filter((j) => j.economy_source !== "invoiced" && j.status !== "cancelled");
+  const jobKort = (label, matches) => {
+    const rows = jobs.filter(matches).map((job) => jobStatRow(job, null));
+    return {
+      label,
+      value: rows.length,
+      detail: {
+        eyebrow: localeText("Jobs", "Opgaver"),
+        label,
+        value: String(rows.length),
+        note: alleOpgaver,
+        rows,
+        emptyText: localeText("No job matches.", "Ingen opgave passer."),
+      },
+    };
+  };
+  renderStatCards(
+    "#job-stats",
+    "jobs",
     [
-      "Open",
-      jobs.filter((j) => !["completed", "cancelled"].includes(j.status)).length,
-    ],
-    ["In progress", jobs.filter((j) => j.status === "in_progress").length],
-    [
-      "Overdue",
-      jobs.filter(
+      jobKort("Open", (j) => !["completed", "cancelled"].includes(j.status)),
+      jobKort("In progress", (j) => j.status === "in_progress"),
+      jobKort(
+        "Overdue",
         (j) =>
           j.due_at &&
           new Date(j.due_at.replace(" ", "T")) < new Date() &&
           !["completed", "cancelled"].includes(j.status),
-      ).length,
-    ],
-    ["Completed", jobs.filter((j) => j.status === "completed").length],
-    /*
-     * Two figures, never one.
-     *
-     * This was a single "total economy" that summed every job in the account -
-     * completed ones the table does not show included - and added invoiced
-     * revenue to hand-typed budgets as if they were the same money. More than
-     * half of it was expectation, and work that existed as both a finished job
-     * and a forgotten planned twin was counted twice, once in each currency of
-     * optimism.
-     *
-     * Both now follow the list on screen, so a filter or a search changes them,
-     * and they are kept apart: what has been invoiced, and what is still only
-     * expected. Both excluding VAT, so they can be compared.
-     */
-    [
-      localeText("Invoiced (excl. VAT)", "Faktureret (ekskl. moms)"),
-      formatMoney(
-        list
-          .filter((j) => j.economy_source === "invoiced")
-          .reduce((sum, j) => sum + Number(j.economy_ex_vat_minor || 0), 0),
       ),
+      jobKort("Completed", (j) => j.status === "completed"),
+      {
+        label: localeText("Invoiced (excl. VAT)", "Faktureret (ekskl. moms)"),
+        value: formatMoney(faktureret.reduce((sum, j) => sum + Number(j.economy_ex_vat_minor || 0), 0)),
+        detail: {
+          eyebrow: localeText("Jobs", "Opgaver"),
+          label: localeText("Invoiced (excl. VAT)", "Faktureret (ekskl. moms)"),
+          value: formatMoney(faktureret.reduce((sum, j) => sum + Number(j.economy_ex_vat_minor || 0), 0)),
+          note: efterFilter,
+          rows: byAmount(faktureret.map((j) => jobStatRow(j, Number(j.economy_ex_vat_minor || 0)))),
+          emptyText: localeText("Nothing is invoiced here.", "Der er ikke faktureret noget her."),
+        },
+      },
+      {
+        label: localeText("Expected (excl. VAT)", "Forventet (ekskl. moms)"),
+        value: formatMoney(
+          forventet.reduce((sum, j) => sum + Number(j.economy_ex_vat_minor ?? j.budget_minor ?? 0), 0),
+        ),
+        detail: {
+          eyebrow: localeText("Jobs", "Opgaver"),
+          label: localeText("Expected (excl. VAT)", "Forventet (ekskl. moms)"),
+          value: formatMoney(
+            forventet.reduce((sum, j) => sum + Number(j.economy_ex_vat_minor ?? j.budget_minor ?? 0), 0),
+          ),
+          note:
+            efterFilter +
+            localeText(
+              ". A cancelled job counts for nothing",
+              ". En annulleret opgave tæller for nul",
+            ),
+          rows: byAmount(
+            forventet.map((j) => jobStatRow(j, Number(j.economy_ex_vat_minor ?? j.budget_minor ?? 0))),
+          ),
+          emptyText: localeText("Nothing is expected here.", "Der forventes ikke noget her."),
+        },
+      },
     ],
-    [
-      localeText("Expected (excl. VAT)", "Forventet (ekskl. moms)"),
-      formatMoney(
-        list
-          .filter((j) => j.economy_source !== "invoiced" && j.status !== "cancelled")
-          .reduce((sum, j) => sum + Number(j.economy_ex_vat_minor ?? j.budget_minor ?? 0), 0),
-      ),
-    ],
-  ]
-    .map(
-      (x) =>
-        `<article class="card stat"><span>${x[0]}</span><strong>${x[1]}</strong></article>`,
-    )
-    .join("");
+    { cardClass: "card stat", labelClass: "" },
+  );
   $("#job-rows").innerHTML = list
     .map(
       (j) =>
@@ -3011,6 +3044,211 @@ async function loadDashboard(force = false) {
   return dashboardLoadPromise;
 }
 
+/*
+ * Hvad hovedsidens tal er regnet over.
+ *
+ * Serveren regner dem i én forespoergsel over hele databasen. Skal raekkerne
+ * bag kunne naa det samme tal, maa de foelge de samme graenser - og dem er
+ * der tre af, som ingen af dem er aabenlyse:
+ *
+ *   testkunden er ude overalt paa hovedsiden (FiguresScope)
+ *   arkiverede henvendelser taeller ikke med
+ *   en krediteret faktura og en kreditnota er ude af fakturatallene
+ *
+ * Hver reproduktion her er proevet mod serverens eget tal paa rigtige data,
+ * foer den blev skrevet. Det er ikke en formalitet: "aaben henvendelse" saa
+ * ud til at betyde "ikke vundet eller tabt", og gav fem for mange, fordi
+ * not_relevant ogsaa er lukket.
+ */
+const HOME_LUKKET_HENVENDELSE = ["won", "lost", "not_relevant"];
+const HOME_AABEN_FAKTURA = ["finalized", "booked", "sent"];
+
+function homeDato(date) {
+  const to = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${to(date.getMonth() + 1)}-${to(date.getDate())}`;
+}
+
+function homePeriode() {
+  const nu = new Date();
+  const naeste = new Date(nu.getFullYear(), nu.getMonth() + 1, 1);
+  return {
+    nu,
+    iDag: homeDato(nu),
+    forfalderTil: homeDato(new Date(nu.getTime() + 14 * 86400000)),
+    maanedStart: homeDato(new Date(nu.getFullYear(), nu.getMonth(), 1)),
+    maanedSlut: homeDato(naeste),
+  };
+}
+
+function homeIMaaneden(value, periode) {
+  const v = String(value || "");
+  return v !== "" && v >= periode.maanedStart && v < periode.maanedSlut;
+}
+
+/* Listerne hentes foerst her: hovedsiden maa ikke vente paa dem for at aabne. */
+async function homeRecords() {
+  if (!invoices.length) await loadInvoices();
+  if (!leads.length) await loadLeads();
+  if (!customers.length) await loadCustomers();
+  const ude = new Set(
+    customers.filter((c) => c.excluded_from_figures).map((c) => String(c.public_id || "")),
+  );
+  return {
+    leads: leads.filter((l) => !l.archived && !ude.has(String(l.contact?.public_id || ""))),
+    invoices: invoices.filter(
+      (i) => !i.credited && !i.is_credit_note && !ude.has(String(i.contact_public_id || "")),
+    ),
+  };
+}
+
+function homeKpiDetail(id, item) {
+  const eyebrow = localeText("Overview", "Oversigt");
+  const base = { eyebrow, label: item.label, value: String(item.value) };
+  const hNote = localeText(
+    "Enquiries that count in the figures. Archived ones are left out",
+    "Henvendelser der tæller med i tallene. Arkiverede er ude",
+  );
+  const fNote = localeText(
+    "Excluding VAT. Credited invoices and credit notes are left out",
+    "Ekskl. moms. Krediterede fakturaer og kreditnotaer er ude",
+  );
+  const fTael = localeText(
+    "Invoices that count in the figures. Credited ones and credit notes are left out",
+    "Fakturaer der tæller med i tallene. Krediterede og kreditnotaer er ude",
+  );
+  const aaben = (l) => !HOME_LUKKET_HENVENDELSE.includes(String(l.status || "new"));
+
+  const leadKort = (note, matches, tom) => ({
+    ...base,
+    note,
+    loadRows: async () => (await homeRecords()).leads.filter(matches).map(leadStatRow),
+    emptyText: tom,
+  });
+  const fakturaTael = (matches, tom) => ({
+    ...base,
+    note: fTael,
+    loadRows: async () =>
+      (await homeRecords()).invoices.filter(matches).map((i) => invoiceStatRow(i, null, "")),
+    emptyText: tom,
+  });
+  const fakturaBeloeb = (minor, matches, tom) => ({
+    ...base,
+    note: fNote,
+    totalMinor: Number(minor || 0),
+    loadRows: async () =>
+      byAmount(
+        (await homeRecords()).invoices
+          .filter(matches)
+          .map((i) => invoiceStatRow(i, Number(i.subtotal_minor || 0), "")),
+      ),
+    emptyText: tom,
+  });
+
+  const p = homePeriode();
+  const ingenHenv = localeText("No enquiry has this status.", "Ingen henvendelse har denne status.");
+  const ingenFak = localeText("No invoice matches.", "Ingen faktura passer.");
+  const dueSoon = dashboardData.due_soon_invoices || {};
+  const overdueInv = dashboardData.overdue_invoices || {};
+  const paidMonth = dashboardData.paid_this_month || {};
+  const bookedMonth = dashboardData.booked_this_month || {};
+
+  switch (id) {
+    case "new_leads":
+      return leadKort(hNote, (l) => !l.status || l.status === "new", ingenHenv);
+    case "awaiting_customer":
+      return leadKort(hNote, (l) => l.status === "awaiting_customer", ingenHenv);
+    case "quote_sent":
+      return leadKort(hNote, (l) => l.status === "quote_sent", ingenHenv);
+    case "won":
+      return leadKort(hNote, (l) => l.status === "won", ingenHenv);
+    case "open_leads":
+      return leadKort(
+        hNote +
+          localeText(
+            ". Won, lost and not relevant are closed",
+            ". Vundet, tabt og ikke relevant er lukkede",
+          ),
+        aaben,
+        ingenHenv,
+      );
+    case "overdue_followups":
+      return leadKort(
+        localeText(
+          "Open enquiries whose next action is in the past",
+          "Åbne henvendelser, hvis næste handling er passeret",
+        ),
+        (l) =>
+          aaben(l) &&
+          l.next_action_at &&
+          new Date(String(l.next_action_at).replace(" ", "T")) < p.nu,
+        localeText("No follow-up is overdue.", "Ingen opfølgning er forfalden."),
+      );
+    case "due_soon_invoices":
+      return {
+        ...fakturaTael(
+          (i) =>
+            HOME_AABEN_FAKTURA.includes(String(i.status || "")) &&
+            i.due_date &&
+            i.due_date >= p.iDag &&
+            i.due_date <= p.forfalderTil,
+          ingenFak,
+        ),
+        note: localeText(
+          "Finalised and sent invoices falling due in the next 14 days. The deadline has not passed",
+          "Færdiggjorte og sendte fakturaer med frist inden for 14 dage. Fristen er ikke overskredet",
+        ),
+      };
+    case "overdue_invoices":
+      return {
+        ...fakturaTael(
+          (i) =>
+            HOME_AABEN_FAKTURA.includes(String(i.status || "")) &&
+            i.due_date &&
+            i.due_date < p.iDag,
+          localeText("No invoice is overdue.", "Ingen faktura er over forfald."),
+        ),
+        note: localeText(
+          "Finalised and sent invoices whose deadline has passed",
+          "Færdiggjorte og sendte fakturaer, hvor fristen er overskredet",
+        ),
+      };
+    case "outstanding":
+      return fakturaBeloeb(
+        dashboardData.outstanding_subtotal_minor ?? dashboardData.outstanding_total_minor ?? 0,
+        (i) => HOME_AABEN_FAKTURA.includes(String(i.status || "")),
+        localeText("Nothing is outstanding.", "Der er intet udestående."),
+      );
+    case "paid_month":
+      return fakturaBeloeb(
+        paidMonth.subtotal_minor ?? paidMonth.total_minor ?? 0,
+        (i) => String(i.status || "") === "paid" && homeIMaaneden(i.paid_at, p),
+        localeText("Nothing is paid this month.", "Der er ikke betalt noget denne måned."),
+      );
+    case "invoice_drafts":
+      return fakturaTael(
+        (i) => String(i.status || "") === "draft",
+        localeText("There is no draft.", "Der er ingen kladde."),
+      );
+    case "booked_month":
+      return fakturaBeloeb(
+        bookedMonth.subtotal_minor ?? bookedMonth.total_minor ?? 0,
+        (i) => homeIMaaneden(i.finalized_at, p),
+        localeText("Nothing is invoiced this month.", "Der er ikke faktureret noget denne måned."),
+      );
+    default:
+      return null;
+  }
+}
+
+/* Kortet er en artikel, ikke en knap - saa tastaturet skal have sin egen vej ind. */
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" && event.key !== " ") return;
+  const card = event.target?.closest?.(".kpi-card[data-stat-index]");
+  if (!card || kpiOrderMode) return;
+  event.preventDefault();
+  card.click();
+});
+
 function renderHomeDashboard() {
   const lead = dashboardData.lead_statuses || leadStats || {};
   const invoice = dashboardData.invoice_statuses || invoiceStats || {};
@@ -3096,10 +3334,17 @@ function renderHomeDashboard() {
   ];
   const kpiGrid = $("#dashboard-kpis");
   kpiGrid.classList.toggle("is-ordering", kpiOrderMode);
+  /*
+   * Kortene bliver staaende som de er - artikel, traekhaandtag og
+   * farvemarkering. Der kommer kun attributter paa, saa raekkefoelgen kan
+   * trækkes som foer og tallet nu kan slaas op.
+   */
+  kpiGrid.dataset.statGroup = "home";
+  statCardDetails.home = order.map((id) => homeKpiDetail(id, kpiDefinitions[id]));
   kpiGrid.innerHTML = order
-    .map((id) => {
+    .map((id, index) => {
       const item = kpiDefinitions[id];
-      return `<article class="kpi-card${item.alert ? " is-alert" : ""}${item.className ? ` ${item.className}` : ""}" data-kpi-id="${escapeHtml(id)}">
+      return `<article class="kpi-card${item.alert ? " is-alert" : ""}${item.className ? ` ${item.className}` : ""}" data-kpi-id="${escapeHtml(id)}" data-stat-index="${index}" tabindex="0" aria-haspopup="dialog">
       <button type="button" class="kpi-drag-handle" aria-label="Flyt ${escapeHtml(item.label)}" title="Drag to move">⋮⋮</button>
       <span class="kpi-label">${escapeHtml(item.label)}</span>
       <strong class="kpi-value">${escapeHtml(String(item.value))}</strong>
@@ -4019,17 +4264,37 @@ function renderStats(serverStats = {}, expectedTotal = leads.length) {
     useServerStats
       ? Number(serverStats[status] || 0)
       : Number(fallbackCounts[status] || 0);
-  $("#stats").innerHTML = [
-    ["New", count("new")],
-    ["Awaiting customer", count("awaiting_customer")],
-    ["Quote sent", count("quote_sent")],
-    ["Won", count("won")],
-  ]
-    .map(
-      ([label, value]) =>
-        `<div class="stat"><span class="muted">${label}</span><strong>${value}</strong></div>`,
-    )
-    .join("");
+  /*
+   * Taellerne daekker alle henvendelser, ogsaa dem listen ikke viser: de
+   * kommer fra serveren, naar den og skaermen er enige om totalen, og ellers
+   * fra det indlaeste. Filteret paa siden aendrer dem ikke - det skal staa i
+   * modalen, for ellers laeses de som "det jeg kan se".
+   */
+  const kilde = useServerStats
+    ? localeText("Counted on every enquiry", "Talt på alle henvendelser")
+    : localeText("Counted on the loaded enquiries", "Talt på de indlæste henvendelser");
+  const kort = (label, status) => {
+    const value = count(status);
+    const rows = leads.filter((lead) => (normalizeStatus(lead.status) || "new") === status).map(leadStatRow);
+    return {
+      label,
+      value,
+      detail: {
+        eyebrow: localeText("Enquiries", "Henvendelser"),
+        label,
+        value: String(value),
+        note: statRowsNote(kilde, value, rows),
+        rows,
+        emptyText: localeText("No enquiry has this status.", "Ingen henvendelse har denne status."),
+      },
+    };
+  };
+  renderStatCards("#stats", "leads", [
+    kort("New", "new"),
+    kort("Awaiting customer", "awaiting_customer"),
+    kort("Quote sent", "quote_sent"),
+    kort("Won", "won"),
+  ]);
 }
 
 /*
@@ -4327,38 +4592,138 @@ function renderInvoiceStats(stats = {}) {
   const overdue = invoices.filter(invoiceIsOverdue).length;
   const cancelled = cancelledInvoiceIds(invoices);
   const counts = (invoice) => !cancelled.has(String(invoice?.public_id || ""));
-  $("#invoice-stats").innerHTML = [
-    [localeText("Drafts", "Kladder"), Number(stats.draft || 0)],
-    [localeText("Finalised", "Færdiggjort"), Number(stats.finalized || stats.booked || 0)],
-    [localeText("Sent", "Sendt"), Math.max(0, Number(stats.sent || 0) - overdue)],
-    [localeText("Paid", "Betalt"), Number(stats.paid || 0)],
-    [localeText("Overdue", "Over forfald"), overdue],
-    ...(Number(stats.credited || 0) ? [[localeText("Credited", "Krediteret"), Number(stats.credited)]] : []),
+  /*
+   * Hele fakturabogen, og det staar paa kortene.
+   *
+   * Taellerne kommer fra serveren, beloebene regnes her paa alt, der er
+   * hentet - og /invoices henter alt, uden sidetal. Det betyder ogsaa, at en
+   * kunde, der er holdt ude af tallene, er med her: fakturaen er udstedt og
+   * bogfoert, og i fakturabogen findes den. Derfor staar Fakturaer med et
+   * andet beloeb end Kunder, og derfor skal raekkerne i modalen vise hver
+   * enkelt faktura - saa forskellen kan udpeges frem for at skulle gaettes.
+   */
+  const bogen = localeText("Every invoice in the book", "Alle fakturaer i bogen");
+  const parMedUd = localeText(
+    "A credited invoice and its credit note leave together",
+    "En krediteret faktura og dens kreditnota går ud sammen",
+  );
+  const tael = (label, matches) => {
+    const rows = invoices.filter(matches).map((invoice) => invoiceStatRow(invoice, null, ""));
+    return {
+      label,
+      value: rows.length,
+      detail: {
+        eyebrow: localeText("Invoices", "Fakturaer"),
+        label,
+        value: String(rows.length),
+        note: bogen,
+        rows,
+        emptyText: localeText("No invoice matches.", "Ingen faktura passer."),
+      },
+    };
+  };
+  /*
+   * Taellerne paa kortene har hidtil staaet med serverens tal. De bliver
+   * staaende: skulle serveren og det indlaeste vaere uenige, er det serveren,
+   * der har set hele bogen. Raekkerne er det indlaeste, og er de to uenige,
+   * siger noten det.
+   */
+  /*
+   * Serveren lægger en krediteret faktura og en kreditnota i hver sin spand,
+   * uden for statustallene: en faktura, der er annulleret i fuldt omfang,
+   * læser som "betalt" uden at nogen har betalt, og en kreditnota er ikke
+   * penge, nogen venter på. Rækkerne skal følge samme regel, ellers kan
+   * modalen ikke nå kortets tal - "Sendt" stod med 2 og viste 7.
+   */
+  const egenStatus = (invoice) => !invoice?.credited && !invoice?.is_credit_note;
+  const taelServer = (label, value, matches) => {
+    const rows = invoices.filter(matches).map((invoice) => invoiceStatRow(invoice, null, ""));
+    return {
+      label,
+      value,
+      detail: {
+        eyebrow: localeText("Invoices", "Fakturaer"),
+        label,
+        value: String(value),
+        note: statRowsNote(bogen, value, rows),
+        rows,
+        emptyText: localeText("No invoice matches.", "Ingen faktura passer."),
+      },
+    };
+  };
+  const pengeKort = (label, matches, amount, note) => {
+    const rows = byAmount(
+      invoices.filter(matches).map((invoice) => invoiceStatRow(invoice, amount(invoice), "")),
+    );
+    const total = invoices.reduce((sum, invoice) => sum + (matches(invoice) ? amount(invoice) : 0), 0);
+    return {
+      label,
+      value: formatMoney(total),
+      detail: {
+        eyebrow: localeText("Invoices", "Fakturaer"),
+        label,
+        value: formatMoney(total),
+        note,
+        rows,
+        emptyText: localeText("There is nothing here.", "Der er ingenting her."),
+      },
+    };
+  };
+  const faktureretTekst = localeText("Total invoice amount (excl. VAT)", "Samlet fakturabeløb (ekskl. moms)");
+  const udestaaendeTekst = localeText("Total outstanding (excl. VAT)", "Samlet udestående (ekskl. moms)");
+  const betaltTekst = localeText("Total paid (excl. VAT)", "Samlet betalt (ekskl. moms)");
+  renderStatCards("#invoice-stats", "invoices", [
+    taelServer(localeText("Drafts", "Kladder"), Number(stats.draft || 0), (i) => egenStatus(i) && String(i.status || "") === "draft"),
+    taelServer(
+      localeText("Finalised", "Færdiggjort"),
+      Number(stats.finalized || stats.booked || 0),
+      (i) => egenStatus(i) && ["finalized", "booked"].includes(String(i.status || "")),
+    ),
+    taelServer(
+      localeText("Sent", "Sendt"),
+      Math.max(0, Number(stats.sent || 0) - overdue),
+      (i) => egenStatus(i) && String(i.status || "") === "sent" && !invoiceIsOverdue(i),
+    ),
+    taelServer(localeText("Paid", "Betalt"), Number(stats.paid || 0), (i) => egenStatus(i) && String(i.status || "") === "paid"),
+    tael(localeText("Overdue", "Over forfald"), invoiceIsOverdue),
     /*
-     * Credit notes are counted apart from the invoices. They have a status
-     * like any other document, but none of them is money anyone is waiting
-     * for, so they stay out of "Sendt" and are shown for what they are.
+     * Kreditnota-kortet er vaek. Krediteret bliver: den siger, at en faktura
+     * er annulleret, og det er en tilstand, man handler paa. Kreditnotaen
+     * selv er den anden halvdel af samme rettelse, og at taelle begge var at
+     * skrive det samme to gange. Status-filteret har stadig begge - der er
+     * det to forskellige lister, ikke to tal om det samme.
      */
-    ...(Number(stats.credit_notes || 0)
-      ? [[localeText("Credit notes", "Kreditnotaer"), Number(stats.credit_notes)]]
+    ...(Number(stats.credited || 0)
+      ? [
+          taelServer(
+            localeText("Credited", "Krediteret"),
+            Number(stats.credited),
+            (i) => Boolean(i.credited),
+          ),
+        ]
       : []),
-    /*
-     * A credited invoice and the credit note that cancels it are a correction,
-     * not turnover, so the pair leaves every amount here together - the same
-     * rule the reports and the front page follow.
-     */
-    [localeText("Total invoice amount (excl. VAT)", "Samlet fakturabeløb (ekskl. moms)"), formatMoney(invoices.reduce((sum, invoice) => sum + (counts(invoice) ? Number(invoice.subtotal_minor || 0) : 0), 0))],
-    /*
-     * What is still owed: finalised and sent invoices, drafts and paid ones
-     * left out. Counted the same way as "Udestående" on the front page - a
-     * credit note's negative amount nets against the invoice - so the two
-     * screens cannot disagree about the same question.
-     */
-    [localeText("Total outstanding (excl. VAT)", "Samlet udestående (ekskl. moms)"), formatMoney(invoices.reduce((sum, invoice) => sum + (counts(invoice) && invoiceIsOutstanding(invoice) ? outstandingExVat(invoice) : 0), 0))],
-    [localeText("Total paid (excl. VAT)", "Samlet betalt (ekskl. moms)"), formatMoney(invoices.reduce((sum, invoice) => sum + (counts(invoice) && String(invoice?.status || "") === "paid" ? Number(invoice.subtotal_minor || 0) : 0), 0))],
-  ]
-    .map(([label, value]) => `<div class="stat"><span class="muted">${label}</span><strong>${escapeHtml(String(value))}</strong></div>`)
-    .join("");
+    pengeKort(
+      faktureretTekst,
+      counts,
+      (invoice) => Number(invoice.subtotal_minor || 0),
+      bogen + ". " + parMedUd,
+    ),
+    pengeKort(
+      udestaaendeTekst,
+      (invoice) => counts(invoice) && invoiceIsOutstanding(invoice),
+      outstandingExVat,
+      localeText(
+        "Finalised and sent invoices. Drafts and paid ones are left out",
+        "Færdiggjorte og sendte fakturaer. Kladder og betalte er ude",
+      ),
+    ),
+    pengeKort(
+      betaltTekst,
+      (invoice) => counts(invoice) && String(invoice?.status || "") === "paid",
+      (invoice) => Number(invoice.subtotal_minor || 0),
+      bogen + ". " + parMedUd,
+    ),
+  ]);
 }
 
 function escapeHtml(value = "") {
@@ -4896,6 +5261,287 @@ document.addEventListener("click", (event) => {
 
 addDateClearButtons();
 
+/*
+ * Oversigtskort, man kan klikke paa.
+ *
+ * Et tal, man ikke kan se bagsiden af, kan ikke efterproeves. Hver gang noget
+ * er blevet fundet i denne app, er det sket ved at regne et tal fra hinanden i
+ * haanden - og to kort kunne staa med hvert sit beloeb under samme ord, uden
+ * at nogen kunne se hvorfor.
+ *
+ * Derfor beskriver kortet selv sin bagside, og én modal laeser beskrivelsen.
+ * Beskrivelsen har tre dele, og alle tre er valgfrie:
+ *
+ *   note   hvilken population tallet er regnet over. Den er ikke pynt: nogle
+ *          kort regner over alt, andre over det filtrerede, og staar det ikke
+ *          der, bytter man ét uforklarligt tal ud med et andet.
+ *   parts  mellemregningen. Delene skal summere til tallet; goer de ikke,
+ *          siger modalen det hoejt frem for at lade som ingenting.
+ *   rows   raekkerne bag. Hver raekke kan aabne sin egen post.
+ */
+let statDialogRows = [];
+/* Et svar, der naar frem efter modalen er lukket eller skiftet, skal ikke
+   tegne sig ind i den forkerte opgoerelse. */
+let statDialogToken = 0;
+
+function statCardsHtml(cards, options = {}) {
+  const cardClass = String(options.cardClass || "stat");
+  const labelClass = options.labelClass === undefined ? "muted" : String(options.labelClass);
+  const labelAttr = labelClass ? ` class="${labelClass}"` : "";
+  return cards
+    .map((card, index) => {
+      const label = escapeHtml(String(card.label));
+      const value = escapeHtml(String(card.value));
+      const inner = `<span${labelAttr}>${label}</span><strong>${value}</strong>`;
+      if (!card.detail) {
+        return `<div class="${cardClass}">${inner}</div>`;
+      }
+      return `<button type="button" class="${cardClass} stat-clickable" data-stat-index="${index}" aria-haspopup="dialog">${inner}</button>`;
+    })
+    .join("");
+}
+
+/*
+ * Raekkerne i modalen.
+ *
+ * Tre slags poster bliver raekker, og de har hver sin naevner: fakturaen
+ * hedder kundens navn med fakturanummeret under, opgaven hedder sit nummer
+ * med kunden under, og henvendelsen hedder kontakten med emnet under. Det er
+ * den samme navngivning som i tabellen paa siden - ellers skal man laese
+ * raekken to gange for at finde ud af, hvad den peger paa.
+ *
+ * minor baeres med, ogsaa naar raekken ikke viser et beloeb: byAmount()
+ * sorterer og filtrerer paa den, og en taellerliste skal hverken sorteres
+ * eller filtreres efter penge.
+ */
+function invoiceStatRow(invoice, minor, meta) {
+  const nummer = invoice.invoice_number || localeText("Draft", "Kladde");
+  return {
+    label: invoice.customer?.name || localeText("Unknown", "Ukendt"),
+    meta: [nummer, meta].filter(Boolean).join(" · "),
+    value: minor === null ? invoiceDisplayStatusLabel(invoice) : formatMoney(minor),
+    minor: Number(minor || 0),
+    open: () => void openInvoice(invoice.public_id),
+  };
+}
+
+function jobStatRow(job, minor) {
+  return {
+    label: job.job_number || localeText("Draft", "Kladde"),
+    meta: [job.customer_name, job.title].filter(Boolean).join(" · "),
+    value: minor === null ? jobStatus[job.status] || job.status : formatMoney(minor),
+    minor: Number(minor || 0),
+    open: () => void openJob(job),
+  };
+}
+
+function leadStatRow(lead) {
+  return {
+    label: lead.contact?.name || localeText("Unknown", "Ukendt"),
+    meta: [lead.subject, formatDateTime(lead.intake_received_at || lead.created_at)]
+      .filter(Boolean)
+      .join(" · "),
+    value: labelForSource(lead.source),
+    minor: 0,
+    open: () => void openLead(lead.public_id),
+  };
+}
+
+/*
+ * Naar taelleren kommer fra serveren og raekkerne fra det indlaeste.
+ *
+ * Henvendelseslisten stopper ved 100. Taelleren goer ikke, og saa kan modalen
+ * ikke vise det, kortet paastaar. Det skal staa paa skaermen frem for at se
+ * ud som om raekkerne er hele sandheden.
+ */
+function statRowsNote(note, value, rows) {
+  const mangler = Number(value || 0) - rows.length;
+  if (mangler <= 0) return note;
+  const halv = localeText(
+    ` — the list shows the ${rows.length} loaded`,
+    ` — listen viser de ${rows.length} indlæste`,
+  );
+  return note + halv;
+}
+
+/* Beskrivelserne, gemt pr. oversigt, saa klikket kan finde dem igen. */
+const statCardDetails = {};
+
+/** Kortene tegnes, og beskrivelserne gemmes ved siden af. */
+function renderStatCards(target, group, cards, options = {}) {
+  const host = $(target);
+  if (!host) return;
+  statCardDetails[group] = cards.map((card) => card.detail || null);
+  host.dataset.statGroup = group;
+  host.innerHTML = statCardsHtml(cards, options);
+}
+
+function openStatDialog(detail) {
+  const dialog = $("#stat-dialog");
+  if (!dialog || !detail) return;
+  if (!$("#stat-dialog-rownote")) {
+    const note = document.createElement("p");
+    note.id = "stat-dialog-rownote";
+    note.className = "stat-part-mismatch";
+    note.hidden = true;
+    $("#stat-dialog-rows").insertAdjacentElement("beforebegin", note);
+  }
+  $("#stat-dialog-eyebrow").textContent = detail.eyebrow || localeText("Overview", "Oversigt");
+  $("#stat-dialog-title").textContent = detail.label || "";
+  $("#stat-dialog-value").textContent = detail.value || "";
+  const note = $("#stat-dialog-note");
+  note.textContent = detail.note || "";
+  note.hidden = !detail.note;
+
+  /*
+   * Mellemregningen, og en kontrol af den.
+   *
+   * Delene skal give tallet. Giver de ikke, er beskrivelsen og tallet uenige,
+   * og det er praecis den slags, kortene er bygget for at afsloere - saa det
+   * skal staa paa skaermen og ikke i en konsol.
+   */
+  const parts = Array.isArray(detail.parts) ? detail.parts.filter((p) => p) : [];
+  const partsHost = $("#stat-dialog-parts");
+  partsHost.hidden = parts.length === 0;
+  if (parts.length) {
+    const sum = parts.reduce((total, part) => total + Number(part.minor || 0), 0);
+    const mismatch = detail.totalMinor !== undefined && sum !== Number(detail.totalMinor);
+    partsHost.innerHTML =
+      parts
+        .map(
+          (part) =>
+            `<div class="stat-part"><span>${escapeHtml(String(part.label))}</span><strong>${escapeHtml(String(part.value))}</strong></div>`,
+        )
+        .join("") +
+      `<div class="stat-part stat-part-sum"><span>${escapeHtml(localeText("Total", "I alt"))}</span><strong>${escapeHtml(String(detail.value || ""))}</strong></div>` +
+      (mismatch
+        ? `<p class="stat-part-mismatch">${escapeHtml(
+            localeText(
+              "The parts do not add up to the total. The breakdown comes from an older server than the figure.",
+              "Delene giver ikke totalen. Opdelingen kommer fra en ældre server end tallet.",
+            ),
+          )}</p>`
+        : "");
+  }
+
+  /*
+   * Raekkerne kan komme senere.
+   *
+   * Hovedsiden henter med vilje ikke de store lister, saa siden aabner
+   * hurtigt. Et kort derfra henter dem foerst, naar nogen spoerger - og
+   * modalen aabner med det samme frem for at staa og vente paa et klik, der
+   * saa ud til ikke at virke. statDialogToken sikrer, at et svar, der naar
+   * frem efter man har lukket og aabnet et andet kort, ikke tegner sig ind i
+   * den forkerte modal.
+   */
+  statDialogRows = Array.isArray(detail.rows) ? detail.rows : [];
+  const token = ++statDialogToken;
+  renderStatDialogRows(statDialogRows, detail);
+  if (!dialog.open) dialog.showModal();
+  if (typeof detail.loadRows === "function") {
+    const empty = $("#stat-dialog-empty");
+    empty.hidden = false;
+    empty.textContent = localeText("Loading…", "Henter…");
+    Promise.resolve()
+      .then(() => detail.loadRows())
+      .then((rows) => {
+        if (token !== statDialogToken) return;
+        statDialogRows = Array.isArray(rows) ? rows : [];
+        renderStatDialogRows(statDialogRows, detail);
+      })
+      .catch(() => {
+        if (token !== statDialogToken) return;
+        statDialogRows = [];
+        renderStatDialogRows([], detail, localeText(
+          "The rows could not be loaded.",
+          "Rækkerne kunne ikke hentes.",
+        ));
+      });
+  }
+}
+
+/*
+ * Raekkerne tegnes, og de taelles efter.
+ *
+ * Baerer kortet et beloeb, skal raekkerne give det. Goer de ikke, er kortet
+ * og dets egen forklaring uenige - og det er netop dén slags, det hele her er
+ * bygget for at afsloere. Saa det staar paa skaermen, ikke i en konsol.
+ */
+function renderStatDialogRows(rows, detail, fejl) {
+  const rowsHost = $("#stat-dialog-rows");
+  const empty = $("#stat-dialog-empty");
+  empty.hidden = rows.length > 0 && !fejl;
+  empty.textContent =
+    fejl || detail.emptyText || localeText("Nothing to show.", "Der er ingenting at vise.");
+  rowsHost.innerHTML = rows
+    .map((row, index) => {
+      const inner = `<span class="stat-row-name">${escapeHtml(String(row.label))}${
+        row.meta ? `<small class="muted">${escapeHtml(String(row.meta))}</small>` : ""
+      }</span><span class="stat-row-value">${escapeHtml(String(row.value ?? ""))}</span>`;
+      return row.open
+        ? `<button type="button" class="stat-row stat-row-open" data-stat-row="${index}">${inner}</button>`
+        : `<div class="stat-row">${inner}</div>`;
+    })
+    .join("");
+
+  const advarsel = $("#stat-dialog-rownote");
+  const beloeb = detail.totalMinor;
+  const kanTaelles =
+    beloeb !== undefined && rows.length > 0 && rows.every((row) => typeof row.minor === "number");
+  const sum = kanTaelles ? rows.reduce((total, row) => total + row.minor, 0) : null;
+  const uenig = kanTaelles && sum !== Number(beloeb);
+  advarsel.hidden = !uenig;
+  advarsel.textContent = uenig
+    ? localeText(
+        `The rows add up to ${formatMoney(sum)}, not to the figure above.`,
+        `Rækkerne giver ${formatMoney(sum)}, ikke tallet ovenfor.`,
+      )
+    : "";
+}
+
+document.addEventListener("click", (event) => {
+  const close = event.target.closest?.("#close-stat");
+  if (close) {
+    $("#stat-dialog")?.close();
+    return;
+  }
+  const row = event.target.closest?.("[data-stat-row]");
+  if (row) {
+    const open = statDialogRows[Number(row.dataset.statRow)]?.open;
+    $("#stat-dialog")?.close();
+    if (typeof open === "function") open();
+    return;
+  }
+  const card = event.target.closest?.("[data-stat-index]");
+  if (!card) return;
+  /*
+   * Hovedsidens kort kan ogsaa traekkes rundt. Haandtaget er en knap inde i
+   * kortet, og mens man omrokerer, er et klik en flytning - ingen af delene
+   * skal aabne en opgoerelse.
+   */
+  if (card.classList.contains("kpi-card") && (kpiOrderMode || event.target.closest?.(".kpi-drag-handle")))
+    return;
+  const group = card.closest("[data-stat-group]")?.dataset.statGroup;
+  const detail = statCardDetails[group]?.[Number(card.dataset.statIndex)];
+  if (detail) openStatDialog(detail);
+});
+
+/** En kunderaekke i en modal: navn, hvad den bidrager med, og vejen ind. */
+function customerStatRow(customer, minor, meta) {
+  return {
+    label: customer.name || localeText("Unknown", "Ukendt"),
+    meta,
+    value: formatMoney(minor),
+    minor,
+    open: () => void openCustomer(customer.public_id),
+  };
+}
+
+/** Stoerst foerst, og kun dem der faktisk bidrager. */
+function byAmount(rows) {
+  return rows.filter((row) => Number(row.minor || 0) !== 0).sort((a, b) => Number(b.minor) - Number(a.minor));
+}
+
 function renderCustomerStats() {
   /*
    * Beloebene regnes kun paa de kunder, der taeller med i tallene.
@@ -4959,22 +5605,185 @@ function renderCustomerStats() {
    */
   const totalValue = totalInvoiced + totalEstimated;
   fillCustomerTotals(totalInvoiced, totalJobBudget, totalLeadEstimate, totalValue, totalOutstanding, counted.length);
-  const target = $("#customer-stats");
-  if (!target) return;
-  target.innerHTML = [
-    ["Customers", customers.length],
-    ["Active enquiries", activeRelationships],
-    ["With invoice", invoicedCustomers],
-    [localeText("Invoiced net (excl. VAT)", "Faktureret netto (ekskl. moms)"), formatMoney(totalInvoiced)],
-    [localeText("Estimated not invoiced (excl. VAT)", "Estimeret, ikke faktureret (ekskl. moms)"), formatMoney(totalEstimated)],
-    [localeText("Total customer value (excl. VAT)", "Samlet kundeværdi (ekskl. moms)"), formatMoney(totalValue)],
-    [localeText("Outstanding (excl. VAT)", "Udestående (ekskl. moms)"), formatMoney(totalOutstanding)],
-  ]
-    .map(
-      ([label, value]) =>
-        `<div class="stat"><span class="muted">${escapeHtml(String(label))}</span><strong>${escapeHtml(String(value))}</strong></div>`,
-    )
-    .join("");
+  /*
+   * Bagsiden af hvert kort.
+   *
+   * "Kunder" taeller alle kontakter; pengekortene kun dem, der taeller med i
+   * tallene. De to tal er derfor med vilje forskellige, og modalen siger det,
+   * saa forskellen ikke skal gaettes.
+   */
+  const alle = localeText(`All ${customers.length} customers`, `Alle ${customers.length} kunder`);
+  const medregnet = localeText(
+    `The ${counted.length} customers counted in the figures`,
+    `De ${counted.length} kunder der tæller med i tallene`,
+  );
+  const udeladt = customers.length - counted.length;
+  const udeladtNote = udeladt
+    ? localeText(
+        ` — ${udeladt} kept out`,
+        ` — ${udeladt} holdt ude af tallene`,
+      )
+    : "";
+  const kr = (minor) => formatMoney(minor);
+
+  renderStatCards("#customer-stats", "customers", [
+    {
+      label: "Customers",
+      value: customers.length,
+      detail: {
+        eyebrow: localeText("Customer directory", "Kundekartotek"),
+        label: "Customers",
+        value: String(customers.length),
+        note: alle + udeladtNote,
+        rows: customers.map((customer) => ({
+          label: customer.name || localeText("Unknown", "Ukendt"),
+          meta: customer.excluded_from_figures
+            ? localeText("Not in the figures", "Ikke med i tallene")
+            : labelForEngagement(customer),
+          value: "",
+          open: () => void openCustomer(customer.public_id),
+        })),
+      },
+    },
+    {
+      label: localeText("Jobs", "Opgaver"),
+      value: totalJobs,
+      detail: {
+        eyebrow: localeText("Customer directory", "Kundekartotek"),
+        label: localeText("Jobs", "Opgaver"),
+        value: String(totalJobs),
+        note: localeText(
+          "Counted on every customer, whatever is filtered",
+          "Talt på alle kunder, uanset filter",
+        ),
+        rows: customers
+          .filter((customer) => Number(customer.job_count || 0) > 0)
+          .sort((a, b) => Number(b.job_count) - Number(a.job_count))
+          .map((customer) => ({
+            label: customer.name || localeText("Unknown", "Ukendt"),
+            value: String(Number(customer.job_count || 0)),
+            open: () => void openCustomer(customer.public_id),
+          })),
+        emptyText: localeText("No customer has a job yet.", "Ingen kunde har en opgave endnu."),
+      },
+    },
+    {
+      label: "With invoice",
+      value: invoicedCustomers,
+      detail: {
+        eyebrow: localeText("Customer directory", "Kundekartotek"),
+        label: "With invoice",
+        value: String(invoicedCustomers),
+        note: alle,
+        rows: customers
+          .filter((customer) => Number(customer.invoice_count || 0) > 0)
+          .sort((a, b) => Number(b.invoice_count) - Number(a.invoice_count))
+          .map((customer) => ({
+            label: customer.name || localeText("Unknown", "Ukendt"),
+            meta: customer.excluded_from_figures
+              ? localeText("Not in the figures", "Ikke med i tallene")
+              : "",
+            value: localeText(
+              `${Number(customer.invoice_count || 0)} invoices`,
+              `${Number(customer.invoice_count || 0)} fakturaer`,
+            ),
+            open: () => void openCustomer(customer.public_id),
+          })),
+      },
+    },
+    {
+      label: localeText("Invoiced net (excl. VAT)", "Faktureret netto (ekskl. moms)"),
+      value: kr(totalInvoiced),
+      detail: {
+        eyebrow: localeText("Customer directory", "Kundekartotek"),
+        label: localeText("Invoiced net (excl. VAT)", "Faktureret netto (ekskl. moms)"),
+        value: kr(totalInvoiced),
+        note: medregnet,
+        rows: byAmount(
+          counted.map((customer) =>
+            customerStatRow(customer, Number(customer.invoiced_net_ex_vat_minor || 0), ""),
+          ),
+        ),
+      },
+    },
+    {
+      label: localeText("Estimated not invoiced (excl. VAT)", "Estimeret, ikke faktureret (ekskl. moms)"),
+      value: kr(totalEstimated),
+      detail: {
+        eyebrow: localeText("Customer directory", "Kundekartotek"),
+        label: localeText("Estimated not invoiced (excl. VAT)", "Estimeret, ikke faktureret (ekskl. moms)"),
+        value: kr(totalEstimated),
+        note: medregnet,
+        totalMinor: totalEstimated,
+        parts: [
+          { label: localeText("Job budget", "Opgavebudget"), value: kr(totalJobBudget), minor: totalJobBudget },
+          { label: localeText("Estimate on the enquiry", "Estimat på henvendelsen"), value: kr(totalLeadEstimate), minor: totalLeadEstimate },
+        ],
+        rows: byAmount(
+          counted.map((customer) => {
+            const budget = Number(customer.job_budget_not_invoiced_ex_vat_minor || 0);
+            const estimat = Number(customer.lead_estimate_not_invoiced_ex_vat_minor || 0);
+            const kilde = budget && estimat
+              ? localeText("job budget and estimate", "opgavebudget og estimat")
+              : budget
+                ? localeText("job budget", "opgavebudget")
+                : estimat
+                  ? localeText("estimate", "estimat")
+                  : "";
+            return customerStatRow(customer, Number(customer.estimated_not_invoiced_ex_vat_minor || 0), kilde);
+          }),
+        ),
+      },
+    },
+    {
+      label: localeText("Total customer value (excl. VAT)", "Samlet kundeværdi (ekskl. moms)"),
+      value: kr(totalValue),
+      detail: {
+        eyebrow: localeText("Customer directory", "Kundekartotek"),
+        label: localeText("Total customer value (excl. VAT)", "Samlet kundeværdi (ekskl. moms)"),
+        value: kr(totalValue),
+        note: medregnet,
+        totalMinor: totalValue,
+        parts: [
+          { label: localeText("Invoiced net", "Faktureret netto"), value: kr(totalInvoiced), minor: totalInvoiced },
+          { label: localeText("Job budget", "Opgavebudget"), value: kr(totalJobBudget), minor: totalJobBudget },
+          { label: localeText("Estimate on the enquiry", "Estimat på henvendelsen"), value: kr(totalLeadEstimate), minor: totalLeadEstimate },
+        ],
+        rows: byAmount(
+          counted.map((customer) =>
+            customerStatRow(customer, Number(customer.total_value_ex_vat_minor || 0), ""),
+          ),
+        ),
+      },
+    },
+    {
+      label: localeText("Outstanding (excl. VAT)", "Udestående (ekskl. moms)"),
+      value: kr(totalOutstanding),
+      detail: {
+        eyebrow: localeText("Customer directory", "Kundekartotek"),
+        label: localeText("Outstanding (excl. VAT)", "Udestående (ekskl. moms)"),
+        value: kr(totalOutstanding),
+        note: medregnet,
+        rows: byAmount(
+          counted.map((customer) =>
+            customerStatRow(
+              customer,
+              Number(customer.outstanding_ex_vat_minor ?? customer.outstanding_minor ?? 0),
+              "",
+            ),
+          ),
+        ),
+        emptyText: localeText("Nothing is outstanding.", "Der er intet udestående."),
+      },
+    },
+  ]);
+}
+
+/** Kundens status, som listen skriver den. */
+function labelForEngagement(customer) {
+  return String(customer.engagement_status || "active") === "completed"
+    ? localeText("Completed", "Afsluttet")
+    : localeText("Active", "Aktiv");
 }
 
 function filteredCustomers() {
@@ -6482,7 +7291,6 @@ function documentUnitLabel(unit) {
   return documentText(documentUnitWords[key][0], documentUnitWords[key][1]);
 }
 
-
 function unitOptions(selected) {
   const current = normalizedUnit(selected);
   const danish = isDanishLocale;
@@ -7072,7 +7880,6 @@ async function saveQuote(close) {
     if (button) button.disabled = false;
   }
 }
-
 
 function refreshNewInvoiceRelations() {
   const form = $("#new-invoice-form");
@@ -8116,7 +8923,6 @@ async function downloadActiveInvoice() {
   }
 }
 
-
 async function createCreditNoteFromActiveInvoice() {
   if (!activeInvoice?.public_id || activeInvoice.is_credit_note) return;
   const ok = window.confirm(localeText(
@@ -8929,7 +9735,6 @@ $("#detail-form").addEventListener("submit", async (event) => {
 $("#detail-form").elements.responsible_user_ids.addEventListener("change", (event) => {
   updateResponsibleRequirement(event.currentTarget.form, $("#lead-missing-responsible-warning"));
 });
-
 
 $("#new-invoice").addEventListener("click", openNewInvoiceDialog);
 $("#close-new-invoice").addEventListener("click", () =>
@@ -10188,7 +10993,6 @@ $("#delete-job-visit").addEventListener("click", () => {
   submitJobVisit("DELETE", `/jobs/${activeJob.public_id}/visits/${activeVisitId}`);
 });
 
-
 ["#completed-search", "#completed-from", "#completed-to"].forEach((selector) =>
   $(selector).addEventListener("input", renderCompleted),
 );
@@ -10289,7 +11093,6 @@ $("#notification-list").addEventListener("click", async (event) => {
   setView(view);
   await openNotificationTarget(view, String(item.dataset.entity || ""));
 });
-
 
 const easySetupDialog = $("#easy-setup-dialog");
 $("#run-easy-setup")?.addEventListener("click", async () => {
@@ -10494,7 +11297,6 @@ document.addEventListener("change", (event) => {
     /* request() already showed the failure. */
   });
 });
-
 
 document.addEventListener("click", (event) => {
   const section = event.target.closest?.("[data-settings-target]");
@@ -10720,7 +11522,6 @@ async function initAccessPanel() {
   // A failed first load lets this run again; never leave two forms behind.
   root.parentNode.querySelectorAll(".access-invite").forEach((old) => old.remove());
   root.parentNode.insertBefore(invite, root);
-
 
   async function load() {
     const [access, customerList, jobList] = await Promise.all([

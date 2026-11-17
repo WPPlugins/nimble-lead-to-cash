@@ -2165,6 +2165,79 @@ html[data-ltc-theme="dark"] .customer-related-customers .customer-related-link:f
  * beloebet baerer fingeraftrykket paa et inklusivt tal, og saa er der
  * sandsynligvis skrevet det forkerte af de to tal fra tilbuddet.
  */
+/*
+ * Oversigtskort, man kan klikke paa.
+ *
+ * Et klikbart kort skal se ud som et kort, ikke som en knap - det er stadig
+ * et tal, man laeser. Kun markoeren og en lille loefning ved ber0ring siger,
+ * at der er mere bagved.
+ */
+/* Samme flade som det kort, der ikke kan klikkes: en knap arver ingenting
+   brugbart, og "inherit" gjorde kortet gennemsigtigt i stedet. */
+button.stat{width:100%;text-align:left;font:inherit;border:1px solid var(--border,#d8dee9);background:var(--surface);color:inherit;box-shadow:none}
+.stat-clickable{cursor:pointer;transition:transform .08s ease,box-shadow .08s ease}
+.stat-clickable:hover,.stat-clickable:focus-visible{transform:translateY(-1px);box-shadow:0 2px 10px rgba(0,0,0,.18)}
+.stat-clickable:focus-visible{outline:2px solid var(--brand,#2383e6);outline-offset:2px}
+
+.stat-dialog{max-width:640px;width:calc(100vw - 32px)}
+.stat-dialog-body{display:grid;gap:14px;padding:16px 20px 20px}
+.stat-dialog-headline{display:grid;gap:2px}
+.stat-dialog-headline>strong{font-size:1.6rem;line-height:1.1}
+
+/* Mellemregningen. Summen staar med en streg over, som et regnestykke. */
+.stat-dialog-parts{display:grid;gap:4px}
+.stat-part{display:flex;justify-content:space-between;gap:12px;padding:3px 0}
+.stat-part-sum{border-top:1px solid var(--border,#d8dee9);margin-top:2px;padding-top:6px;font-weight:650}
+.stat-part-mismatch{margin:6px 0 0;color:var(--danger);font-size:.84em}
+
+/* Raekkerne bag tallet. En raekke, der kan aabnes, ser ud som en raekke - ikke
+   som en knap - men svarer paa baade mus og tastatur. */
+.stat-dialog-rows{display:grid;gap:0;max-height:46vh;overflow:auto;padding-right:4px}
+.stat-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;width:100%;padding:9px 4px;border:0;border-bottom:1px solid var(--border,#d8dee9);border-radius:0;background:none;color:inherit;font:inherit;text-align:left;box-shadow:none}
+.stat-row:last-child{border-bottom:0}
+.stat-row-open{cursor:pointer}
+.stat-row-open:hover,.stat-row-open:focus-visible{background:color-mix(in srgb,var(--brand,#2383e6) 8%,transparent)}
+.stat-row-name{display:grid;gap:1px;min-width:0}
+.stat-row-name>small{color:var(--muted)}
+.stat-row-value{white-space:nowrap;font-variant-numeric:tabular-nums}
+/*
+ * Temaet maler hver knap blaa, og et kort er en knap.
+ *
+ * To regler goer det: en lang med en undtagelsesliste, som .stat og .stat-row
+ * nu staar paa, og "html[data-ltc-theme=dark] button" helt uden liste. Den
+ * sidste er mere specifik end "button.stat", saa kortene blev blaa alligevel.
+ * Derfor staar fladen her, hvor den er specifik nok til at vinde over begge -
+ * et tal, man kan klikke paa, skal se ud som det kort, det var.
+ */
+html[data-ltc-theme="dark"] button.stat,
+html[data-ltc-theme="light"] button.stat{
+  background:var(--surface);color:inherit;border:1px solid var(--border);box-shadow:none;
+}
+html[data-ltc-theme="dark"] button.stat:hover,
+html[data-ltc-theme="light"] button.stat:hover,
+html[data-ltc-theme="dark"] button.stat:focus-visible,
+html[data-ltc-theme="light"] button.stat:focus-visible{filter:none}
+html[data-ltc-theme="dark"] button.stat-row,
+html[data-ltc-theme="light"] button.stat-row{
+  background:none;color:inherit;border:0;border-bottom:1px solid var(--border);border-radius:0;box-shadow:none;
+}
+html[data-ltc-theme="dark"] button.stat-row:hover,
+html[data-ltc-theme="light"] button.stat-row:hover,
+html[data-ltc-theme="dark"] button.stat-row:focus-visible,
+html[data-ltc-theme="light"] button.stat-row:focus-visible{
+  filter:none;background:color-mix(in srgb,var(--brand,#2383e6) 10%,transparent);
+}
+html[data-ltc-theme="dark"] button.stat-row:last-child,
+html[data-ltc-theme="light"] button.stat-row:last-child{border-bottom:0}
+
+/* Hovedsidens KPI-kort kan ogsaa slaas op. Formen roeres ikke - kun en haand
+   paa musen og et svagt loeft, saa det kan ses, at der er noget bag. */
+.kpi-card[data-stat-index]{cursor:pointer;transition:transform .08s ease,box-shadow .08s ease}
+.kpi-card[data-stat-index]:hover{transform:translateY(-1px);box-shadow:0 2px 12px rgba(0,0,0,.18)}
+.kpi-card[data-stat-index]:focus-visible{outline:2px solid var(--brand,#2383e6);outline-offset:2px}
+.kpi-card[data-stat-index] .kpi-drag-handle{cursor:grab}
+
+
 /* Valgfrie datofelter faar en Ryd-knap ved siden af. Knappen vises kun naar
    der staar noget i feltet. Etiketten bliver et gitter, saa knappen staar ved
    siden af feltet og ikke under det. */

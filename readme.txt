@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.67
+Stable tag: 1.37.71
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -154,6 +154,42 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.71 =
+* The twelve key figures on Overview can now be clicked too. The cards keep
+  their shape, the order can still be dragged, and a click on the drag handle
+  opens nothing. Overview deliberately does not load the large lists, so the
+  rows are fetched on the click and the dialog opens straight away.
+* Where a card carries an amount, the rows are added up and compared with the
+  figure. If they disagree, the dialog says so instead of looking right.
+* The summary cards on Enquiries, Jobs and Invoices can now be clicked, as
+  Customers could in the previous version. Each card opens a dialog with the
+  population, the arithmetic and the rows behind it, and a row opens its own
+  record.
+* Each card now states what it was counted over. On Jobs the four status
+  counts cover every job while Invoiced and Expected follow the filter and
+  search on screen - two populations in the same row of cards. That was not
+  written anywhere before.
+* On Invoices the counts come from the server and the amounts from the whole
+  invoice book, a customer kept out of the figures included. That is why
+  Invoices and Customers show different amounts, and every single invoice can
+  now be pointed at in the dialog.
+* The "Credit notes" card has been removed from Invoices. "Credited" says the
+  same thing about the same correction. The status filter still offers both,
+  where they are two different lists.
+* A clickable card, and the rows inside a dialog, were drawn as action
+  buttons. They now use the card surface.
+
+= 1.37.68 =
+* The summary cards on Customers can be clicked. Each one opens a dialog that
+  says what the figure is made of: the population it was counted over, how the
+  amount is composed, and the rows behind it. A row opens its own record.
+* "Total customer value" now shows its own arithmetic - invoiced plus job
+  budget plus estimate - and says so out loud if the parts do not add up.
+* "Customers" counts every contact while the money cards count only those in
+  the figures. That difference was always there but could not be seen. The
+  population is now stated on each card.
+* The four other overviews follow.
 
 = 1.37.67 =
 * A job is now marked when its deadline is within a day, not only once it has
