@@ -289,7 +289,7 @@ final class LeadRepository {
 		$contactPublicId = sanitize_text_field( (string) ( $data['contact_public_id'] ?? '' ) );
 		$confirmed       = ! empty( $data['confirm_existing_customer'] );
 		if ( $isManualEntry && ! $confirmed && $contactPublicId === '' ) {
-			$existingCustomer = $this->contacts->findExistingCustomerByContact( (array) ( $data['contact'] ?? array() ) );
+			$existingCustomer = $this->contacts->findExistingContactForEnquiry( (array) ( $data['contact'] ?? array() ) );
 			if ( $existingCustomer !== null ) {
 				/*
 				 * De fire vaerdier er data om den dublet, der blev fundet - kunde-id,
@@ -307,7 +307,8 @@ final class LeadRepository {
 					$existingCustomer['public_id'],
 					$existingCustomer['name'],
 					$existingCustomer['matched_field'],
-					$existingCustomer['matched_value']
+					$existingCustomer['matched_value'],
+					(string) ( $existingCustomer['kind'] ?? 'customer' )
 				);
 				// phpcs:enable WordPress.Security.EscapeOutput.ExceptionNotEscaped
 			}

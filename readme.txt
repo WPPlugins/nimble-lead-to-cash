@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.71
+Stable tag: 1.37.72
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -154,6 +154,18 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.72 =
+* The duplicate warning on a hand-entered enquiry now also covers a contact who
+  is not a customer yet. It only looked for an established customer before, so
+  two identical enquiries on the same prospect could go in a day apart with
+  nobody asked - and the duplicate only surfaced when the won enquiries were
+  counted and the name appeared twice.
+* The warning now says what it found. A contact with an enquiry under way is not
+  "already a customer", and a message that does not fit gets clicked past
+  unread.
+* A contact whose enquiries are all lost or not relevant still raises no warning.
+  That is new work, and a confirmation you always see catches nothing.
 
 = 1.37.71 =
 * The twelve key figures on Overview can now be clicked too. The cards keep

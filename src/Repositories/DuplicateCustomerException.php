@@ -25,8 +25,8 @@ final class DuplicateCustomerException extends RuntimeException {
 	 * konstruktor siger det, som det er, og efterlader ikke en advarsel, nogen
 	 * skal tage stilling til hver gang.
 	 */
-	public static function forContact( string $publicId, string $name, string $matchedField = '', string $matchedValue = '' ): self {
-		return new self( $publicId, $name, $matchedField, $matchedValue );
+	public static function forContact( string $publicId, string $name, string $matchedField = '', string $matchedValue = '', string $kind = 'customer' ): self {
+		return new self( $publicId, $name, $matchedField, $matchedValue, $kind );
 	}
 
 	public function __construct(
@@ -35,7 +35,15 @@ final class DuplicateCustomerException extends RuntimeException {
 		/** 'email' or 'phone' - which detail matched, so the operator can see why. */
 		public readonly string $matchedField = '',
 		/** The value that matched, echoed back so a false positive is obvious. */
-		public readonly string $matchedValue = ''
+		public readonly string $matchedValue = '',
+		/**
+		 * 'customer' when the contact is an established customer, 'open_enquiry'
+		 * when it is a contact with an enquiry still in progress. The wording the
+		 * operator is shown differs: one says "is already a customer", the other
+		 * "already has an enquiry under way", and telling a prospect they are a
+		 * customer is how a warning stops being read.
+		 */
+		public readonly string $kind = 'customer'
 	) {
 		parent::__construct( 'A customer with this contact information already exists.' );
 	}

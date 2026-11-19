@@ -1,3 +1,15 @@
+= 1.37.72 =
+* Dublet-advarslen ved en håndoprettet henvendelse dækker nu også en kontakt,
+  der endnu ikke er kunde. Før kiggede den kun efter en etableret kunde, så to
+  ens henvendelser på den samme prospect kunne gå ind med et døgns mellemrum,
+  uden at nogen blev spurgt — og først når de vundne blev talt op, stod navnet
+  to gange.
+* Advarslen siger nu, hvad den har fundet. En kontakt med en henvendelse i gang
+  er ikke "allerede kunde", og en besked, der ikke passer, bliver klikket væk
+  uden at blive læst.
+* En kontakt, hvor alle henvendelser er tabt eller afvist, giver fortsat ingen
+  advarsel. Der er en ny sag, og en bekræftelse, man altid ser, fanger ingenting.
+
 = 1.37.71 =
 * Hovedsidens tolv nøgletal kan nu også klikkes. Kortene beholder deres form,
   rækkefølgen kan trækkes som før, og et klik på trækhåndtaget åbner

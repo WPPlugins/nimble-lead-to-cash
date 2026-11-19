@@ -132,6 +132,7 @@ final class LeadController {
 					'customer_name'       => $exception->customerName,
 					'matched_field'       => $exception->matchedField,
 					'matched_value'       => $exception->matchedValue,
+					'match_kind'          => $exception->kind,
 				)
 			);
 		} catch ( Throwable $exception ) {

@@ -12,6 +12,7 @@ use NimblePlugins\LeadToCash\Services\FiguresScope;
 use NimblePlugins\LeadToCash\Services\PhoneIndex;
 use NimblePlugins\LeadToCash\Auth\AccessScope;
 use NimblePlugins\LeadToCash\Services\ContactPii;
+use NimblePlugins\LeadToCash\Services\DuplicateContactPolicy;
 use NimblePlugins\LeadToCash\Services\Crypto;
 use NimblePlugins\LeadToCash\Services\OpenBalances;
 use NimblePlugins\LeadToCash\Services\UninvoicedValue;
@@ -146,6 +147,82 @@ final class ContactRepository {
 				'name'          => ContactPii::displayName( $pii ),
 				'matched_field' => $field,
 				'matched_value' => trim( $value ),
+			);
+		}
+
+		return null;
+	}
+
+	/**
+	 * Det samme opslag, men for en henvendelse der oprettes i hånden.
+	 *
+	 * findExistingCustomerByContact() ser kun efter en etableret kunde. Det
+	 * lod en prospect med en henvendelse i gang slippe igennem, og det er
+	 * netop dér dubletten opstår: to ens henvendelser med et døgn imellem.
+	 *
+	 * Her matches derfor på enhver kontakt, og DuplicateContactPolicy
+	 * afgør bagefter, om der er noget at standse op ved. Giver den null,
+	 * er kontakten kendt men uden noget i gang - en ny sag på en gammel
+	 * bekendt - og så skal der ikke spørges.
+	 *
+	 * @param array<string,mixed> $data
+	 * @return array{public_id:string,name:string,matched_field:string,matched_value:string,kind:string}|null
+	 */
+	public function findExistingContactForEnquiry( array $data ): ?array {
+		global $wpdb;
+		$table = $wpdb->prefix . 'nimble_ltc_contacts';
+		$leads = $wpdb->prefix . 'nimble_ltc_leads';
+
+		$candidates = array(
+			'email' => array( 'email_bidx', (string) ( $data['email'] ?? '' ) ),
+			'phone' => array( 'phone_bidx', (string) ( $data['phone'] ?? $data['Phone'] ?? '' ) ),
+		);
+
+		foreach ( $candidates as $field => $candidate ) {
+			[ $column, $value ] = $candidate;
+			$indexes = 'phone' === $field
+				? PhoneIndex::candidates( $this->crypto, $value, $this->companyCountry() )
+				: array_filter( array( $this->crypto->blindIndex( $value, $field ) ) );
+			if ( array() === $indexes ) {
+				continue;
+			}
+
+			$placeholders = implode( ',', array_fill( 0, count( $indexes ), '%s' ) );
+			/*
+			 * En kunde foretrækkes frem for en prospect, når både en af hver
+			 * matcher - samme rækkefølge som findOrCreate(), så advarslen
+			 * peger på den samme kontakt, henvendelsen ender på.
+			 */
+			$sql = 'SELECT id, public_id, status, pii_cipher FROM %i WHERE company_id = 1 AND ' . $column . ' IN (' . $placeholders . ')' . AccessScope::clauseFor( 'contacts' ) . " ORDER BY CASE WHEN status = 'customer' THEN 0 ELSE 1 END, id ASC LIMIT 1";
+			// The column name is one of the two fixed blind-index columns above.
+			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter,WordPress.DB.PreparedSQL.NotPrepared
+			$row = $wpdb->get_row( $wpdb->prepare( $sql, ...array_merge( array( $table ), array_values( $indexes ) ) ), ARRAY_A );
+			if ( ! is_array( $row ) || (string) ( $row['public_id'] ?? '' ) === '' ) {
+				continue;
+			}
+
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix; the id is bound.
+			$statuses = $wpdb->get_col(
+				$wpdb->prepare(
+					"SELECT status FROM {$leads} WHERE company_id = 1 AND contact_id = %d AND archived_at IS NULL" . AccessScope::clauseFor( 'leads' ),
+					(int) $row['id']
+				)
+			);
+			$kind = DuplicateContactPolicy::kindFor(
+				(string) ( $row['status'] ?? '' ),
+				array_map( 'strval', is_array( $statuses ) ? $statuses : array() )
+			);
+			if ( $kind === null ) {
+				continue;
+			}
+
+			$pii = $this->crypto->decryptArray( (string) $row['pii_cipher'] );
+			return array(
+				'public_id'     => (string) $row['public_id'],
+				'name'          => ContactPii::displayName( $pii ),
+				'matched_field' => $field,
+				'matched_value' => trim( $value ),
+				'kind'          => $kind,
 			);
 		}
 

@@ -9456,27 +9456,45 @@ function resetCreateLeadActions() {
 // browser's confirm() only has room for two answers - so "create anyway" used
 // to be the only way forward even when the match was plainly wrong.
 // ---------------------------------------------------------------------------
+/*
+ * Advarslen gaelder nu to slags kendte kontakter, og de skal ikke have den
+ * samme saetning.
+ *
+ * En etableret kunde er én ting. En prospect med en henvendelse i gang er en
+ * anden - og faar man at vide, at vedkommende "allerede er kunde", passer det
+ * ikke, og saa er det den slags besked man klikker forbi uden at laese. Netop
+ * dét var hullet: to ens henvendelser paa den samme prospect gik igennem
+ * uden at nogen blev spurgt.
+ */
+function duplicateIsOpenEnquiry(data) {
+  return String(data?.match_kind || "customer") === "open_enquiry";
+}
+
 function duplicateMatchSentence(data) {
   const name = String(data?.customer_name || "").trim();
   const field = String(data?.matched_field || "");
   const value = String(data?.matched_value || "").trim();
-  const who = name || localeText("An existing customer", "En eksisterende kunde");
-  if (field === "phone" && value) {
-    return localeText(
-      `${who} is already a customer with the phone number ${value}.`,
-      `${who} er allerede kunde med telefonnummeret ${value}.`,
-    );
-  }
-  if (field === "email" && value) {
-    return localeText(
-      `${who} is already a customer with the email address ${value}.`,
-      `${who} er allerede kunde med e-mailadressen ${value}.`,
-    );
-  }
-  return localeText(
-    `${who} is already a customer with this email address or phone number.`,
-    `${who} er allerede kunde med denne e-mailadresse eller dette telefonnummer.`,
-  );
+  const aaben = duplicateIsOpenEnquiry(data);
+  const who =
+    name ||
+    (aaben
+      ? localeText("An existing contact", "En eksisterende kontakt")
+      : localeText("An existing customer", "En eksisterende kunde"));
+  const detalje =
+    field === "phone" && value
+      ? localeText(`the phone number ${value}`, `telefonnummeret ${value}`)
+      : field === "email" && value
+        ? localeText(`the email address ${value}`, `e-mailadressen ${value}`)
+        : localeText(
+            "this email address or phone number",
+            "denne e-mailadresse eller dette telefonnummer",
+          );
+  return aaben
+    ? localeText(
+        `${who} already has an enquiry under way with ${detalje}.`,
+        `${who} har allerede en henvendelse i gang med ${detalje}.`,
+      )
+    : localeText(`${who} is already a customer with ${detalje}.`, `${who} er allerede kunde med ${detalje}.`);
 }
 
 /** @returns {Promise<"separate"|"existing"|"cancel">} */
@@ -9487,8 +9505,53 @@ function askDuplicateCustomer(data) {
     return Promise.resolve(window.confirm(duplicateMatchSentence(data)) ? "separate" : "cancel");
   }
   message.textContent = duplicateMatchSentence(data);
+  /*
+   * Overskrift og knapper siger "kunde". Er fundet en prospect, er det
+   * forkert, og en forkert besked bliver ikke laest. Teksten saettes derfor
+   * her frem for i skabelonen - oversaettelseslaget rører ikke ved en
+   * streng, det ikke har en noegle til.
+   */
+  const aabenSag = duplicateIsOpenEnquiry(data);
+  const overskrift = dialog.querySelector(".dialog-header h2");
+  if (overskrift) {
+    overskrift.textContent = aabenSag
+      ? localeText("This contact may already exist", "Kontakten findes måske allerede")
+      : localeText("This customer may already exist", "Kunden findes måske allerede");
+  }
+  const separat = $("#duplicate-create-separate");
+  if (separat) {
+    separat.textContent = aabenSag
+      ? localeText("Create a separate contact", "Opret en separat kontakt")
+      : localeText("Create a separate customer", "Opret en separat kunde");
+  }
+  /*
+   * Maerkatet og forklaringen siger ogsaa "kunde". Lader man to af dem staa,
+   * har man rettet overskriften og efterladt resten - og en besked, der
+   * halvt passer, er stadig en besked man klikker forbi.
+   */
+  const maerkat = dialog.querySelector(".dialog-header .eyebrow");
+  if (maerkat) {
+    maerkat.textContent = aabenSag ? localeText("Contact", "Kontakt") : localeText("Customer", "Kunde");
+  }
+  const forklaring = dialog.querySelector(".dialog-body .muted");
+  if (forklaring) {
+    forklaring.textContent = aabenSag
+      ? localeText(
+          "Check that detail before you continue. If it does not belong to the person you are entering, the match is wrong and a separate contact is the right answer.",
+          "Tjek den oplysning, før du går videre. Hører den ikke til den person, du er ved at oprette, er fundet forkert, og en separat kontakt er det rigtige valg.",
+        )
+      : localeText(
+          "Check that detail before you continue. If it does not belong to the person you are entering, the match is wrong and a separate customer is the right answer.",
+          "Tjek den oplysning, før du går videre. Hører den ikke til den person, du er ved at oprette, er fundet forkert, og en separat kunde er det rigtige valg.",
+        );
+  }
   const openExisting = $("#duplicate-open-existing");
   if (openExisting) openExisting.hidden = !data?.customer_public_id;
+  if (openExisting) {
+    openExisting.textContent = aabenSag
+      ? localeText("Open the existing contact", "Åbn den eksisterende kontakt")
+      : localeText("Open the existing customer", "Åbn den eksisterende kunde");
+  }
 
   return new Promise((resolve) => {
     let settled = false;
