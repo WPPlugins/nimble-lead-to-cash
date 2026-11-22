@@ -11027,7 +11027,49 @@ $("#add-job-note").addEventListener("click", async () => {
   renderJobTimeline(activeJob.timeline || []);
 });
 
-$("#job-add-visit").addEventListener("click", () => openJobVisitDialog(null));
+/*
+ * Tilfoej tilsyn paa en opgave, der ikke er gemt endnu.
+ *
+ * Et tilsyn hoerer til en opgave, der findes: API-stien er
+ * /jobs/{id}/visits. Paa en ny opgave var activeJob tom, og
+ * openJobVisitDialog() returnerede paa stedet - uden en fejl, uden en
+ * besked. Knappen saa doed ud, og det var den i praksis ogsaa.
+ *
+ * Faktura-knappen i den samme dialog loeste det for laenge siden ved at
+ * gemme opgaven foerst. Her gaar vi den samme vej, saa de to knapper ved
+ * siden af hinanden opfoerer sig ens.
+ */
+$("#job-add-visit").addEventListener("click", async (event) => {
+  if (activeJob) {
+    openJobVisitDialog(null);
+    return;
+  }
+  const form = $("#job-form");
+  const button = event.currentTarget;
+  const error = $("#job-error");
+  error.hidden = true;
+  if (!form.reportValidity()) return;
+  if (!confirmJobLinks(form)) return;
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = localeText("Saving…", "Gemmer…");
+  try {
+    activeJob = await saveJobRecord("/jobs", "POST", jobPayload(form));
+    form.dataset.mode = "edit";
+    form.dataset.jobId = String(activeJob.public_id || "");
+    form.dataset.jobUpdatedAt = String(activeJob.updated_at || "");
+    form.elements.public_id.value = activeJob.public_id;
+    $("#job-dialog-title").textContent = `${activeJob.job_number} · ${activeJob.title}`;
+    await loadJobs();
+    openJobVisitDialog(null);
+  } catch (exception) {
+    error.textContent = exception.message;
+    error.hidden = false;
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+});
 $("#job-visit-list").addEventListener("click", (event) => {
   const button = event.target.closest("[data-visit-id]");
   if (!button) return;

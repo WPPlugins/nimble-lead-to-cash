@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.72
+Stable tag: 1.37.74
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -154,6 +154,16 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.74 =
+* "Add inspection" did nothing on a job that had not been saved yet. An
+  inspection belongs to a job that exists, so the button hit an early return
+  with no error and no message, and looked dead. It now saves the job first
+  and opens the inspection afterwards, exactly as "Create invoice" in the
+  same dialog has always done.
+* The inspection dialog had no side padding — the fields sat flush against
+  the edge — and was 1180px wide for seven fields. It now has padding and a
+  width that fits what is in it.
 
 = 1.37.72 =
 * The duplicate warning on a hand-entered enquiry now also covers a contact who

@@ -1,3 +1,13 @@
+= 1.37.74 =
+* "Tilføj tilsyn" gjorde ingenting på en opgave, der ikke var gemt endnu.
+  Et tilsyn hører til en opgave, der findes, så knappen ramte en tom retur —
+  uden fejl og uden besked, så den så død ud. Den gemmer nu opgaven først og
+  åbner tilsynet bagefter, præcis som "Opret faktura" i samme dialog har
+  gjort hele tiden.
+* Tilsynsdialogen havde ingen luft i siderne — felterne lå helt ude i
+  kanten — og var 1180px bred til syv felter. Den har nu polstring og en
+  bredde, der passer til indholdet.
+
 = 1.37.72 =
 * Dublet-advarslen ved en håndoprettet henvendelse dækker nu også en kontakt,
   der endnu ikke er kunde. Før kiggede den kun efter en etableret kunde, så to

@@ -2016,6 +2016,17 @@ html[data-ltc-theme="light"] .record-dialog>form>footer{background:var(--surface
 .record-dialog .dialog-body{padding:0}
 
 /*
+ * [NBS 22-11-2026] Tilsynsdialogen staar alene.
+ *
+ * Reglen ovenfor nulstiller polstringen, fordi de store record-dialoger
+ * laegger den i deres egne .detail-layout-sektioner. Tilsynsdialogen har
+ * ingen saadanne sektioner - den er en almindelig formular - saa felterne
+ * laa helt ude i kanten. Og 1180px er bredt til syv felter.
+ */
+#job-visit-dialog{width:min(720px,calc(100% - 32px))}
+#job-visit-dialog .dialog-body{padding:16px 20px 20px}
+
+/*
  * The one place the private customer and the company customer acknowledge each
  * other: in the card's own header, on the same line as the name. A signpost,
  * not an action, so it is gold - a colour nothing else in the product uses and
