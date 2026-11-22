@@ -1,3 +1,14 @@
+= 1.37.76 =
+* Hovedsiden viser nu "Vundet værdi denne måned" i stedet for
+  "Fakturakladder". Tallet er rapportens egen beregning — samme traperække:
+  faktura, ellers tilbud, ellers opgavebudget, ellers estimat — hentet fra ét
+  sted, så Hovedsiden og Rapporter ikke kan komme til at sige hvert sit beløb
+  under det samme ord.
+* Kortet kan klikkes og viser hver vundet henvendelse med det beløb, den
+  bidrager med, og hvor beløbet kommer fra — faktura, tilbud, opgavebudget
+  eller estimat. Rækkerne lægges sammen og holdes op mod totalen, så de ikke
+  kan være uenige. En række åbner sin egen henvendelse.
+
 = 1.37.74 =
 * "Tilføj tilsyn" gjorde ingenting på en opgave, der ikke var gemt endnu.
   Et tilsyn hører til en opgave, der findes, så knappen ramte en tom retur —

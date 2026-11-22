@@ -9,6 +9,7 @@ namespace NimblePlugins\LeadToCash\REST;
 // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The only interpolated fragments are access-scope clauses built from integers: every value passes intval() and a >0 filter in AccessScope::sqlIn() and FiguresScope::clause(), and every column and alias is a literal at the call site. Values from a request are always bound with placeholders. See the invariant documented on those two methods.
 // phpcs:disable PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Same invariant: the interpolated fragments are integer-only access-scope clauses and table names from $wpdb->prefix, while every request value is bound. The placeholder counts are miscounted because the WHERE clause is assembled before prepare() sees it; the placeholders and their arguments are built together in the same function.
 use NimblePlugins\LeadToCash\Repositories\LeadRepository;
+use NimblePlugins\LeadToCash\Repositories\ReportRepository;
 use NimblePlugins\LeadToCash\Services\FiguresScope;
 use NimblePlugins\LeadToCash\Auth\AccessScope;
 use NimblePlugins\LeadToCash\Auth\SessionService;
@@ -257,6 +258,18 @@ final class DashboardController {
 				),
 				'outstanding_total_minor'    => (int) ( $invoiceMetrics['outstanding_minor'] ?? 0 ),
 				'outstanding_subtotal_minor' => (int) ( $invoiceMetrics['outstanding_subtotal_minor'] ?? 0 ),
+				/*
+				 * Vundet vaerdi i indevaerende maaned.
+				 *
+				 * Tallet hentes fra rapportens egen beregning frem for at blive
+				 * regnet igen her. To beregninger af det samme driver fra
+				 * hinanden, og saa staar Hovedsiden og Rapporter med hvert sit
+				 * beloeb under det samme ord.
+				 */
+				'won_value_this_month'    => ( new ReportRepository( new Crypto() ) )->wonValueForPeriod(
+					substr( $monthStart, 0, 10 ),
+					gmdate( 'Y-m-d', strtotime( $nextMonth . ' -1 day' ) )
+				),
 				'paid_this_month'         => array(
 					'count'          => (int) ( $invoiceMetrics['paid_month_count'] ?? 0 ),
 					'total_minor'    => (int) ( $invoiceMetrics['paid_month_minor'] ?? 0 ),

@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.74
+Stable tag: 1.37.76
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -154,6 +154,17 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.76 =
+* Overview now shows "Won value this month" in place of "Invoice drafts". The
+  figure comes from the report's own calculation — the same ladder: invoice,
+  else quote, else job budget, else estimate — read from one place, so
+  Overview and Reports cannot end up stating different amounts under the same
+  word.
+* The card can be clicked and shows each won enquiry with the amount it
+  contributes and where that amount comes from — invoice, quote, job budget
+  or estimate. The rows are added up and checked against the total, so they
+  cannot disagree. A row opens its own enquiry.
 
 = 1.37.74 =
 * "Add inspection" did nothing on a job that had not been saved yet. An

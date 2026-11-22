@@ -3151,6 +3151,7 @@ function homeKpiDetail(id, item) {
   const overdueInv = dashboardData.overdue_invoices || {};
   const paidMonth = dashboardData.paid_this_month || {};
   const bookedMonth = dashboardData.booked_this_month || {};
+  const wonMonth = dashboardData.won_value_this_month || {};
 
   switch (id) {
     case "new_leads":
@@ -3224,11 +3225,53 @@ function homeKpiDetail(id, item) {
         (i) => String(i.status || "") === "paid" && homeIMaaneden(i.paid_at, p),
         localeText("Nothing is paid this month.", "Der er ikke betalt noget denne måned."),
       );
-    case "invoice_drafts":
-      return fakturaTael(
-        (i) => String(i.status || "") === "draft",
-        localeText("There is no draft.", "Der er ingen kladde."),
-      );
+    case "won_value_month": {
+      /*
+       * Tallet er regnet faerdigt paa serveren, og vaerdien pr. henvendelse
+       * foelger ikke med. Den opdeling hoerer hjemme i Rapporter, hvor hele
+       * traperaekken staar - saa her siges reglen og populationen, og der
+       * loves ikke en liste, der ikke findes.
+       */
+      const antal = Number(wonMonth.won_count || 0);
+      /*
+       * Hver henvendelse med det beloeb, den bidrager med, og hvor beloebet
+       * kommer fra. Serveren har allerede regnet dem ud - her laegges intet
+       * sammen, saa raekkerne og totalen kan ikke komme til at vaere uenige.
+       */
+      const kilde = {
+        invoice: localeText("invoiced", "faktureret"),
+        quote: localeText("quote", "tilbud"),
+        job: localeText("job budget", "opgavebudget"),
+        estimate: localeText("estimate", "estimat"),
+      };
+      const raekker = (wonMonth.leads || []).map((l) => ({
+        label: l.customer || localeText("Unknown", "Ukendt"),
+        meta: [l.subject, kilde[l.tier] || l.tier].filter(Boolean).join(" · "),
+        value: formatMoney(Number(l.ex_vat_minor || 0)),
+        minor: Number(l.ex_vat_minor || 0),
+        open: () => void openLead(l.public_id),
+      }));
+      return {
+        eyebrow: localeText("Overview", "Oversigt"),
+        label: item.label,
+        value: String(item.value),
+        note:
+          localeText(
+            `Won this month: ${antal} ${antal === 1 ? "enquiry" : "enquiries"}. `,
+            `Vundet denne måned: ${antal} ${antal === 1 ? "henvendelse" : "henvendelser"}. `,
+          ) +
+          localeText(
+            "The value follows the invoice, else the quote, else the job budget, else the estimate",
+            "Værdien følger fakturaen, ellers tilbuddet, ellers opgavebudgettet, ellers estimatet",
+          ),
+        totalMinor: Number(wonMonth.ex_vat_minor || 0),
+        rows: raekker,
+        emptyText: localeText(
+          "Nothing has been won this month.",
+          "Der er ikke vundet noget denne måned.",
+        ),
+      };
+    }
     case "booked_month":
       return fakturaBeloeb(
         bookedMonth.subtotal_minor ?? bookedMonth.total_minor ?? 0,
@@ -3257,6 +3300,12 @@ function renderHomeDashboard() {
   const paidMonth = dashboardData.paid_this_month || {};
   const bookedMonth = dashboardData.booked_this_month || {};
   const counts = dashboardData.counts || {};
+  /*
+   * Vundet vaerdi denne maaned kommer faerdigregnet fra serveren, fra
+   * rapportens egen beregning. Her laegges intet sammen - saa kan de to
+   * skaerme ikke komme til at sige hvert sit.
+   */
+  const wonMonth = dashboardData.won_value_this_month || {};
 
   const kpiDefinitions = {
     new_leads: {
@@ -3313,10 +3362,14 @@ function renderHomeDashboard() {
       value: formatMoney(paidMonth.subtotal_minor ?? paidMonth.total_minor ?? 0),
       detail: `${Number(paidMonth.count || 0)} ${Number(paidMonth.count || 0) === 1 ? localeText("invoice", "faktura") : localeText("invoices", "fakturaer")}`,
     },
-    invoice_drafts: {
-      label: "Invoice drafts",
-      value: Number(invoice.draft || 0),
-      detail: "Not finalised",
+    won_value_month: {
+      label: localeText("Won value this month (excl. VAT)", "Vundet værdi denne måned (ekskl. moms)"),
+      value: formatMoney(wonMonth.ex_vat_minor ?? 0),
+      detail: `${Number(wonMonth.won_count || 0)} ${
+        Number(wonMonth.won_count || 0) === 1
+          ? localeText("won enquiry", "vundet henvendelse")
+          : localeText("won enquiries", "vundne henvendelser")
+      }`,
     },
     booked_month: {
       label: localeText("Invoiced this month (excl. VAT)", "Faktureret denne måned (ekskl. moms)"),

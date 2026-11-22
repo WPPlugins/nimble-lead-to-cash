@@ -8,6 +8,7 @@ use NimblePlugins\LeadToCash\Services\FiguresScope;
 use NimblePlugins\LeadToCash\Services\LeadAttribution;
 use NimblePlugins\LeadToCash\Services\SalesScope;
 use NimblePlugins\LeadToCash\Services\UninvoicedValue;
+use NimblePlugins\LeadToCash\Services\ContactPii;
 use NimblePlugins\LeadToCash\Services\CompanySettings;
 use NimblePlugins\LeadToCash\Services\CreditedInvoices;
 use NimblePlugins\LeadToCash\Services\Crypto;
@@ -252,6 +253,90 @@ final class ReportRepository {
 		return is_array( $details ) ? max( 0, (int) ( $details['estimated_value_minor'] ?? 0 ) ) : 0;
 	}
 
+	/**
+	 * Vundet vaerdi for en periode, uden resten af rapporten.
+	 *
+	 * Hovedsiden skal vise det samme tal som Rapporter for den samme maaned.
+	 * Regnede man det ud hvert sit sted, ville de to tal drive fra hinanden -
+	 * og det er netop den slags, der lod det samme ord staa med to forskellige
+	 * beloeb paa to skaerme. Derfor én beregning med to laesere.
+	 *
+	 * Vaerdien foelger den samme traperaekke som rapporten: faktura, dernaest
+	 * tilbud, dernaest opgavebudget, dernaest estimat paa henvendelsen.
+	 *
+	 * @return array{ex_vat_minor:int,total_minor:int,won_count:int}
+	 */
+	public function wonValueForPeriod( string $from, string $to ): array {
+		$from  = $this->date( $from, gmdate( 'Y-m-01' ) );
+		$to    = $this->date( $to, gmdate( 'Y-m-d' ) );
+		$value = $this->wonLeadValue(
+			$from . ' 00:00:00',
+			$to . ' 23:59:59',
+			( new CreditedInvoices( $this->crypto ) )->sqlExclusion()
+		);
+		return array(
+			'ex_vat_minor' => (int) ( $value['won_value_total_ex_vat_minor'] ?? 0 ),
+			'total_minor'  => (int) ( $value['won_value_total_minor'] ?? 0 ),
+			'won_count'    => (int) ( $value['won_count'] ?? 0 ),
+			'leads'        => $this->wonValueLeadRows( $value['won_value_per_lead'] ?? array() ),
+		);
+	}
+
+	/**
+	 * Henvendelserne bag beloebet, stoerst foerst.
+	 *
+	 * Et tal, man ikke kan se bagsiden af, kan ikke efterproeves - og en
+	 * henvisning til et andet skaermbillede er ikke en udspecificering. Her
+	 * gives hver henvendelse med det beloeb, den bidrager med, og hvor
+	 * beloebet kommer fra, saa raekkerne kan laegges sammen i haanden.
+	 *
+	 * Vaerdierne er dem beregningen allerede naaede frem til; der regnes intet
+	 * om.
+	 *
+	 * @param array<int,array{ex_vat_minor:int,tier:string}> $perLead
+	 * @return list<array{public_id:string,customer:string,subject:string,ex_vat_minor:int,tier:string}>
+	 */
+	private function wonValueLeadRows( array $perLead ): array {
+		global $wpdb;
+		$ids = array_values( array_filter( array_map( 'intval', array_keys( $perLead ) ), static fn ( int $id ): bool => $id > 0 ) );
+		if ( $ids === array() ) {
+			return array();
+		}
+		$ph = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
+		// Ids stammer fra beregningen ovenfor og er heltal; alt andet er faste
+		// tabelnavne fra $wpdb->prefix.
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT l.id, l.public_id, l.details_cipher, c.pii_cipher
+				   FROM {$wpdb->prefix}nimble_ltc_leads l
+				   LEFT JOIN {$wpdb->prefix}nimble_ltc_contacts c ON c.id = l.contact_id AND c.company_id = l.company_id
+				  WHERE l.company_id = 1 AND l.id IN ($ph)",
+				...$ids
+			),
+			ARRAY_A
+		) ?: array();
+
+		$leads = array();
+		foreach ( $rows as $row ) {
+			$id = (int) ( $row['id'] ?? 0 );
+			if ( ! isset( $perLead[ $id ] ) ) {
+				continue;
+			}
+			$details = $this->crypto->decryptArray( (string) ( $row['details_cipher'] ?? '' ) );
+			$pii     = $this->crypto->decryptArray( (string) ( $row['pii_cipher'] ?? '' ) );
+			$leads[] = array(
+				'public_id'    => (string) ( $row['public_id'] ?? '' ),
+				'customer'     => ContactPii::displayName( is_array( $pii ) ? $pii : array() ),
+				'subject'      => (string) ( is_array( $details ) ? ( $details['subject'] ?? '' ) : '' ),
+				'ex_vat_minor' => (int) $perLead[ $id ]['ex_vat_minor'],
+				'tier'         => (string) $perLead[ $id ]['tier'],
+			);
+		}
+		usort( $leads, static fn ( array $a, array $b ): int => $b['ex_vat_minor'] <=> $a['ex_vat_minor'] );
+		return $leads;
+	}
+
 	private function wonLeadValue( string $start, string $end, string $notCredited ): array {
 		// $notCredited must already be aliased to the invoice table - see get().
 		global $wpdb;
@@ -456,22 +541,36 @@ final class ReportRepository {
 		 * were grouping.
 		 */
 		$shape = array();
+		/*
+		 * Vaerdien pr. henvendelse gemmes undervejs.
+		 *
+		 * Totalen alene kan ikke efterproeves - det var netop derfor kortet
+		 * paa Hovedsiden maatte henvise til rapporten i stedet for at vise,
+		 * hvad beloebet bestaar af. Her falder tallene alligevel ud af
+		 * traperaekken, saa de samles op frem for at blive lagt sammen og
+		 * glemt. Samme beregning, ingen ny.
+		 */
+		$perLead = array();
 		foreach ( array_keys( $periodLeadIds ) as $leadId ) {
 			if ( isset( $invoicedLeadIds[ $leadId ] ) ) {
 				$wonValueTotal     += (int) $values[ $leadId ];
 				$wonValueTotalIncl += (int) $valuesIncl[ $leadId ];
+				$perLead[ $leadId ] = array( 'ex_vat_minor' => (int) $values[ $leadId ], 'tier' => 'invoice' );
 				$tierCounts['invoice']++;
 			} elseif ( (int) ( $quoted[ $leadId ] ?? 0 ) > 0 ) {
 				$wonValueTotal     += (int) $quoted[ $leadId ];
 				$wonValueTotalIncl += (int) $quotedIncl[ $leadId ];
+				$perLead[ $leadId ] = array( 'ex_vat_minor' => (int) $quoted[ $leadId ], 'tier' => 'quote' );
 				$tierCounts['quote']++;
 			} elseif ( (int) ( $budgeted[ $leadId ] ?? 0 ) > 0 ) {
 				$wonValueTotal     += (int) $budgeted[ $leadId ];
 				$wonValueTotalIncl += $withVat( (int) $budgeted[ $leadId ] );
+				$perLead[ $leadId ] = array( 'ex_vat_minor' => (int) $budgeted[ $leadId ], 'tier' => 'job' );
 				$tierCounts['job']++;
 			} elseif ( (int) ( $leadEstimates[ $leadId ] ?? 0 ) > 0 ) {
 				$wonValueTotal     += (int) $leadEstimates[ $leadId ];
 				$wonValueTotalIncl += $withVat( (int) $leadEstimates[ $leadId ] );
+				$perLead[ $leadId ] = array( 'ex_vat_minor' => (int) $leadEstimates[ $leadId ], 'tier' => 'estimate' );
 				$tierCounts['estimate']++;
 			} else {
 				$tierCounts['none']++;
@@ -592,6 +691,7 @@ final class ReportRepository {
 			'estimated_count'                  => $known['known_count'],
 			'estimated_average_ex_vat_minor'   => $known['average_minor'],
 			'estimated_median_ex_vat_minor'    => $known['median_minor'],
+			'won_value_per_lead'               => $perLead,
 			'won_value_total_ex_vat_minor'     => $wonValueTotal,
 			'won_value_total_minor'            => $wonValueTotalIncl,
 			'won_value_from_invoice_count'     => $tierCounts['invoice'],
