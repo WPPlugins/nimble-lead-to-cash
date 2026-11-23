@@ -2280,3 +2280,6 @@ label.has-date-clear>:not(input):not(.date-clear){grid-column:1 / -1}
 :root{--attention:#599eff}
 .row-attention>td{background:color-mix(in srgb,var(--attention) 10%,transparent)}
 .row-attention>td:first-child{box-shadow:inset 3px 0 0 var(--attention)}
+
+.detail-attribution{margin:-4px 0 10px;line-height:1.5}
+.detail-attribution a{word-break:break-all}

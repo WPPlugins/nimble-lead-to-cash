@@ -7138,6 +7138,70 @@ function renderDuplicateEnquiryNotice(lead) {
   notice.hidden = false;
 }
 
+/*
+ * Hvor henvendelsen kom fra, når noget fortalte det.
+ *
+ * Kilde og medium står allerede i linjen ovenfor. De to her er dem, der
+ * afgør hvilken annonce der betalte for henvendelsen, og de har været gemt
+ * hele tiden uden nogensinde at blive vist: `campaign` i sin egen kolonne,
+ * og hele landingssidens adresse i `source_page`.
+ *
+ * Kampagnefeltet er tomt for Google-trafik, fordi auto-tagging sender
+ * gclid og gad_campaignid - ikke utm_campaign, som sporingen læser. Men
+ * den samme adresse bærer ID'et. Står kampagnen tom, læses det derfor ud
+ * af adressen i stedet, mærket som det det er: et ID fra adressen, ikke et
+ * navn nogen har skrevet.
+ */
+function renderLeadAttribution(lead) {
+  const row = $("#detail-attribution");
+  if (!row) return;
+  const pageRaw = String(lead.source_page || "").trim();
+  let url = null;
+  try {
+    url = pageRaw ? new URL(pageRaw) : null;
+  } catch (exception) {
+    url = null;
+  }
+  /*
+   * Adressen er skrevet af den intake, der oprettede henvendelsen - her af
+   * en formular på et website, andre steder af hvad man nu har koblet på.
+   * Serveren kører den gennem esc_url_raw() og fjerner alt uden for
+   * WordPress' tilladte protokoller, men et link i en admin-flade skal ikke
+   * hvile på, at skrivevejen opførte sig ordentligt. Er det ikke http eller
+   * https, bliver adressen vist som tekst i stedet for som noget, man kan
+   * komme til at klikke på.
+   */
+  const linkable = !!url && (url.protocol === "https:" || url.protocol === "http:");
+  let campaign = String(lead.campaign || "").trim();
+  let fromUrl = false;
+  if (!campaign && url) {
+    campaign = String(
+      url.searchParams.get("utm_campaign") || url.searchParams.get("gad_campaignid") || "",
+    ).trim();
+    fromUrl = campaign !== "";
+  }
+  const parts = [];
+  if (campaign) {
+    const label = fromUrl
+      ? localeText("Campaign (from the address)", "Kampagne (fra adressen)")
+      : localeText("Campaign", "Kampagne");
+    parts.push(`${label}: <strong>${escapeHtml(campaign)}</strong>`);
+  }
+  if (pageRaw) {
+    // Hele adressen er lang og støjende - vært og sti er det, et menneske
+    // kan bruge. Resten er stadig tæt på: den er både link og titeltekst.
+    const shown = url ? `${url.host}${url.pathname}` : pageRaw;
+    const label = localeText("Landing page", "Landingsside");
+    parts.push(
+      linkable
+        ? `${label}: <a href="${escapeHtml(pageRaw)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(pageRaw)}">${escapeHtml(shown)}</a>`
+        : `${label}: <span title="${escapeHtml(pageRaw)}">${escapeHtml(shown)}</span>`,
+    );
+  }
+  row.innerHTML = parts.join(" · ");
+  row.hidden = parts.length === 0;
+}
+
 function fillDetail(lead) {
   activeLead = lead;
   const form = $("#detail-form");
@@ -7157,6 +7221,7 @@ function fillDetail(lead) {
     : `${localeText("created", "oprettet")} ${formatDateTime(lead.created_at)}`;
   $("#detail-meta").textContent =
     `${lead.source || "Manual"}${intakeMedium ? ` · ${intakeMedium}` : ""} · ${whenLabel}`;
+  renderLeadAttribution(lead);
   formValue(form, "public_id", lead.public_id);
   formValue(form, "source", String(lead.source || "manual").toLowerCase());
   formValue(form, "received_at", inputDateTime(lead.intake_received_at || ""));

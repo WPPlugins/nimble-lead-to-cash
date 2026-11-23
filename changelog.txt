@@ -1,3 +1,15 @@
+= 1.37.77 =
+* Henvendelsens kort viser nu, hvor den kom fra: kampagnen og den
+  landingsside, besøget startede på. Begge dele har været gemt hele tiden -
+  kampagnen i sin egen kolonne, hele adressen i henvendelsens detaljer - men
+  de blev aldrig vist nogen steder, og så kunne man ikke se hvilken annonce
+  der betalte for henvendelsen uden at grave i formularloggen.
+* Er kampagnefeltet tomt, læses kampagne-ID'et ud af landingssidens adresse i
+  stedet. Google auto-tagging sender gclid og gad_campaignid, ikke
+  utm_campaign, så for betalt Google-trafik stod feltet tomt, selv om ID'et
+  lå i adressen ved siden af. Linjen siger tydeligt, når ID'et er læst af
+  adressen og ikke er et navn, nogen har skrevet.
+
 = 1.37.76 =
 * Hovedsiden viser nu "Vundet værdi denne måned" i stedet for
   "Fakturakladder". Tallet er rapportens egen beregning — samme traperække:

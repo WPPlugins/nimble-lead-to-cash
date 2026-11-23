@@ -507,6 +507,7 @@ else :
 		<form id="detail-form" class="detail-form" autocomplete="off">
 			<input type="hidden" name="public_id">
 			<div class="section-heading"><h3>Customer and job</h3><span id="detail-meta" class="muted small"></span></div>
+			<p id="detail-attribution" class="detail-attribution muted small" hidden></p>
 			<p id="detail-duplicate-notice" class="detail-duplicate-notice" hidden></p>
 			<p id="lead-existing-customer-warning" class="lead-form-notice" hidden>This contact already exists in your customer register. Check before treating this as a new relationship.</p>
 			<p id="lead-missing-responsible-warning" class="lead-form-notice" hidden>This enquiry has no responsible user yet. Choose one to be able to save.</p>

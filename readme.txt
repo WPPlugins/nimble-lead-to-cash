@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.76
+Stable tag: 1.37.77
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -154,6 +154,18 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.77 =
+* An enquiry's record now shows where it came from: the campaign and the
+  landing page the visit started on. Both have been stored all along - the
+  campaign in its own column, the full address in the enquiry's details - but
+  neither was ever displayed, so there was no way to see which ad paid for an
+  enquiry without digging through the form log.
+* When the campaign field is empty, the campaign id is read from the landing
+  page address instead. Google auto-tagging sends gclid and gad_campaignid,
+  not utm_campaign, so for paid Google traffic the field stayed empty even
+  though the id sat right beside it in the address. The line says plainly when
+  the id was read from the address rather than written by someone.
 
 = 1.37.76 =
 * Overview now shows "Won value this month" in place of "Invoice drafts". The
