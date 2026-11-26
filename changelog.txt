@@ -1,3 +1,16 @@
+= 1.37.89 =
+* **A source must be chosen when an enquiry is created by hand.** "Created
+  manually" said how the enquiry was typed in, not where the work came from,
+  and it stood in the report as a source of its own beside Google and the
+  phone. It is no longer offered, and the field is required, so the first
+  option in the list cannot become a source nobody picked.
+* The detail view still offers it. A record that already carries it must be
+  able to be opened and saved without being quietly rewritten, and not every
+  installation will have tidied up.
+* The server still falls back to manual for a source it does not recognise.
+  That guard is for writes through the API, where there is no one to ask; the
+  screen now asks.
+
 = 1.37.88 =
 * **Thirteen bars became ten.** Each combination of source and medium had its
   own bar in the report, and more kept arriving. Google was in three of them -

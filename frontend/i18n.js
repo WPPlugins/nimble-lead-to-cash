@@ -12,6 +12,7 @@
     return window.wp?.i18n?.__ ? window.wp.i18n.__(text, "nimble-lead-to-cash") : text;
   };
   const dictionary = {
+    "Choose a source": "Vælg en kilde",
     "for the registered time": "for den registrerede tid",
     "Hourly rate (excl. VAT)": "Timepris (ekskl. moms)",
     "Used when there is no expected revenue. The registered time is then what the job is worth.": "Bruges hvor der ikke er en forventet omsætning. Så er den registrerede tid det, opgaven er værd.",

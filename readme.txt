@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.88
+Stable tag: 1.37.89
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -188,6 +188,14 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.89 =
+* Created manually is no longer a choice when an enquiry is entered by hand.
+  An enquiry came from somewhere, and "created manually" only says how it was
+  typed in - it tells you nothing about where the work came from, and it sat in
+  the report as a source of its own. A source must now be chosen. The option
+  stays in the detail view, so a record that already carries it can be opened
+  and saved without being quietly rewritten.
 
 = 1.37.88 =
 * The enquiry sources in the report are one list again. Every combination of
@@ -1022,6 +1030,9 @@ the plugin.
   clauses, so the report still listed them. No code changed.
 
 == Upgrade Notice ==
+
+= 1.37.89 =
+A source must be chosen when an enquiry is created by hand; "Created manually" is no longer offered. Existing records keep theirs.
 
 = 1.37.88 =
 The report's enquiry sources are grouped: search engines split into SEO and Ads, every other source stands as itself. Nothing is lost, and the figures are unchanged.
