@@ -1,3 +1,14 @@
+= 1.37.90 =
+* **Direct is now direct email.** That is what the source means here:
+  an enquiry that arrived straight in the inbox. Renamed in the report, on the
+  enquiry list and in the picker at once - one stored value under two names is
+  exactly what made the source list hard to read.
+* The last four picker choices were English in a Danish interface. Website,
+  other search engine, direct and tracking declined now have their Danish
+  names.
+* tools/check/report-channels.js caught the rename itself: its expected list
+  still said the old name, and it failed until both agreed again.
+
 = 1.37.89 =
 * **A source must be chosen when an enquiry is created by hand.** "Created
   manually" said how the enquiry was typed in, not where the work came from,

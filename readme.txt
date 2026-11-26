@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.89
+Stable tag: 1.37.90
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -188,6 +188,15 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.90 =
+* The direct source is called direct email, where enquiries that arrive
+  straight in the inbox belong. It is renamed in the report, on the enquiry
+  list and in the source picker alike, because the same stored value under two
+  names is what made the sources hard to read in the first place.
+* Four choices in the source picker were left in English in a Danish
+  interface - website, other search engine, direct and tracking declined. They
+  are translated now.
 
 = 1.37.89 =
 * Created manually is no longer a choice when an enquiry is entered by hand.
@@ -1030,6 +1039,9 @@ the plugin.
   clauses, so the report still listed them. No code changed.
 
 == Upgrade Notice ==
+
+= 1.37.90 =
+"Direct" is now "Direct email" everywhere it is shown, and the last untranslated source names have been translated.
 
 = 1.37.89 =
 A source must be chosen when an enquiry is created by hand; "Created manually" is no longer offered. Existing records keep theirs.
