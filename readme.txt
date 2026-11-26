@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.83
+Stable tag: 1.37.84
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -188,6 +188,16 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.84 =
+* The bell can now be narrowed to your own work. An administrator receives the
+  work items for everyone - enquiries, quotes, jobs and invoices - so nothing
+  goes unnoticed while a colleague is away. Where a single colleague owns every
+  record, that is the whole list twice over, and the wide view can now be turned
+  off per administrator. Operational failures and plugin updates stay with the
+  administrator either way: they are the only ones who can act on them. The
+  switch sits on the profile screen, which belongs to the Pro add-on; on its own
+  the free plugin keeps the full view.
 
 = 1.37.83 =
 * The plugin page now describes the work instead of listing feature names: how
@@ -973,6 +983,9 @@ the plugin.
   clauses, so the report still listed them. No code changed.
 
 == Upgrade Notice ==
+
+= 1.37.84 =
+An administrator can turn the bell's company-wide view off and see only their own work. Nothing changes unless you turn it on.
 
 = 1.37.83 =
 Documentation only. The plugin page has a fuller description; the plugin itself is unchanged.

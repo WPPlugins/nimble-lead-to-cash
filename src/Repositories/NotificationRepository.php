@@ -12,12 +12,26 @@ use NimblePlugins\LeadToCash\Services\OperationsTelemetry;
 final class NotificationRepository {
 
 	/**
+	 * The administrator's own choice to be told only about their own work.
+	 *
+	 * Set from the profile screen in Pro. Absent or anything but '1' means the
+	 * administrator keeps the full view, so nobody's bell changes by itself.
+	 */
+	public const SCOPE_META = 'nimble_ltc_notifications_own_only';
+
+	public static function ownOnly( int $userId ): bool {
+		return $userId > 0 && (string) get_user_meta( $userId, self::SCOPE_META, true ) === '1';
+	}
+
+	/**
 	 * Everything the bell shows this user.
 	 *
 	 * Audience rules, applied consistently below:
 	 * - Work items (enquiries, quotes, jobs, invoices) reach the users who are
 	 *   responsible for the enquiry, customer or job behind them. Administrators
-	 *   see all of them, so nothing can go unnoticed because an owner is away.
+	 *   see all of them, so nothing can go unnoticed because an owner is away -
+	 *   unless the administrator has turned that off for themselves on their
+	 *   profile, see ownOnly() below.
 	 * - Being made responsible for something is always personal.
 	 * - Receipts are a shared inbox: everyone but the uploader sees a new one.
 	 * - Calendar reminders follow the event's owner.
@@ -30,6 +44,7 @@ final class NotificationRepository {
 		$today    = current_time( 'Y-m-d', true );
 		$prefix   = $wpdb->prefix . 'nimble_ltc_';
 		$isAdmin  = $userId > 0 && user_can( $userId, 'manage_options' );
+		$seesAll  = $isAdmin && ! self::ownOnly( $userId );
 		$danish   = Locale::frontend( $userId ) === 'da_DK';
 		$tr       = static fn( string $english, string $danishText ): string => $danish ? $danishText : $english;
 		$items    = array();
@@ -60,7 +75,7 @@ final class NotificationRepository {
 					$prefix . 'responsibilities',
 					$userId,
 					$from,
-					$isAdmin ? 1 : 0,
+					$seesAll ? 1 : 0,
 					$userId,
 					$userId
 				),
@@ -101,7 +116,7 @@ final class NotificationRepository {
 				 ORDER BY l.next_action_at LIMIT 50",
 				$prefix . 'leads',
 				$now,
-				$isAdmin ? 1 : 0
+				$seesAll ? 1 : 0
 			),
 			ARRAY_A
 		);
@@ -117,7 +132,7 @@ final class NotificationRepository {
 				 ORDER BY valid_until LIMIT 50",
 				$prefix . 'quotes',
 				$today,
-				$isAdmin ? 1 : 0
+				$seesAll ? 1 : 0
 			),
 			ARRAY_A
 		);
@@ -141,7 +156,7 @@ final class NotificationRepository {
 				 ORDER BY due_date LIMIT 50",
 				$prefix . 'invoices',
 				$today,
-				$isAdmin ? 1 : 0
+				$seesAll ? 1 : 0
 			),
 			ARRAY_A
 		);
@@ -158,7 +173,7 @@ final class NotificationRepository {
 				 ORDER BY sent_at DESC LIMIT 50",
 				$prefix . 'invoices',
 				$now,
-				$isAdmin ? 1 : 0
+				$seesAll ? 1 : 0
 			),
 			ARRAY_A
 		);
@@ -174,7 +189,7 @@ final class NotificationRepository {
 				 ORDER BY paid_at DESC LIMIT 50",
 				$prefix . 'invoices',
 				$now,
-				$isAdmin ? 1 : 0
+				$seesAll ? 1 : 0
 			),
 			ARRAY_A
 		);
@@ -191,7 +206,7 @@ final class NotificationRepository {
 				 ORDER BY due_at LIMIT 50",
 				$prefix . 'jobs',
 				$now,
-				$isAdmin ? 1 : 0
+				$seesAll ? 1 : 0
 			),
 			ARRAY_A
 		);

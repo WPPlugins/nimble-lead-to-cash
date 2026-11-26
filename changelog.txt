@@ -1,8 +1,20 @@
+= 1.37.84 =
+* **An administrator can now ask the bell for their own work only.** The rule
+  has always been that work items reach whoever is responsible, and that an
+  administrator sees them all, so nothing is missed while an owner is away.
+  Where one colleague owns every record, that means the administrator is told
+  everything twice. The wide view is now a choice, made per administrator on
+  the profile screen in the Pro add-on.
+* The flag that decided this did two jobs at once. It is now two: one for who
+  you are, one for how wide you see. Only the second follows the switch, so
+  operational failures and plugin update notices stay with the administrator
+  whatever they choose - they are the only ones who can act on them.
+
 = 1.37.83 =
-* **Plugin-siden paa wordpress.org beskriver nu arbejdet, ikke funktionsnavnene.**
-  Beskrivelsen var en punktliste; nu gaar den vejen igennem - henvendelse,
-  tilbud, opgave, faktura - og siger hvor data ligger, hvem der kan naa dem, og
-  hvad Free daekker alene. Ingen kode aendret.
+* **The plugin page on wordpress.org now describes the work, not the feature
+  names.** The description was a bullet list; it now walks the whole path -
+  enquiry, quote, job, invoice - and says where the data is kept, who can reach
+  it, and what the free plugin covers on its own. No code changed.
 
 = 1.37.82 =
 * **En tilføjet notifikation kan nu også ryddes.** Vagten på nøglen krævede
