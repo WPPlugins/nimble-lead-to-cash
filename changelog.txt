@@ -1,3 +1,17 @@
+= 1.37.86 =
+* **The total was missing from the downloaded report.** The report screen
+  shows five amounts as cards - quote value, job value, invoiced, paid,
+  outstanding - and the exported file carried none of them. That is not a
+  wrong sum; it is a missing one, and it reads as a wrong sum, because the
+  nearest row in the file is also called "Invoiced in total" and counts
+  something narrower: what is attributed to an enquiry won inside the period.
+* The five amounts now come from one function that both the cards and the file
+  read, and they stand first in the file, under Summary. Writing the rule twice
+  is how the two drifted apart in the first place.
+* tools/check/report-totals.js runs the calculation for real against both
+  copies of app.js and fails if either side stops using it. Checked against the
+  defect itself: with the rows removed again, the guard fails.
+
 = 1.37.85 =
 * **Time nobody has looked at is now green.** A registration lands on a job
   while someone else is working, and until now there was nothing on the job

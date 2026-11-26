@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.85
+Stable tag: 1.37.86
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -188,6 +188,15 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.86 =
+* The downloaded report now carries the figures the report screen shows. The
+  five amounts at the top of the screen - quote value, job value, invoiced,
+  paid and outstanding - were not in the file at all. The nearest row was
+  called "Invoiced in total", but it counts something else: only what is
+  attributed to an enquiry won inside the period. Open a file where the total
+  is missing and that is the row you read as the total. The screen and the
+  file now take all five from one place, so they cannot drift apart.
 
 = 1.37.85 =
 * Time logged on a job that you have not seen yet is now marked in green: the
@@ -992,6 +1001,9 @@ the plugin.
   clauses, so the report still listed them. No code changed.
 
 == Upgrade Notice ==
+
+= 1.37.86 =
+The downloaded report was missing the five amounts shown at the top of the report screen, including the job value total. They are now in the file.
 
 = 1.37.85 =
 Jobs with time logged that you have not opened are marked green until you open them. Nothing else changes.

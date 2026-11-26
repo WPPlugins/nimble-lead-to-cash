@@ -1514,11 +1514,7 @@ function renderReports() {
     [localeText("Open", "Åbne"), k.open || 0],
     [localeText("Win rate", "Vundet blandt afgjorte henvendelser"), `${k.win_rate ?? k.lead_conversion ?? 0} %`],
     [localeText("Lead → customer", "Vundet blandt alle henvendelser"), `${k.lead_to_customer || 0} %`],
-    [localeText("Quote value (excl. VAT)", "Tilbudsværdi (ekskl. moms)"), formatMoney(k.quote_value_ex_vat_minor ?? k.quote_value_minor ?? 0)],
-    jobValueCard(k),
-    [localeText("Invoiced (excl. VAT)", "Faktureret (ekskl. moms)"), formatMoney(k.invoiced_ex_vat_minor ?? k.invoiced_minor ?? 0)],
-    [localeText("Paid (excl. VAT)", "Betalt (ekskl. moms)"), formatMoney(k.paid_ex_vat_minor ?? k.paid_minor ?? 0)],
-    [localeText("Outstanding (excl. VAT)", "Udestående (ekskl. moms)"), formatMoney(k.outstanding_ex_vat_minor ?? k.outstanding_minor ?? 0)],
+    ...reportMoneyFigures(k).map(([label, minor]) => [label, formatMoney(minor)]),
     [localeText("Payment time", "Gns. betalingstid"), `${paymentDays} ${localeText("days", "dage")}`],
   ]
     .map((x) => {
@@ -2034,6 +2030,18 @@ function exportReport() {
   const rows = [
     [localeText("Report", "Rapport"), localeText("Status/period", "Status/periode"), localeText("Count", "Antal"), localeText("Amount", "Beløb")],
     [localeText("Period", "Periode"), `${reportData.period.from} - ${reportData.period.to}`, "", ""],
+    /*
+     * Beloebene fra skaermens egne kort, foerst i filen, fra reportMoneyFigures
+     * saa de to ikke kan komme i utakt. De stod slet ikke i filen foer, og
+     * "Faktureret i alt" nedenfor er et andet maal - det er henfoert til
+     * vundne henvendelser i perioden og er ikke husets samlede fakturering.
+     */
+    ...reportMoneyFigures(kpis).map(([label, minor]) => [
+      localeText("Summary", "Opsummering"),
+      label,
+      "",
+      kr(minor),
+    ]),
     [localeText("Enquiries", "Henvendelser"), localeText("All", "Alle"), kpis.leads || 0, ""],
     // Gennemsnittene siger hvilken periode de er delt med. Den ene er
     // rapportperioden, den anden løber fra den første henvendelse - uden den
@@ -5149,24 +5157,29 @@ function renderInvoices() {
  * One number, no footnotes. The breakdown is already on the page: Faktureret
  * stands in the next card, and the jobs awaiting an invoice are the job list.
  * Repeating them under the total only made the card harder to read.
+ *
+ * Alle fem beloeb staar her, i minor units, og hverken skaermen eller filen
+ * regner selv. Filen havde ingen af dem med: den naermeste raekke hed ogsaa
+ * "Faktureret i alt", men talte kun det, der var henfoert til en vundet
+ * henvendelse i perioden, og det er den, man laeser som totalen, naar
+ * totalen ikke er der. Skaermen formaterer tallene, filen deler med 100.
  */
-function jobValueCard(k) {
+function reportMoneyFigures(k) {
   const invoiced = Number(k.invoiced_ex_vat_minor ?? k.invoiced_minor ?? 0);
   /*
-   * Det ufakturerede regnes samme sted som kundelistens kolonne, saa de to
-   * skaerme ikke kan sige hver sit om det samme arbejde. job_expected er
-   * fallback for en aeldre server: det udelukker kun en opgave, hvis
-   * fakturaen peger direkte paa den, og talte derfor betalt arbejde med.
-   */
-  /*
-   * Kun ét felt. Reservetallet job_expected fulgte en anden regel - det
-   * udelukkede kun en opgave, hvis fakturaen pegede direkte paa den - saa det
-   * samme kort kunne vise to forskellige beloeb alt efter serverversion.
+   * Kun ét felt til det ufakturerede. Reservetallet job_expected fulgte en
+   * anden regel - det udelukkede kun en opgave, hvis fakturaen pegede direkte
+   * paa den - saa det samme tal kunne blive to forskellige alt efter
+   * serverversion. Det regnes samme sted som kundelistens kolonne, saa de to
+   * skaerme ikke kan sige hver sit om det samme arbejde.
    */
   const expected = Number(k.uninvoiced_value_ex_vat_minor || 0);
   return [
-    localeText("Job value (excl. VAT)", "Samlet opgaveværdi (ekskl. moms)"),
-    formatMoney(invoiced + expected),
+    [localeText("Quote value (excl. VAT)", "Tilbudsværdi (ekskl. moms)"), Number(k.quote_value_ex_vat_minor ?? k.quote_value_minor ?? 0)],
+    [localeText("Job value (excl. VAT)", "Samlet opgaveværdi (ekskl. moms)"), invoiced + expected],
+    [localeText("Invoiced (excl. VAT)", "Faktureret (ekskl. moms)"), invoiced],
+    [localeText("Paid (excl. VAT)", "Betalt (ekskl. moms)"), Number(k.paid_ex_vat_minor ?? k.paid_minor ?? 0)],
+    [localeText("Outstanding (excl. VAT)", "Udestående (ekskl. moms)"), Number(k.outstanding_ex_vat_minor ?? k.outstanding_minor ?? 0)],
   ];
 }
 
