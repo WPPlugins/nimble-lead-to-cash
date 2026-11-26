@@ -1,3 +1,19 @@
+= 1.37.93 =
+* **A form is not a channel.** When the site sent no usable channel, the
+  source fell back to the form the enquiry arrived through, and "contact form"
+  looks like a channel in the report. Two paid search clicks sat there today -
+  real Google Ads clicks on an active campaign - while the report's paid
+  figure said two instead of four. Nobody noticed, because nothing looked
+  wrong.
+* The source is now unknown in that case. Unknown does not look like a
+  channel, which is the point: the gap can be seen.
+* Where the channel is unknown but the medium is not, the medium is shown
+  beside it, so a paid click still reads as paid. It is the one exception to
+  splitting only the search engines.
+* Only forms fall back. A BBR lookup and the price calculator keep their own
+  source, and the form type is kept in the form name - now in every case,
+  because the source it used to occupy has been replaced.
+
 = 1.37.92 =
 * **Direct is a visit, not an email.** It was renamed to direct email in
   1.37.90, and the name was wrong. The value is the traffic source for an

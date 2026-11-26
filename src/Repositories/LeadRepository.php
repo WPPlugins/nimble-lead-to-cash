@@ -35,7 +35,7 @@ final class LeadRepository {
 	 * stored. Filing those under "contact form" answers how they wrote rather
 	 * than where they came from, and hides that the question was asked at all.
 	 */
-	public const SOURCES = array( 'manual', 'phone', 'website', 'direct', 'meta', 'google', 'bing', 'other_search', 'referral', 'no_consent', 'contact_form', 'other_form', 'bbr_direct', 'price_calculator' );
+	public const SOURCES = array( 'manual', 'phone', 'website', 'direct', 'meta', 'google', 'bing', 'other_search', 'referral', 'no_consent', 'unknown', 'contact_form', 'other_form', 'bbr_direct', 'price_calculator' );
 
 	/**
 	 * How the visit arrived, beside where from.

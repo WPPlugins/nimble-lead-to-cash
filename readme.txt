@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.92
+Stable tag: 1.37.93
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -188,6 +188,20 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.93 =
+* An enquiry whose channel could not be determined is now recorded as unknown
+  rather than as the form it arrived through. A form name looks like a channel
+  in the report, so a gap filed under it is never noticed: two paid search
+  clicks had been sitting under the contact form, and the paid figure was
+  half of what it should have been. Unknown does not look like a channel.
+* Where the channel is unknown but the medium is not, the medium is shown
+  beside it - unknown with a paid click reads as paid. That is the one
+  exception to splitting only the search engines, and it is the whole reason
+  the change is worth making.
+* Only forms are affected. A BBR lookup and the price calculator say something
+  real about where an enquiry came from and keep their own source, and which
+  form it was is kept in the form name as before.
 
 = 1.37.92 =
 * The direct source is called direct visit. It was briefly called direct
@@ -1052,6 +1066,9 @@ the plugin.
   clauses, so the report still listed them. No code changed.
 
 == Upgrade Notice ==
+
+= 1.37.93 =
+An enquiry with no determinable channel is recorded as unknown instead of as the form it came through, so gaps are visible instead of looking like a channel.
 
 = 1.37.92 =
 The direct source is named direct visit, which is what it means: an arrival with no referrer. It was briefly, and wrongly, called direct email.

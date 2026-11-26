@@ -1612,6 +1612,7 @@ function reportEnquirySourceLabel(source) {
     bing: "Bing",
     other_search: localeText("Other search engine", "Anden søgemaskine"),
     no_consent: localeText("Tracking declined", "Ingen samtykke"),
+    unknown: localeText("Unknown", "Ukendt"),
   };
   return labels[raw] || String(source || "");
 }
@@ -1638,6 +1639,17 @@ function reportChannelLabel(key) {
   const k = String(kilde || "").toLowerCase();
   const m = String(medium || "").toLowerCase();
   const navn = reportEnquirySourceLabel(kilde);
+  /*
+   * Den ene undtagelse fra reglen ovenfor. Er kanalen ukendt, er mediet det
+   * eneste, vi ved - og det er netop det, der er penge vaerd. Uden den her
+   * linje ville et betalt klik uden kanal staa som bare "Ukendt", og saa var
+   * det lige saa usynligt som dengang det stod under Kontaktformular.
+   */
+  if (k === "unknown") {
+    if (m === "cpc") return navn + " · Ads";
+    if (m === "organic") return navn + " · SEO";
+    return navn;
+  }
   if (!REPORT_SEARCH_ENGINES.has(k)) return navn;
   /*
    * Alt der ikke er maerket som annonce, regnes som SEO. Det er et skoen:
@@ -4873,6 +4885,7 @@ function labelForSource(source) {
       bing: "Bing",
       other_search: localeText("Other search engine", "Anden søgemaskine"),
       no_consent: localeText("Tracking declined", "Ingen samtykke"),
+    unknown: localeText("Unknown", "Ukendt"),
       referral: "Referral",
       bbr_direct: "BBR lookup",
       price_calculator: "Price calculator",
