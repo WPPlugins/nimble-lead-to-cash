@@ -167,6 +167,43 @@ final class ReportMath {
 	}
 
 	/**
+	 * Hvad en opgave er vaerd, foer nogen har sendt en regning.
+	 *
+	 * Budgettet vinder. Er der sat et, er det den pris, der er talt om, og et
+	 * regnestykke paa forbrugt tid skal ikke skubbe den til side - heller ikke
+	 * naar det bliver stoerre. Tim, 26-11-2026.
+	 *
+	 * Timeprisen traeder til, hvor der ikke er noget budget. Der er ellers
+	 * ingenting: opgaven staar med en streg i oekonomikolonnen, selvom nogen
+	 * har brugt to en halv time paa den.
+	 *
+	 * Regnestykket er oere pr. time gange minutter delt med tres, rundet til
+	 * naermeste oere. Det staar her og ikke i SQL, fordi det er den slags, der
+	 * skal kunne proeves uden en database under sig - og fordi
+	 * opgavelisten og rapportens total skal laese det samme sted. To kopier af
+	 * den samme regel er praecis det, der lod dem sige hver sit.
+	 */
+	public static function jobValueMinor( int $budgetMinor, int $actualMinutes, int $hourlyRateMinor ): int {
+		if ( $budgetMinor > 0 ) {
+			return $budgetMinor;
+		}
+		if ( $actualMinutes <= 0 || $hourlyRateMinor <= 0 ) {
+			return 0;
+		}
+
+		return (int) round( $actualMinutes * $hourlyRateMinor / 60 );
+	}
+
+	/** Hvad den registrerede tid er vaerd i sig selv, uanset budgettet. */
+	public static function timeValueMinor( int $actualMinutes, int $hourlyRateMinor ): int {
+		if ( $actualMinutes <= 0 || $hourlyRateMinor <= 0 ) {
+			return 0;
+		}
+
+		return (int) round( $actualMinutes * $hourlyRateMinor / 60 );
+	}
+
+	/**
 	 * Hvad der staar paa en henvendelse uden at vaere faktureret.
 	 *
 	 * Reglerne er Tims, besluttet 16-11-2026, og de staar her fordi de er ren

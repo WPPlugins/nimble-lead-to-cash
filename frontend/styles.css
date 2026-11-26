@@ -2301,6 +2301,9 @@ label.has-date-clear>:not(input):not(.date-clear){grid-column:1 / -1}
 .row-timelogged>td{background:color-mix(in srgb,var(--timelog) 12%,transparent)}
 .row-timelogged>td:first-child{box-shadow:inset 3px 0 0 var(--timelog)}
 
+/* Tidens eget beloeb staar under tallet, ikke ved siden af det. */
+.job-time-value{display:block;margin-top:2px;font-size:.76rem;font-weight:400;color:var(--muted)}
+
 /*
  * Kortet inde paa opgaven. De tre vaelgere er ikke overfloedige: kortets egen
  * baggrund saettes pr. tema, og uden temaet foran ville den slaa den groenne.

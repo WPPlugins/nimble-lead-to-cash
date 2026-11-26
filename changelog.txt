@@ -1,3 +1,17 @@
+= 1.37.87 =
+* **An hourly rate on a job.** A job with time logged and no budget stood with
+  a dash in the economy column, however many hours had gone into it. It can now
+  carry an hourly rate, and the registered time times that rate is what the job
+  is worth.
+* The budget wins where there is one, including when the time comes to more.
+  A budget is the price that was discussed; a sum over hours worked is not, and
+  it does not get to push it aside. Where both exist, the amount the time comes
+  to is shown under the figure.
+* The rule is one function in ReportMath, read by the job list and by the
+  report's job value total alike, and checked by tools/check/report-math.php
+  without a database under it. A completed job still counts only what was
+  invoiced.
+
 = 1.37.86 =
 * **The total was missing from the downloaded report.** The report screen
   shows five amounts as cards - quote value, job value, invoiced, paid,

@@ -97,7 +97,17 @@ final class UninvoicedValue {
 		   til at dukke op igen. */
 		$jobRows = $wpdb->get_results(
 			"SELECT j.contact_id, COALESCE(j.lead_id,0) AS lead_id,
-			        SUM(CASE WHEN j.status NOT IN ({$lukket}) THEN j.budget_minor ELSE 0 END) AS open_budget,
+			        /*
+			         * Samme regel som ReportMath::jobValueMinor(): budgettet
+			         * vinder, og timeprisen gange den registrerede tid traeder
+			         * til, hvor der ikke er noget budget. Skrevet i SQL her,
+			         * fordi summen laegges i databasen - proeven paa reglen
+			         * staar paa ReportMath, hvor den kan koeres uden en.
+			         */
+			        SUM(CASE WHEN j.status NOT IN ({$lukket})
+			                 THEN (CASE WHEN j.budget_minor > 0 THEN j.budget_minor
+			                            ELSE ROUND(j.actual_minutes * j.hourly_rate_minor / 60) END)
+			                 ELSE 0 END) AS open_budget,
 			        COUNT(*) AS job_count
 			   FROM {$jobs} j
 			   JOIN {$contacts} c ON c.id = j.contact_id AND c.company_id = j.company_id

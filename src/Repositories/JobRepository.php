@@ -10,6 +10,7 @@ namespace NimblePlugins\LeadToCash\Repositories;
 // phpcs:disable PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Same invariant as the line above: the interpolated fragments are integer-only access-scope clauses and table names from $wpdb->prefix, and every request value is bound. The placeholder counts are miscounted because the WHERE clause is assembled before prepare() sees it; the placeholders and their arguments are built together in one place.
 use NimblePlugins\LeadToCash\Auth\AccessScope;
 use NimblePlugins\LeadToCash\Services\Crypto;
+use NimblePlugins\LeadToCash\Services\ReportMath;
 use RuntimeException;
 
 final class JobRepository {
@@ -441,6 +442,7 @@ final class JobRepository {
 				'estimated_minutes' => max( 0, (int) ( $input['estimated_minutes'] ?? 0 ) ),
 				'actual_minutes'    => max( 0, (int) ( $input['actual_minutes'] ?? 0 ) ),
 				'budget_minor'      => max( 0, (int) round( ( (float) ( $input['budget'] ?? 0 ) ) * 100 ) ),
+				'hourly_rate_minor' => max( 0, (int) round( ( (float) ( $input['hourly_rate'] ?? 0 ) ) * 100 ) ),
 			),
 			'details' => array(
 				'title'        => $title,
@@ -502,11 +504,23 @@ final class JobRepository {
 				'responsible_user_ids'   => array_map( static fn ( array $user ): int => (int) $user['id'], $responsibleUsers ),
 				'responsible_user_names' => array_map( static fn ( array $user ): string => (string) $user['name'], $responsibleUsers ),
 				'budget'                 => (int) $row['budget_minor'] / 100,
+				'hourly_rate'            => (int) ( $row['hourly_rate_minor'] ?? 0 ) / 100,
+				'hourly_rate_minor'      => (int) ( $row['hourly_rate_minor'] ?? 0 ),
+				/*
+				 * Hvad den registrerede tid er vaerd i sig selv. Vises ved
+				 * siden af oekonomien, ogsaa naar budgettet er det, der
+				 * taeller - ellers kan man ikke se, hvad timeprisen svarer
+				 * til, uden at regne det i hovedet.
+				 */
+				'time_value_ex_vat_minor' => ReportMath::timeValueMinor(
+					(int) ( $row['actual_minutes'] ?? 0 ),
+					(int) ( $row['hourly_rate_minor'] ?? 0 )
+				),
 				'invoiced_minor'          => (int) ( $row['invoiced_minor'] ?? 0 ),
 				'invoiced_ex_vat_minor'   => (int) ( $row['invoiced_subtotal_minor'] ?? 0 ),
 				'invoiced_count'          => (int) ( $row['invoiced_count'] ?? 0 ),
-				'economy_minor'           => (int) ( $row['invoiced_count'] ?? 0 ) > 0 ? (int) ( $row['invoiced_minor'] ?? 0 ) : (int) ( $row['budget_minor'] ?? 0 ),
-				'economy_ex_vat_minor'    => (int) ( $row['invoiced_count'] ?? 0 ) > 0 ? (int) ( $row['invoiced_subtotal_minor'] ?? 0 ) : (int) ( $row['budget_minor'] ?? 0 ),
+				'economy_minor'           => (int) ( $row['invoiced_count'] ?? 0 ) > 0 ? (int) ( $row['invoiced_minor'] ?? 0 ) : ReportMath::jobValueMinor( (int) ( $row['budget_minor'] ?? 0 ), (int) ( $row['actual_minutes'] ?? 0 ), (int) ( $row['hourly_rate_minor'] ?? 0 ) ),
+				'economy_ex_vat_minor'    => (int) ( $row['invoiced_count'] ?? 0 ) > 0 ? (int) ( $row['invoiced_subtotal_minor'] ?? 0 ) : ReportMath::jobValueMinor( (int) ( $row['budget_minor'] ?? 0 ), (int) ( $row['actual_minutes'] ?? 0 ), (int) ( $row['hourly_rate_minor'] ?? 0 ) ),
 				'economy_source'          => (int) ( $row['invoiced_count'] ?? 0 ) > 0 ? 'invoiced' : 'projected',
 			)
 		);

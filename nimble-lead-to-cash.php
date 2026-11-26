@@ -3,7 +3,7 @@
  * Plugin Name: Nimble Lead to Cash
  * Plugin URI: https://nimbleplugins.com/lead-to-cash/
  * Description: Turn WordPress enquiries into customers with a simple, self-hosted sales pipeline.
- * Version: 1.37.86
+ * Version: 1.37.87
  * Requires at least: 6.5
  * Requires PHP: 8.1
  * Author: NimblePlugins
@@ -22,8 +22,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'NIMBLE_LTC_VERSION', '1.37.86' );
-define( 'NIMBLE_LTC_DB_VERSION', '0.9.4' );
+define( 'NIMBLE_LTC_VERSION', '1.37.87' );
+define( 'NIMBLE_LTC_DB_VERSION', '0.9.5' );
 define( 'NIMBLE_LTC_PRODUCT_ID', 'nimbleplugins-lead-to-cash' );
 /*
  * The app's own URL.

@@ -925,6 +925,7 @@ final class Installer {
             estimated_minutes int(10) unsigned NOT NULL DEFAULT 0,
             actual_minutes int(10) unsigned NOT NULL DEFAULT 0,
             budget_minor bigint(20) NOT NULL DEFAULT 0,
+            hourly_rate_minor bigint(20) NOT NULL DEFAULT 0,
             details_cipher longtext NOT NULL,
             started_at datetime DEFAULT NULL,
             completed_at datetime DEFAULT NULL,

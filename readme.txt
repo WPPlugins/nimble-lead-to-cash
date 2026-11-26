@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.86
+Stable tag: 1.37.87
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -188,6 +188,16 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.87 =
+* A job can now carry an hourly rate. Where the job has no expected revenue,
+  the registered time multiplied by that rate is what the job is worth, and it
+  appears in the economy column instead of a dash. An expected revenue still
+  wins where one is set: that is the price that was discussed, and a sum over
+  hours worked does not push it aside. Where both exist, the amount the time
+  comes to is shown underneath, so it can be read without doing the
+  multiplication in your head. The report's job value total follows the same
+  rule, from the same function, so the column and the total cannot disagree.
 
 = 1.37.86 =
 * The downloaded report now carries the figures the report screen shows. The
@@ -1001,6 +1011,9 @@ the plugin.
   clauses, so the report still listed them. No code changed.
 
 == Upgrade Notice ==
+
+= 1.37.87 =
+Jobs can carry an hourly rate. It fills the economy column where there is no expected revenue; an expected revenue still takes precedence.
 
 = 1.37.86 =
 The downloaded report was missing the five amounts shown at the top of the report screen, including the job value total. They are now in the file.

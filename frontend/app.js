@@ -2420,7 +2420,7 @@ function renderJobs() {
   $("#job-rows").innerHTML = list
     .map(
       (j) =>
-        `<tr class="job-row${attentionClass("jobs", j.public_id)}${attentionClass("timelogged", j.public_id)}" data-job="${j.public_id}"><td><strong>${escapeHtml(j.job_number || "Draft")}</strong><small>${escapeHtml(j.title || "")}</small></td><td>${escapeHtml(j.customer_name || "—")}</td><td><span class="badge status-${escapeHtml(j.status)}">${jobStatus[j.status] || j.status}</span></td><td><span class="job-priority priority-${j.priority}">${jobPriority[j.priority] || j.priority}</span></td><td>${escapeHtml((j.responsible_user_names || []).join(", ") || j.assigned_user_name || "—")}</td><td>${j.due_at ? escapeHtml(formatDateTime(j.due_at)) : "—"}</td><td class="num">${Number(j.economy_ex_vat_minor ?? j.budget_minor ?? 0) > 0 ? escapeHtml(formatMoney(j.economy_ex_vat_minor ?? j.budget_minor ?? 0)) : "—"}</td><td title="Logged time / estimated time">${Number(j.actual_minutes || 0)} / ${Number(j.estimated_minutes || 0)} min.</td></tr>`,
+        `<tr class="job-row${attentionClass("jobs", j.public_id)}${attentionClass("timelogged", j.public_id)}" data-job="${j.public_id}"><td><strong>${escapeHtml(j.job_number || "Draft")}</strong><small>${escapeHtml(j.title || "")}</small></td><td>${escapeHtml(j.customer_name || "—")}</td><td><span class="badge status-${escapeHtml(j.status)}">${jobStatus[j.status] || j.status}</span></td><td><span class="job-priority priority-${j.priority}">${jobPriority[j.priority] || j.priority}</span></td><td>${escapeHtml((j.responsible_user_names || []).join(", ") || j.assigned_user_name || "—")}</td><td>${j.due_at ? escapeHtml(formatDateTime(j.due_at)) : "—"}</td><td class="num">${jobEconomyCell(j)}</td><td title="Logged time / estimated time">${Number(j.actual_minutes || 0)} / ${Number(j.estimated_minutes || 0)} min.</td></tr>`,
     )
     .join("");
   $("#job-empty").hidden = list.length > 0;
@@ -2472,11 +2472,23 @@ async function openJob(job = null, presetCustomerId = "") {
     "estimated_minutes",
     "actual_minutes",
     "budget",
+    "hourly_rate",
     "work_address",
     "description",
   ].forEach((name) => {
     if (job?.[name] !== undefined && job[name] !== null) f.elements[name].value = job[name];
   });
+  /*
+   * Hvad timeprisen svarer til lige nu. Staar under feltet, saa man kan se
+   * beloebet uden at gange minutter med en timepris i hovedet.
+   */
+  const tidsvaerdi = $("#job-form .job-time-value");
+  if (tidsvaerdi) {
+    const beloeb = Number(job?.time_value_ex_vat_minor || 0);
+    tidsvaerdi.textContent = beloeb > 0
+      ? `${formatMoney(beloeb)} ${localeText("for the registered time", "for den registrerede tid")}`
+      : "";
+  }
   const selectedCustomerId = job?.customer_id || presetCustomerId;
   if (selectedCustomerId) f.elements.customer_id.value = selectedCustomerId;
   f.elements.due_at.value = inputDateTime(job?.due_at || "");
@@ -2678,6 +2690,7 @@ function jobPayload(f) {
     estimated_minutes: f.elements.estimated_minutes.value,
     actual_minutes: f.elements.actual_minutes.value,
     budget: f.elements.budget.value,
+    hourly_rate: f.elements.hourly_rate?.value ?? 0,
     work_address: f.elements.work_address.value,
     description: f.elements.description.value,
     lead_id: f.elements.lead_id.value,
@@ -5164,6 +5177,25 @@ function renderInvoices() {
  * henvendelse i perioden, og det er den, man laeser som totalen, naar
  * totalen ikke er der. Skaermen formaterer tallene, filen deler med 100.
  */
+/*
+ * Oekonomien paa en opgaveraekke.
+ *
+ * Vaerdien staar oeverst: faktureret hvis der er faktureret, ellers budgettet,
+ * ellers den registrerede tid gange timeprisen. Budgettet vinder over
+ * timeprisen - det er den pris, der er talt om.
+ *
+ * Er der baade et budget og en timepris med tid paa, staar tidens eget beloeb
+ * under. Uden den linje kan man hverken se hvad timeprisen svarer til, eller
+ * at budgettet var det, der taalte.
+ */
+function jobEconomyCell(j) {
+  const vaerdi = Number(j.economy_ex_vat_minor ?? j.budget_minor ?? 0);
+  const tid = Number(j.time_value_ex_vat_minor || 0);
+  const hoved = vaerdi > 0 ? escapeHtml(formatMoney(vaerdi)) : "—";
+  if (!tid || tid === vaerdi) return hoved;
+  return `${hoved}<small class="muted job-time-value">${escapeHtml(formatMoney(tid))} ${escapeHtml(localeText("by time", "efter tid"))}</small>`;
+}
+
 function reportMoneyFigures(k) {
   const invoiced = Number(k.invoiced_ex_vat_minor ?? k.invoiced_minor ?? 0);
   /*
