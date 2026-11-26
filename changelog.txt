@@ -1,3 +1,14 @@
+= 1.37.92 =
+* **Direct is a visit, not an email.** It was renamed to direct email in
+  1.37.90, and the name was wrong. The value is the traffic source for an
+  arrival with no referrer - a typed address, a bookmark, a link that passes
+  none - and every enquiry carrying it had come through the contact form. The
+  list said "direct email" on a row titled "enquiry via the contact form", and
+  the two contradicted each other.
+* An enquiry that genuinely arrives as an email would be a source of its own.
+  Nothing writes one today: everything from the website comes through the
+  contact form.
+
 = 1.37.91 =
 * **The last source name that disagreed with itself.** The report called it
   Hjemmeside, the picker called it Website - the same stored value, two names,

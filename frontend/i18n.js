@@ -12,7 +12,7 @@
     return window.wp?.i18n?.__ ? window.wp.i18n.__(text, "nimble-lead-to-cash") : text;
   };
   const dictionary = {
-    "Direct email": "Direkte mail",
+    "Direct visit": "Direkte besøg",
     "Other search engine": "Anden søgemaskine",
     "Tracking declined": "Ingen samtykke",
     "Choose a source": "Vælg en kilde",

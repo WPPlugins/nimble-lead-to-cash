@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.91
+Stable tag: 1.37.92
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -188,6 +188,14 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.92 =
+* The direct source is called direct visit. It was briefly called direct
+  email, and that was wrong: the value means the visitor arrived with no
+  referrer - typed the address, a bookmark, a link that passes none - not that
+  anybody sent an email. Every enquiry carrying it had in fact come through
+  the contact form, so the list read "direct email" beside "enquiry via the
+  contact form" and the two contradicted each other.
 
 = 1.37.91 =
 * The last source name that disagreed with itself. The report called it
@@ -1044,6 +1052,9 @@ the plugin.
   clauses, so the report still listed them. No code changed.
 
 == Upgrade Notice ==
+
+= 1.37.92 =
+The direct source is named direct visit, which is what it means: an arrival with no referrer. It was briefly, and wrongly, called direct email.
 
 = 1.37.91 =
 One source name in the Danish interface now matches the report. Nothing else changes.
