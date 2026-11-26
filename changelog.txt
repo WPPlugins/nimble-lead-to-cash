@@ -1,3 +1,9 @@
+= 1.37.91 =
+* **The last source name that disagreed with itself.** The report called it
+  Hjemmeside, the picker called it Website - the same stored value, two names,
+  because the Danish dictionary had the word translated to itself. A deliberate
+  entry once, and the only one left after the rest of the list was tidied.
+
 = 1.37.90 =
 * **Direct is now direct email.** That is what the source means here:
   an enquiry that arrived straight in the inbox. Renamed in the report, on the

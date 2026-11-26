@@ -336,7 +336,7 @@
     "Clear notification": "Ryd notifikation",
     "Notifications cleared.": "Notifikationerne er ryddet.",
     "Phone": "Telefon",
-    "Website": "Website",
+    "Website": "Hjemmeside",
     "Phone call": "Telefonopkald",
     "Unassigned": "Ikke tildelt",
     "The document may not exceed 10 MB.": "Dokumentet må højst fylde 10 MB.",

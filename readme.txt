@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.90
+Stable tag: 1.37.91
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -188,6 +188,11 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.91 =
+* The last source name that disagreed with itself. The report called it
+  Hjemmeside and the picker called it Website, for the same stored value,
+  because the Danish dictionary translated the word to itself. They agree now.
 
 = 1.37.90 =
 * The direct source is called direct email, where enquiries that arrive
@@ -1039,6 +1044,9 @@ the plugin.
   clauses, so the report still listed them. No code changed.
 
 == Upgrade Notice ==
+
+= 1.37.91 =
+One source name in the Danish interface now matches the report. Nothing else changes.
 
 = 1.37.90 =
 "Direct" is now "Direct email" everywhere it is shown, and the last untranslated source names have been translated.
