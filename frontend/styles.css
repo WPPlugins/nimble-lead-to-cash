@@ -2281,5 +2281,41 @@ label.has-date-clear>:not(input):not(.date-clear){grid-column:1 / -1}
 .row-attention>td{background:color-mix(in srgb,var(--attention) 10%,transparent)}
 .row-attention>td:first-child{box-shadow:inset 3px 0 0 var(--attention)}
 
+/*
+ * Tidsregistreringen er groen.
+ *
+ * Samme form som det blaa ovenfor - en toning og en 3px bjaelke i venstre
+ * kant - fordi det er det samme slags signal: her er noget, du ikke har set.
+ * Farven er husets egen groenne, der allerede skifter med temaet: dyb groen
+ * paa lyst, mynte paa moerkt.
+ *
+ * Reglen staar efter den blaa med vilje. En opgave kan baade have en frist i
+ * morgen og en registrering, ingen har aabnet, og saa vinder det groenne -
+ * det er det nye. Fristen staar der i forvejen og taelles stadig i menuen.
+ *
+ * Det groenne rydder sig pr. opgave: har man vaeret inde og se tilsynet, er
+ * raekken almindelig igen. Derfor er det ikke "her er der tid paa" - det ville
+ * vaere groent for altid - men "her er tid, du ikke har set".
+ */
+:root{--timelog:var(--success)}
+.row-timelogged>td{background:color-mix(in srgb,var(--timelog) 12%,transparent)}
+.row-timelogged>td:first-child{box-shadow:inset 3px 0 0 var(--timelog)}
+
+/*
+ * Kortet inde paa opgaven. De tre vaelgere er ikke overfloedige: kortets egen
+ * baggrund saettes pr. tema, og uden temaet foran ville den slaa den groenne.
+ */
+.job-visit-item.is-new-timelog,
+html[data-ltc-theme="dark"] .job-visit-item.is-new-timelog,
+html[data-ltc-theme="light"] .job-visit-item.is-new-timelog{
+  border-color:color-mix(in srgb,var(--timelog) 45%,var(--border));
+  background:color-mix(in srgb,var(--timelog) 12%,transparent);
+  box-shadow:inset 3px 0 0 var(--timelog)
+}
+
+/* Varslet om det glemte ur i klokken. Prikken baerer farven, som de oevrige. */
+.notification-item[data-type="time_running"] .notification-dot{background:var(--timelog)}
+.notification-item[data-type="time_running"]:not(.is-read){box-shadow:inset 3px 0 0 var(--timelog)}
+
 .detail-attribution{margin:-4px 0 10px;line-height:1.5}
 .detail-attribution a{word-break:break-all}

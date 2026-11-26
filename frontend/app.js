@@ -621,11 +621,19 @@ const navigationBadgeDefinitions = {
  * opgaver bruger data-job, afsluttede data-completed-id, resten data-id.
  */
 const navigationHighlightTargets = {
-  enquiries: ["#lead-rows", "data-id"],
-  customers: ["#customer-rows", "data-id"],
-  jobs: ["#job-rows", "data-job"],
-  invoices: ["#invoice-rows", "data-id"],
-  completed: ["#completed-rows", "data-completed-id"],
+  enquiries: ["#lead-rows", "data-id", "row-attention"],
+  customers: ["#customer-rows", "data-id", "row-attention"],
+  jobs: ["#job-rows", "data-job", "row-attention"],
+  invoices: ["#invoice-rows", "data-id", "row-attention"],
+  completed: ["#completed-rows", "data-completed-id", "row-attention"],
+  /*
+   * Tidsregistreringen er groen og peger paa den samme liste som "jobs".
+   * To maerker kan derfor staa paa den samme raekke: en opgave kan baade
+   * have en frist i morgen og en registrering, ingen har set. Det groenne
+   * vinder i CSS, fordi det er det, der er nyt - fristen staar der i
+   * forvejen, og dens tal i menuen bliver staaende uanset farven.
+   */
+  timelogged: ["#job-rows", "data-job", "row-timelogged"],
 };
 let navigationHighlights = {};
 
@@ -636,7 +644,8 @@ function isNavigationHighlighted(section, id) {
 
 /** Klassen saettes paa raekken mens den bygges; tom streng naar den ikke er talt med. */
 function attentionClass(section, id) {
-  return isNavigationHighlighted(section, id) ? " row-attention" : "";
+  if (!isNavigationHighlighted(section, id)) return "";
+  return ` ${navigationHighlightTargets[section]?.[2] || "row-attention"}`;
 }
 
 /*
@@ -645,12 +654,12 @@ function attentionClass(section, id) {
  * der blev tegnet foer tallene kom, ikke bliver staaende umarkeret.
  */
 function applyNavigationHighlights() {
-  Object.entries(navigationHighlightTargets).forEach(([section, [container, attribute]]) => {
+  Object.entries(navigationHighlightTargets).forEach(([section, [container, attribute, className]]) => {
     const body = $(container);
     if (!body) return;
     body.querySelectorAll("tr").forEach((row) => {
       row.classList.toggle(
-        "row-attention",
+        className,
         isNavigationHighlighted(section, row.getAttribute(attribute)),
       );
     });
@@ -713,6 +722,29 @@ async function markNavigationSectionSeen(section) {
       navigationHighlights[key] = keepForThisVisit;
       applyNavigationHighlights();
     }
+  } catch {
+    scheduleNavigationCountsRefresh();
+  }
+}
+
+/*
+ * Tilsynene paa én opgave meldes set.
+ *
+ * Her beholdes maerket ikke for resten af besoeget, som listerne ovenfor goer
+ * det. Et tilsyn staar inde paa opgaven, og har man aabnet opgaven, har man
+ * set det - saa skal raekken tilbage til sin almindelige farve med det samme.
+ */
+async function markJobVisitsSeen(jobId) {
+  if (!jobId) return;
+  const ids = navigationHighlights.timelogged;
+  if (ids) ids.delete(String(jobId));
+  applyNavigationHighlights();
+  try {
+    await request("/navigation-counts/seen", {
+      method: "PATCH",
+      body: JSON.stringify({ section: "job_visits", id: String(jobId) }),
+      feedback: false,
+    });
   } catch {
     scheduleNavigationCountsRefresh();
   }
@@ -2380,7 +2412,7 @@ function renderJobs() {
   $("#job-rows").innerHTML = list
     .map(
       (j) =>
-        `<tr class="job-row${attentionClass("jobs", j.public_id)}" data-job="${j.public_id}"><td><strong>${escapeHtml(j.job_number || "Draft")}</strong><small>${escapeHtml(j.title || "")}</small></td><td>${escapeHtml(j.customer_name || "—")}</td><td><span class="badge status-${escapeHtml(j.status)}">${jobStatus[j.status] || j.status}</span></td><td><span class="job-priority priority-${j.priority}">${jobPriority[j.priority] || j.priority}</span></td><td>${escapeHtml((j.responsible_user_names || []).join(", ") || j.assigned_user_name || "—")}</td><td>${j.due_at ? escapeHtml(formatDateTime(j.due_at)) : "—"}</td><td class="num">${Number(j.economy_ex_vat_minor ?? j.budget_minor ?? 0) > 0 ? escapeHtml(formatMoney(j.economy_ex_vat_minor ?? j.budget_minor ?? 0)) : "—"}</td><td title="Logged time / estimated time">${Number(j.actual_minutes || 0)} / ${Number(j.estimated_minutes || 0)} min.</td></tr>`,
+        `<tr class="job-row${attentionClass("jobs", j.public_id)}${attentionClass("timelogged", j.public_id)}" data-job="${j.public_id}"><td><strong>${escapeHtml(j.job_number || "Draft")}</strong><small>${escapeHtml(j.title || "")}</small></td><td>${escapeHtml(j.customer_name || "—")}</td><td><span class="badge status-${escapeHtml(j.status)}">${jobStatus[j.status] || j.status}</span></td><td><span class="job-priority priority-${j.priority}">${jobPriority[j.priority] || j.priority}</span></td><td>${escapeHtml((j.responsible_user_names || []).join(", ") || j.assigned_user_name || "—")}</td><td>${j.due_at ? escapeHtml(formatDateTime(j.due_at)) : "—"}</td><td class="num">${Number(j.economy_ex_vat_minor ?? j.budget_minor ?? 0) > 0 ? escapeHtml(formatMoney(j.economy_ex_vat_minor ?? j.budget_minor ?? 0)) : "—"}</td><td title="Logged time / estimated time">${Number(j.actual_minutes || 0)} / ${Number(j.estimated_minutes || 0)} min.</td></tr>`,
     )
     .join("");
   $("#job-empty").hidden = list.length > 0;
@@ -2389,6 +2421,12 @@ async function openJob(job = null, presetCustomerId = "") {
   const dialogSequence = ++jobDialogSequence;
   const requestedJobId = String(job?.public_id || "");
   const isExistingJob = Boolean(requestedJobId);
+  /*
+   * Spoerges der foerst efter at opgaven er meldt set, er svaret altid nej,
+   * og tilsynet ville aldrig naa at staa groent paa den skaerm, man aabnede
+   * for at se det.
+   */
+  jobVisitsWereUnseen = isExistingJob && isNavigationHighlighted("timelogged", requestedJobId);
   if (!isExistingJob) activeJob = null;
   if (customers.length === 0) await loadCustomers();
   if (leads.length === 0) await loadLeads();
@@ -2492,6 +2530,8 @@ async function openJob(job = null, presetCustomerId = "") {
   updateCreateInvoiceState();
   renderJobTimeline(job?.timeline || []);
   $("#job-dialog").showModal();
+  // Kortet er tegnet og staar paa skaermen; foerst nu er tilsynet set.
+  if (jobVisitsWereUnseen) void markJobVisitsSeen(requestedJobId);
 }
 function renderJobInvoices(items = []) {
   const target = $("#job-invoice-list");
@@ -2514,6 +2554,13 @@ function visitStatusLabel(status) {
     }[status] || status
   );
 }
+/*
+ * Var der en registrering, man ikke havde set, da opgaven blev aabnet?
+ * Saettes i openJob og laeses af renderJobVisits, saa kortet kan staa groent
+ * paa netop det besoeg - og vaere almindeligt naeste gang.
+ */
+let jobVisitsWereUnseen = false;
+
 function renderJobVisits(items = []) {
   const target = $("#job-visit-list");
   if (!target) return;
@@ -2538,8 +2585,15 @@ function renderJobVisits(items = []) {
           const meta = [visitStatusLabel(visit.status)];
           if (when) meta.push(formatDateTime(when));
           if (visit.performed_by_name) meta.push(visit.performed_by_name);
-          const heading = `${localeText("Visit", "Tilsyn")} ${Number(visit.visit_number || 0)} · ${visit.title || ""}`;
-          return `<button type="button" class="customer-invoice-item job-visit-item" data-visit-id="${escapeHtml(visit.public_id)}"><span><strong>${escapeHtml(heading)}</strong><small>${escapeHtml(meta.join(" · "))}</small></span><span class="customer-invoice-total">${Number(visit.duration_minutes || 0)} min.</span></button>`;
+          // Uden titel stod der "Tilsyn 1 · " med et skilletegn og ingenting efter.
+          const heading = [`${localeText("Visit", "Tilsyn")} ${Number(visit.visit_number || 0)}`, visit.title || ""]
+            .filter(Boolean)
+            .join(" · ");
+          const nyTid =
+            jobVisitsWereUnseen &&
+            visit.status === "performed" &&
+            Number(visit.duration_minutes || 0) > 0;
+          return `<button type="button" class="customer-invoice-item job-visit-item${nyTid ? " is-new-timelog" : ""}" data-visit-id="${escapeHtml(visit.public_id)}"><span><strong>${escapeHtml(heading)}</strong><small>${escapeHtml(meta.join(" · "))}</small></span><span class="customer-invoice-total">${Number(visit.duration_minutes || 0)} min.</span></button>`;
         })
         .join("")
     : `<p class="muted small">${escapeHtml(localeText("No visits have been recorded on this job yet.", "Der er endnu ikke registreret tilsyn på opgaven."))}</p>`;
@@ -2769,7 +2823,7 @@ function renderNotifications(unread) {
   $("#notification-list").innerHTML = notifications
     .map(
       (n) =>
-        `<div class="notification-row"><button type="button" class="notification-item${n.read ? " is-read" : ""}" data-key="${n.key}" data-view="${n.view}" data-entity="${escapeHtml(String(n.entity_id || ""))}"><span class="notification-dot"></span><span><strong>${escapeHtml(tr(n.title))}</strong><small>${escapeHtml(formatDateTime(n.due_at))}</small></span></button><button type="button" class="notification-dismiss" data-key="${n.key}" aria-label="${escapeHtml(tr("Clear notification"))}" title="${escapeHtml(tr("Clear notification"))}">×</button></div>`,
+        `<div class="notification-row"><button type="button" class="notification-item${n.read ? " is-read" : ""}" data-type="${escapeHtml(String(n.type || ""))}" data-key="${n.key}" data-view="${n.view}" data-entity="${escapeHtml(String(n.entity_id || ""))}"><span class="notification-dot"></span><span><strong>${escapeHtml(tr(n.title))}</strong><small>${escapeHtml(formatDateTime(n.due_at))}</small></span></button><button type="button" class="notification-dismiss" data-key="${n.key}" aria-label="${escapeHtml(tr("Clear notification"))}" title="${escapeHtml(tr("Clear notification"))}">×</button></div>`,
     )
     .join("");
   $("#notification-empty").hidden = notifications.length > 0;

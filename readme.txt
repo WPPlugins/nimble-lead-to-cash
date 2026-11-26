@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.84
+Stable tag: 1.37.85
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -188,6 +188,15 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.85 =
+* Time logged on a job that you have not seen yet is now marked in green: the
+  row in the job list, and inside the job the visit that carries the time. It
+  is the same kind of mark as the blue one for an unseen row, and it is read
+  the same way - here is something new. Opening the job clears the mark for
+  that job alone; the other jobs keep theirs, because a visit is only seen by
+  someone who opened the job it sits on. Registrations older than thirty days
+  do not light up.
 
 = 1.37.84 =
 * The bell can now be narrowed to your own work. An administrator receives the
@@ -983,6 +992,9 @@ the plugin.
   clauses, so the report still listed them. No code changed.
 
 == Upgrade Notice ==
+
+= 1.37.85 =
+Jobs with time logged that you have not opened are marked green until you open them. Nothing else changes.
 
 = 1.37.84 =
 An administrator can turn the bell's company-wide view off and see only their own work. Nothing changes unless you turn it on.

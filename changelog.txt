@@ -1,3 +1,19 @@
+= 1.37.85 =
+* **Time nobody has looked at is now green.** A registration lands on a job
+  while someone else is working, and until now there was nothing on the job
+  list to say so - the minutes were a number in a column among seven others.
+  The row is now marked green, and so is the visit inside the job that carries
+  the time.
+* The mark is cleared per job, not per list. The blue mark above it goes out
+  when the list is opened, because the list is what it points at; a visit sits
+  inside one job, so only opening that job can mean it has been seen. Jobs
+  seen are remembered per user, and the memory is pruned to the jobs that can
+  still light up.
+* Only registrations from the last thirty days count. Without a window, every
+  old job with time on it would light up the day the mark was introduced, and
+  the first thing anyone saw of the feature would be a list that is green all
+  the way down.
+
 = 1.37.84 =
 * **An administrator can now ask the bell for their own work only.** The rule
   has always been that work items reach whoever is responsible, and that an

@@ -19,6 +19,30 @@ final class NavigationController {
 	private const CUSTOMER_SEEN_META  = 'nimble_ltc_nav_customers_seen_at';
 	private const COMPLETED_SEEN_META = 'nimble_ltc_nav_completed_seen_at';
 
+	/*
+	 * Tidsregistreringerne huskes pr. opgave, ikke pr. liste.
+	 *
+	 * De to ovenfor er ét tidsstempel hver: har man aabnet listen, er hele
+	 * listen set. Det duer ikke her. Et tilsyn staar inde paa opgaven, saa man
+	 * har kun set det, hvis man har aabnet netop den opgave - og at aabne én
+	 * opgave maa ikke rydde maerket paa de ni andre. Derfor et kort fra
+	 * opgavens public_id til tidspunktet, den blev aabnet.
+	 *
+	 * Kortet holdes i skak af vinduet nedenfor: kun opgaver med en
+	 * registrering inden for de seneste 30 dage bliver staaende i det.
+	 */
+	private const JOB_VISITS_SEEN_META = 'nimble_ltc_nav_job_visits_seen';
+
+	/*
+	 * Hvor langt tilbage et tilsyn kan gøre en opgave groen.
+	 *
+	 * Uden et vindue ville hver eneste gamle opgave med tid paa lyse op den
+	 * dag, maerket blev taget i brug, og saa ville det foerste indtryk af
+	 * funktionen vaere en liste, der er groen hele vejen ned. Tredive dage er
+	 * det samme vindue, nye henvendelser bruger.
+	 */
+	private const VISIT_WINDOW_DAYS = 30;
+
 	public function __construct( private readonly SessionService $sessions ) {
 	}
 
@@ -52,6 +76,27 @@ final class NavigationController {
 	public function markSeen( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		$params  = (array) $request->get_json_params();
 		$section = sanitize_key( (string) ( $params['section'] ?? '' ) );
+
+		/*
+		 * Tilsynene meldes set for én opgave ad gangen, og id'et foelger med.
+		 * De oevrige sektioner er hele lister og har ikke et id.
+		 */
+		if ( $section === 'job_visits' ) {
+			$jobId = (string) ( $params['id'] ?? '' );
+			if ( $jobId === '' ) {
+				return new WP_Error(
+					'nimble_ltc_invalid_navigation_section',
+					'The job is missing.',
+					array( 'status' => 400 )
+				);
+			}
+			$userId = (int) $this->sessions->currentUser()?->ID;
+			$seen   = $this->jobVisitsSeen( $userId );
+			$seen[ $jobId ] = current_time( 'mysql', true );
+			update_user_meta( $userId, self::JOB_VISITS_SEEN_META, $seen );
+			return new WP_REST_Response( $this->counts( $userId ) );
+		}
+
 		$metaKey = match ( $section ) {
 			'customers' => self::CUSTOMER_SEEN_META,
 			'completed' => self::COMPLETED_SEEN_META,
@@ -113,11 +158,12 @@ final class NavigationController {
 		 */
 		if ( AccessScope::restrictedNow() ) {
 			return array(
-				'enquiries' => array(),
-				'customers' => array(),
-				'jobs'      => array(),
-				'invoices'  => array(),
-				'completed' => array(),
+				'enquiries'  => array(),
+				'customers'  => array(),
+				'jobs'       => array(),
+				'invoices'   => array(),
+				'completed'  => array(),
+				'timelogged' => array(),
 			);
 		}
 
@@ -190,7 +236,86 @@ final class NavigationController {
 				$wpdb->prefix . 'nimble_ltc_jobs',
 				$completedSeen
 			),
+			'timelogged' => $this->unseenTimeLogged( $userId, $nowUtc ),
 		);
+	}
+
+	/**
+	 * Opgaver med en registreret tid, brugeren ikke har vaeret inde og se.
+	 *
+	 * Et tilsyn uden minutter er en aftale, ikke en registrering, saa det
+	 * taeller ikke med - maerket skal betyde "her er der skrevet tid paa".
+	 * Sammenligningen mod det sete sker i PHP og ikke i SQL, fordi kortet
+	 * ligger i brugerens meta og ikke i en tabel, der kan joines.
+	 *
+	 * @return list<string>
+	 */
+	private function unseenTimeLogged( int $userId, string $nowUtc ): array {
+		global $wpdb;
+
+		$floor = gmdate(
+			'Y-m-d H:i:s',
+			strtotime( $nowUtc . ' UTC' ) - ( self::VISIT_WINDOW_DAYS * 86400 )
+		);
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT j.public_id AS public_id, MAX(v.created_at) AS logged_at
+				 FROM %i v
+				 INNER JOIN %i j ON j.id=v.job_id AND j.company_id=v.company_id
+				 WHERE v.company_id=1 AND v.status='performed' AND v.duration_minutes>0
+				   AND v.created_at>%s
+				 GROUP BY j.public_id
+				 ORDER BY logged_at DESC
+				 LIMIT 500",
+				$wpdb->prefix . 'nimble_ltc_job_visits',
+				$wpdb->prefix . 'nimble_ltc_jobs',
+				$floor
+			),
+			ARRAY_A
+		);
+
+		$seen  = $this->jobVisitsSeen( $userId );
+		$ids   = array();
+		$keep  = array();
+		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+			$jobId  = (string) $row['public_id'];
+			$logged = (string) $row['logged_at'];
+			if ( isset( $seen[ $jobId ] ) ) {
+				// Opgaven er stadig inden for vinduet, saa dens maerke beholdes.
+				$keep[ $jobId ] = $seen[ $jobId ];
+				if ( $logged <= $seen[ $jobId ] ) {
+					continue;
+				}
+			}
+			$ids[] = $jobId;
+		}
+
+		/*
+		 * Kortet beskaeres til det, der stadig kan lyse op. Ellers voksede det
+		 * med én post for hver opgave, nogen nogensinde har aabnet, og en
+		 * brugermeta er ikke et sted at samle paa den slags.
+		 */
+		if ( $keep !== $seen ) {
+			update_user_meta( $userId, self::JOB_VISITS_SEEN_META, $keep );
+		}
+
+		return $ids;
+	}
+
+	/** @return array<string,string> Opgavens public_id => hvornaar den blev aabnet. */
+	private function jobVisitsSeen( int $userId ): array {
+		$stored = get_user_meta( $userId, self::JOB_VISITS_SEEN_META, true );
+		if ( ! is_array( $stored ) ) {
+			return array();
+		}
+
+		$seen = array();
+		foreach ( $stored as $jobId => $at ) {
+			$seen[ (string) $jobId ] = (string) $at;
+		}
+
+		return $seen;
 	}
 
 	/**
