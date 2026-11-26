@@ -1,3 +1,53 @@
+= 1.37.83 =
+* **Plugin-siden paa wordpress.org beskriver nu arbejdet, ikke funktionsnavnene.**
+  Beskrivelsen var en punktliste; nu gaar den vejen igennem - henvendelse,
+  tilbud, opgave, faktura - og siger hvor data ligger, hvem der kan naa dem, og
+  hvad Free daekker alene. Ingen kode aendret.
+
+= 1.37.82 =
+* **En tilføjet notifikation kan nu også ryddes.** Vagten på nøglen krævede
+  præcis 64 hex-tegn — husets egne er sha256 — og kasserede derfor i stilhed
+  enhver nøgle fra et tillæg. Filterets egen dokumentation lovede det
+  modsatte: "it can be read and dismissed". Knappen gjorde ingenting,
+  notifikationen blev stående, og der var ikke noget at se efter.
+* Nøglen må nu være små bogstaver, tal, bindestreg og understreg, højst 64
+  tegn — kolonnens bredde, så ingen nøgle kan blive klippet og aldrig passe
+  til sig selv igen. Og mønsteret slutter på `\z` og ikke `$`: i PHP matcher
+  `$` også lige før et afsluttende linjeskift, så "noget
+" ville være
+  sluppet igennem og skrevet med sit linjeskift.
+
+= 1.37.81 =
+* En fil, systemet selv frembringer, kan nu arkiveres på både kontakten og
+  henvendelsen — som en uploadet fil altid har kunnet. Og den hedder en
+  kontakt, ikke en kunde: et tilbud går som regel til en henvendelse, der
+  endnu ikke er blevet kunde, og fejlbeskeden "kunden blev ikke fundet" ville
+  have sendt den, der ledte, det forkerte sted hen.
+
+= 1.37.80 =
+* Et tilbud kan nu bære sin egen korte besked til kunden. Den hører til på
+  tilbuddet og ikke på afsendelsen: det er ved oprettelsen, man ved hvad
+  filerne er, og det er den samme sætning, der skal med, hvis tilbuddet
+  sendes igen.
+
+= 1.37.79 =
+* Et tilbud husker nu, hvilken af to slags det er: et med et genereret
+  dokument, eller et, der **er** de vedhæftede filer. Valget hører til på
+  tilbuddet og ikke på afsendelsen, fordi det afgør, hvilke felter der
+  overhovedet er nogen mening i at udfylde.
+
+= 1.37.78 =
+* Virksomhedsindstillingerne kan nu rumme flere navngivne beskeder at sende
+  et tilbud med, ikke kun én standard. Standarden bliver, hvor den er, og
+  bliver stadig brugt, når ingen vælger noget andet.
+* Dokumentlageret har fået en vej for filer, systemet selv frembringer —
+  f.eks. en kundes svarmail, hentet i postkassen og gemt som den kom.
+  Bevidst adskilt fra upload-ruten: dens hvidliste over filtyper er en
+  sikkerhedsgrænse for, hvad en bruger må aflevere, og den skal ikke udvides,
+  blot fordi pluginnet selv skal kunne gemme noget. Af samme grund kan den
+  slags "accept" ikke uploades i hånden: et bevis, der kan laves med en
+  formular, beviser ingenting.
+
 = 1.37.77 =
 * Henvendelsens kort viser nu, hvor den kom fra: kampagnen og den
   landingsside, besøget startede på. Begge dele har været gemt hele tiden -

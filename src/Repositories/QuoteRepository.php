@@ -486,6 +486,28 @@ final class QuoteRepository {
 				'vat_rate'         => $vat,
 			); }
 		return array(
+			/*
+			 * To slags tilbud.
+			 *
+			 * Som regel er tilbuddet det dokument, LTC tegner af linjerne
+			 * nedenfor. Men nogle gange ligger det i filer, der allerede
+			 * findes - en tegning, et overslag fra en leverandoer - og saa er
+			 * linjer, adresser og betalingsbetingelser felter, ingen udfylder,
+			 * og et dokument, der ville modsige vedhaeftningerne.
+			 *
+			 * Valget staar paa tilbuddet og ikke paa afsendelsen, fordi det er
+			 * ved oprettelsen, det afgoer hvad der overhovedet skal udfyldes.
+			 */
+			'attachments_only' => ! empty( $in['attachments_only'] ),
+			/*
+			 * Den korte besked, filerne sendes med.
+			 *
+			 * Den hoerer til paa tilbuddet og ikke i Send-dialogen: det er ved
+			 * oprettelsen, man ved hvad filerne er, og det er den samme
+			 * saetning, der skal med, hvis tilbuddet sendes igen. Tom = husets
+			 * almindelige tilbudsbesked bruges.
+			 */
+			'cover_message'   => sanitize_textarea_field( (string) ( $in['cover_message'] ?? '' ) ),
 			'title'           => sanitize_text_field( (string) ( $in['title'] ?? '' ) ),
 			'quote_date'      => $this->date( (string) ( $in['quote_date'] ?? gmdate( 'Y-m-d' ) ) ),
 			'valid_until'     => $this->date( (string) ( $in['valid_until'] ?? '' ), true ),

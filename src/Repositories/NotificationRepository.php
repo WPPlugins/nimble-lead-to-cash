@@ -338,11 +338,36 @@ final class NotificationRepository {
 			'unread' => count( array_filter( $items, static fn( $i )=> ! $i['read'] ) ),
 		);
 	}
+	/**
+	 * En noegle, der maa skrives i tabellen.
+	 *
+	 * Husets egne er sha256 - 64 hex-tegn - og vagten her krævede netop det.
+	 * Men filteret nimble_ltc_notifications lover et tilfoejet punkt, at det
+	 * "kan laeses og ryddes som ethvert andet", og den slags noegler ser ud
+	 * som 'nimble-dunning-wait-a1b2c3'. De blev tavst kasseret: knappen gjorde
+	 * ingenting, notifikationen blev staaende, og der var intet at se efter.
+	 *
+	 * Noeglen kommer fra browseren, saa den skal stadig vaere snaever. Den
+	 * bindes som en parameter, saa faren er ikke SQL men skrald i tabellen -
+	 * og kolonnen er char(64), saa en laengere noegle ville blive klippet og
+	 * aldrig passe igen. Derfor: smaa bogstaver, tal, bindestreg og
+	 * understreg, hoejst 64 tegn.
+	 *
+	 * \z og ikke $: i PHP matcher $ ogsaa lige foer et afsluttende linjeskift,
+	 * saa "nimble-dunning
+" ville slippe igennem - blive skrevet med sit
+	 * linjeskift og aldrig passe til den noegle, filteret giver naeste gang.
+	 * Altsaa praecis den fejl, vagten her blev lavet om for at rette.
+	 */
+	private static function validKey( $key ): bool {
+		return (bool) preg_match( '/^[a-z0-9][a-z0-9_\-]{0,63}\z/', (string) $key );
+	}
+
 	public function markRead( int $userId, array $keys ): void {
 		global $wpdb;
 		$now = current_time( 'mysql', true );
 		foreach ( array_slice( $keys, 0, 100 ) as $key ) {
-			if ( ! preg_match( '/^[a-f0-9]{64}$/', (string) $key ) ) {
+			if ( ! self::validKey( $key ) ) {
 				continue;
 			}
 			// Upsert that keeps dismissed_at intact (REPLACE would reset it).
@@ -363,7 +388,7 @@ final class NotificationRepository {
 		global $wpdb;
 		$now = current_time( 'mysql', true );
 		foreach ( array_slice( $keys, 0, 200 ) as $key ) {
-			if ( ! preg_match( '/^[a-f0-9]{64}$/', (string) $key ) ) {
+			if ( ! self::validKey( $key ) ) {
 				continue;
 			}
 			$wpdb->replace(

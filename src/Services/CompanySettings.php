@@ -57,6 +57,9 @@ final class CompanySettings {
 	private const OPTION = 'nimble_ltc_company_settings';
 
 	/** @return array<string,mixed> */
+	/** Nok til husets egne beskeder; en liste laengere end det er en skuffe. */
+	private const MAX_QUOTE_TEMPLATES = 10;
+
 	public function get(): array {
 		$stored = get_option( self::OPTION, array() );
 		$stored = is_array( $stored ) ? $stored : array();
@@ -237,6 +240,17 @@ final class CompanySettings {
 			'email_message'       => sanitize_textarea_field( (string) ( $localeChanged ? $this->mailDefaults( $locale )['email_message'] : ( $raw['email_message'] ?? $current['email_message'] ) ) ),
 			'quote_email_subject' => sanitize_text_field( (string) ( $localeChanged ? $this->mailDefaults( $locale )['quote_email_subject'] : ( $raw['quote_email_subject'] ?? $current['quote_email_subject'] ) ) ),
 			'quote_email_message' => sanitize_textarea_field( (string) ( $localeChanged ? $this->mailDefaults( $locale )['quote_email_message'] : ( $raw['quote_email_message'] ?? $current['quote_email_message'] ) ) ),
+			/*
+			 * De oevrige beskeder, et tilbud kan sendes med.
+			 *
+			 * Standarden ovenfor staar for sig: den bruges, naar ingen vaelger
+			 * noget, og den findes i forvejen i hvert sprog. De her er husets
+			 * egne - "kun filerne", "efter besoeget", "paamindelse" - og de
+			 * foelger ikke sproget, fordi de er skrevet i haanden.
+			 */
+			'quote_email_templates' => $this->sanitizeQuoteTemplates(
+				$raw['quote_email_templates'] ?? $current['quote_email_templates'] ?? array()
+			),
 			'review_email_subject' => sanitize_text_field( (string) ( $localeChanged ? $this->mailDefaults( $locale )['review_email_subject'] : ( $raw['review_email_subject'] ?? $current['review_email_subject'] ?? $this->mailDefaults( $locale )['review_email_subject'] ) ) ),
 			'review_email_message' => sanitize_textarea_field( (string) ( $localeChanged ? $this->mailDefaults( $locale )['review_email_message'] : ( $raw['review_email_message'] ?? $current['review_email_message'] ?? $this->mailDefaults( $locale )['review_email_message'] ) ) ),
 			/*
@@ -340,6 +354,46 @@ final class CompanySettings {
 	 *
 	 * @return array<string,mixed>
 	 */
+	/**
+	 * Renser listen af navngivne tilbudsbeskeder.
+	 *
+	 * Navnet er det, der afgoer om en raekke findes: en skabelon uden navn kan
+	 * ikke vaelges, og en tom raekke i enden af et skema er ikke en skabelon,
+	 * den er en raekke, nogen ikke udfyldte.
+	 *
+	 * @param mixed $raw
+	 * @return list<array{id:string,name:string,subject:string,message:string}>
+	 */
+	private function sanitizeQuoteTemplates( $raw ): array {
+		if ( ! is_array( $raw ) ) {
+			return array();
+		}
+		$out  = array();
+		$seen = array();
+		foreach ( array_slice( $raw, 0, self::MAX_QUOTE_TEMPLATES ) as $row ) {
+			if ( ! is_array( $row ) ) {
+				continue;
+			}
+			$name = sanitize_text_field( (string) ( $row['name'] ?? '' ) );
+			$name = trim( mb_substr( $name, 0, 60 ) );
+			if ( $name === '' ) {
+				continue;
+			}
+			$id = sanitize_key( (string) ( $row['id'] ?? '' ) );
+			if ( $id === '' || in_array( $id, $seen, true ) ) {
+				$id = sanitize_key( 'tpl-' . wp_generate_password( 8, false, false ) );
+			}
+			$seen[] = $id;
+			$out[]  = array(
+				'id'      => $id,
+				'name'    => $name,
+				'subject' => mb_substr( sanitize_text_field( (string) ( $row['subject'] ?? '' ) ), 0, 200 ),
+				'message' => mb_substr( sanitize_textarea_field( (string) ( $row['message'] ?? '' ) ), 0, 4000 ),
+			);
+		}
+		return $out;
+	}
+
 	public function saveTermsDocument( string $storage, string $displayName ): array {
 		$next                      = $this->get();
 		$next['terms_pdf_storage'] = $storage === '' ? '' : sanitize_file_name( $storage );
@@ -366,6 +420,9 @@ final class CompanySettings {
 			'logo_url'      => '',
 			'payment_text'  => '',
 			'payment_terms' => self::DEFAULT_PAYMENT_TERMS,
+			// Husets egne tilbudsbeskeder. Tom som udgangspunkt: standarden
+			// ovenfor er den, der sendes med, til nogen skriver flere.
+			'quote_email_templates' => array(),
 			'payment_reminder_enabled' => '0',
 			'payment_reminder_enabled_at' => '',
 			'payment_reminder_days_after_due' => 1,

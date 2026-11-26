@@ -38,7 +38,18 @@ final class DocumentRepository {
 		'text/plain'               => 'txt',
 	);
 
+	/** Det, en bruger maa aflevere gennem upload-ruten. */
 	public const KINDS = array( 'quote', 'other' );
+
+	/*
+	 * 'accept' staar udenfor med vilje.
+	 *
+	 * Det er kundens eget svar paa et tilbud, hentet i postkassen og gemt som
+	 * det kom - et bevis, ikke et bilag. Stod det i KINDS, kunne hvem som
+	 * helst uploade en PDF og kalde den en accept, og saa var hele pointen
+	 * vaek: et bevis, der kan laves i handen, beviser ingenting.
+	 */
+	private const GENERATED_KINDS = array( 'accept', 'other' );
 
 	public function __construct(
 		private readonly LeadRepository $leads,
@@ -102,6 +113,99 @@ final class DocumentRepository {
 			)
 		);
 
+		if ( $inserted === false ) {
+			wp_delete_file( $target );
+			throw new RuntimeException( 'The document could not be registered.' );
+		}
+
+		return $this->get( $publicId );
+	}
+
+	/**
+	 * Arkiver en fil, systemet selv har frembragt.
+	 *
+	 * Adskilt fra upload() med vilje. Den rute er en doer ud mod verden, og
+	 * dens hvidliste over filtyper er en sikkerhedsgraense: hvad en bruger maa
+	 * aflevere. Det her er ikke en aflevering - det er bytes, pluginnet selv
+	 * har hentet, f.eks. en kundes svarmail laest i postkassen. At udvide
+	 * hvidlisten for at kunne gemme den ville aabne doeren for alle.
+	 *
+	 * Filen lander samme sted som de uploadede, uden for web-roden, og hentes
+	 * gennem den samme godkendte download-rute.
+	 *
+	 * @param string $bytes     Filens indhold.
+	 * @param string $filename  Navnet, et menneske skal se.
+	 * @param string $extension Filendelsen paa disken, uden punktum.
+	 * @param string $contactPublicId Kontakten - kunde eller ej.
+	 * @param string $leadPublicId Henvendelsen, filen ogsaa hoerer til, hvis der er en.
+	 * @return array<string,mixed>
+	 */
+	public function storeGenerated(
+		string $bytes,
+		string $filename,
+		string $mimeType,
+		string $extension,
+		string $contactPublicId,
+		string $kind,
+		int $userId,
+		string $leadPublicId = ''
+	): array {
+		global $wpdb;
+
+		/*
+		 * En kontakt, ikke noedvendigvis en kunde.
+		 *
+		 * Et tilbud gaar som regel til en henvendelse, der endnu ikke er
+		 * blevet kunde - og svaret paa det tilbud er netop den dokumentation,
+		 * der skal bruges, hvis det senere gaar skaevt. Opslaget her ser ikke
+		 * paa status, og det skal det heller ikke.
+		 */
+		$contactId = $this->contacts->internalIdByPublicId( $contactPublicId );
+		if ( $contactId < 1 ) {
+			throw new RuntimeException( 'The contact was not found.' );
+		}
+		/*
+		 * Begge, naar der er en henvendelse.
+		 *
+		 * listForLead() soeger paa lead_id og listForCustomer() paa
+		 * contact_id, saa en raekke med begge staar begge steder - og det er
+		 * den samme raekke, ikke to kopier. Det er ogsaa saadan upload()
+		 * goer det, naar nogen laegger en fil paa en henvendelse.
+		 */
+		$leadId = $leadPublicId !== '' ? $this->leads->internalIdByPublicId( $leadPublicId ) : 0;
+		$size = strlen( $bytes );
+		if ( $size < 1 ) {
+			throw new RuntimeException( 'The document is empty.' );
+		}
+		if ( $size > self::MAX_SIZE ) {
+			throw new RuntimeException( 'The document is too large.' );
+		}
+
+		$extension = strtolower( preg_replace( '/[^a-z0-9]/i', '', $extension ) ?: 'bin' );
+		$directory = $this->directory();
+		$storage   = wp_generate_uuid4() . '.' . $extension;
+		$target    = $directory . '/' . $storage;
+		if ( file_put_contents( $target, $bytes, LOCK_EX ) === false ) {
+			throw new RuntimeException( 'The document could not be saved.' );
+		}
+
+		$publicId = wp_generate_uuid4();
+		$inserted = $wpdb->insert(
+			$wpdb->prefix . 'nimble_ltc_documents',
+			array(
+				'public_id'    => $publicId,
+				'company_id'   => 1,
+				'lead_id'      => $leadId > 0 ? $leadId : null,
+				'contact_id'   => $contactId,
+				'kind'         => in_array( $kind, self::GENERATED_KINDS, true ) ? $kind : 'other',
+				'filename'     => mb_substr( sanitize_file_name( $filename ), 0, 190 ),
+				'storage_name' => $storage,
+				'mime_type'    => mb_substr( $mimeType, 0, 120 ),
+				'size_bytes'   => $size,
+				'uploaded_by'  => max( 0, $userId ),
+				'created_at'   => current_time( 'mysql', true ),
+			)
+		);
 		if ( $inserted === false ) {
 			wp_delete_file( $target );
 			throw new RuntimeException( 'The document could not be registered.' );

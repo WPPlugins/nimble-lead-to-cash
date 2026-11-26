@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.77
+Stable tag: 1.37.83
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -16,7 +16,25 @@ Lead to Cash by NimblePlugins is a self-hosted workflow for service businesses t
 
 https://youtu.be/JbFvNNL2Wfo
 
-The Free plugin includes:
+Most small service businesses run on a contact form, a spreadsheet, a folder of PDF files and an accounting program that first hears about a job once it is over. Lead to Cash replaces the middle of that chain. An enquiry arrives, becomes a quote, the quote becomes a job, the job becomes an invoice, and the invoice is followed until it is paid - in one place, on your own server, with the history of every step kept beside the record it belongs to.
+
+It is not a set of custom post types with an admin screen in front. Lead to Cash creates its own database tables and runs as a private single-page app on your site, opened from the WordPress admin menu and reachable only by the users you give access to. The working day happens in that app; the WordPress admin is where you configure it.
+
+= From enquiry to paid invoice =
+
+**Enquiries.** New enquiries are listed as they arrive, with the source they came from, the owner responsible, the status, and the next action with a date on it. Actions whose date has passed are raised on the dashboard before you start, so nothing waits quietly. Enquiries that come in by phone are written straight into the same list, and a second enquiry on a contact who already has one open is flagged before it is saved.
+
+**Customers.** Each contact has a single record: details, the enquiries behind them, their documents, what they currently owe, and the activity history beside it. A Danish CVR number or a European VAT number can be looked up, so the registered name and address are filled in for you.
+
+**Quotes.** A quote is written with line items, an introduction and your own terms attached, produced as a PDF and emailed to the customer from the site. Every quote carries its value and its expiry date, so the pipeline shows what is genuinely still open rather than everything ever sent.
+
+**Jobs.** An accepted quote becomes a job with an owner, a deadline, a priority and an economy of its own. Finished work moves to a completed list that stays searchable, with the invoices raised against it linked from the job.
+
+**Invoices.** Invoices are produced as PDF documents with your payment terms and, if you use one, a payment QR code. An invoice runs from draft to paid and keeps track of partial payments, credit notes and what is overdue - and it remembers which job it came from.
+
+**Reports and audit log.** The reports cover enquiries received, win rate, what was quoted, what was invoiced, what was paid, and how long payment actually took. The audit log records every change: who made it, when, and what it touched.
+
+= What the free plugin includes =
 
 * Enquiries and manual lead creation
 * Customers
@@ -34,9 +52,25 @@ The Free plugin includes:
 * Lead to Cash user administration in WordPress
 * Scheduled backups of Lead to Cash data, kept on the server, with restore and import of a saved backup file
 
-Lead to Cash contains no licence check, no account requirement and no time limit. A product key applies only to the separately installed Lead to Cash Pro add-on, whose code is not part of this plugin.
+= Users and access =
 
-Your operational data is stored in dedicated tables in your WordPress database, and backups are kept there too. It leaves the server only when you ask it to: see External services.
+Whether a person may open Lead to Cash at all is a WordPress capability, carried by a dedicated "Lead to Cash operator" role that the plugin adds. What they may do once inside is a separate setting with three levels - User, Consultant and Admin - so an administrator of the website is not automatically an administrator of the business data. Both are managed from the WordPress admin.
+
+= Your data stays on your server =
+
+Lead to Cash stores everything in its own tables in your WordPress database, and keeps its backups there as well. Sensitive contact and activity fields are encrypted locally with an installation key that is never sent anywhere, and you can define that key in wp-config.php so that a copy of the database on its own cannot decrypt your customer data.
+
+The plugin never contacts NimblePlugins, sends no analytics and has no telemetry. It reaches the internet only when a user asks for something that needs it - a CVR or VAT lookup, or a logo or QR image given as a web address. Each case is listed under External services below.
+
+It also plugs into WordPress's own Export Personal Data and Erase Personal Data tools, and it can remove every trace of itself on uninstall if you turn that option on.
+
+= English and Danish =
+
+English is the product language. Danish is translated throughout, and choosing it also switches the economic defaults: DKK, 25% VAT, CVR labels and Danish document prefixes. Documents that are already saved keep the values they were written with. A searchable Help & FAQ centre is built in, in both languages.
+
+= No licence, no account, no time limit =
+
+The free plugin is complete on its own. There is no licence check, no account requirement, no feature that expires and no upsell in the middle of the workflow. A product key applies only to the separately installed Lead to Cash Pro add-on, whose code is not part of this plugin.
 
 Product information: https://nimbleplugins.com/lead-to-cash/
 
@@ -154,6 +188,46 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.83 =
+* The plugin page now describes the work instead of listing feature names: how
+  an enquiry becomes a quote, a job and an invoice, where the data is kept, who
+  can reach it, and what the free plugin covers on its own. No code changed.
+
+= 1.37.82 =
+* A notification added by an add-on can now be dismissed, as the filter's own
+  documentation has always promised. The key guard demanded exactly 64 hex
+  characters - the shape of this plugin's own sha256 keys - and silently
+  discarded every other, so the button did nothing and there was nothing to
+  look for.
+
+= 1.37.81 =
+* A file the system produces itself can now be filed against both the contact
+  and the enquiry, as an uploaded file always could. And it is called a
+  contact, not a customer: a quote usually goes to an enquiry that has not
+  become a customer yet.
+
+= 1.37.80 =
+* A quote can now carry its own short message to the customer. It belongs on
+  the quote rather than on the send: the moment of writing it is when you
+  know what the files are, and it is the same sentence that should go along
+  if the quote is sent again.
+
+= 1.37.79 =
+* A quote now records which of two kinds it is: one with a generated
+  document, or one that is the attached files themselves. The choice belongs
+  on the quote rather than on the send, because it decides which fields there
+  is any point filling in at all.
+
+= 1.37.78 =
+* The company settings can now hold several named messages to send a quote
+  with, not only one default. The default stays where it is and is still used
+  when nothing else is chosen.
+* The document store has gained a path for files the system produces itself,
+  such as a reply read from the mailbox and kept as it arrived. Deliberately
+  separate from the upload route: that route's list of accepted file types is
+  a security boundary for what a user may hand over, and it should not be
+  widened merely so the plugin can save something of its own.
 
 = 1.37.77 =
 * An enquiry's record now shows where it came from: the campaign and the
@@ -899,6 +973,9 @@ the plugin.
   clauses, so the report still listed them. No code changed.
 
 == Upgrade Notice ==
+
+= 1.37.83 =
+Documentation only. The plugin page has a fuller description; the plugin itself is unchanged.
 
 = 1.37.58 =
 Unread notifications now appear in the browser tab title and icon. Nothing else changes.
