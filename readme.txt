@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.87
+Stable tag: 1.37.88
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -188,6 +188,17 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.37.88 =
+* The enquiry sources in the report are one list again. Every combination of
+  source and medium had been given its own bar, and the list had grown to
+  thirteen: Google stood in three places, and two bars held a single enquiry
+  each. Only the search engines are now split, into SEO and Ads, because that
+  is where the difference is worth money. Every other source stands as itself:
+  a contact form filled in after an organic visit is still a contact form.
+* One word for it. A search result was called SEO in one place and organic in
+  another, for the same stored value. It is SEO everywhere now, and paid search
+  is Ads, on the enquiry itself as well as in the report.
 
 = 1.37.87 =
 * A job can now carry an hourly rate. Where the job has no expected revenue,
@@ -1011,6 +1022,9 @@ the plugin.
   clauses, so the report still listed them. No code changed.
 
 == Upgrade Notice ==
+
+= 1.37.88 =
+The report's enquiry sources are grouped: search engines split into SEO and Ads, every other source stands as itself. Nothing is lost, and the figures are unchanged.
 
 = 1.37.87 =
 Jobs can carry an hourly rate. It fills the economy column where there is no expected revenue; an expected revenue still takes precedence.

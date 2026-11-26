@@ -1623,35 +1623,30 @@ function reportEnquirySourceLabel(source) {
  * elleve henvendelser - ikke om de blev betalt for. En kilde uden medium
  * staar som den altid har gjort.
  */
+/*
+ * Soegemaskinerne, og kun dem, deles i SEO og Ads.
+ *
+ * Det er der, forskellen er penge vaerd: betalte vi for den henvendelse eller
+ * ej. Paa alle andre kilder siger mediet ikke noget, der er en soejle vaerd -
+ * en kontaktformular udfyldt efter et organisk besoeg er stadig en
+ * kontaktformular, og den stod som sin egen raekke med ét i.
+ */
+const REPORT_SEARCH_ENGINES = new Set(["google", "bing", "other_search"]);
+
 function reportChannelLabel(key) {
   const [kilde, medium] = String(key || "").split("|");
   const k = String(kilde || "").toLowerCase();
   const m = String(medium || "").toLowerCase();
-  /*
-   * Kanalen ved sit eget navn. "Google · organisk" er en beskrivelse af to
-   * felter; Google SEO er det, folk kalder det, og det hoerer hjemme paa lige
-   * fod med Google Ads. Det er den samme skelnen - betalt eller ej - men sagt
-   * i rapportens eget sprog i stedet for databasens.
-   */
-  const navngivet = {
-    "google|cpc": localeText("Google Ads", "Google Ads"),
-    "google|organic": localeText("Google SEO", "Google SEO"),
-    "bing|cpc": localeText("Bing Ads", "Bing Ads"),
-    "bing|organic": localeText("Bing SEO", "Bing SEO"),
-    "other_search|cpc": localeText("Other search ads", "Andre søgeannoncer"),
-    "other_search|organic": localeText("Other SEO", "Andet SEO"),
-    "meta|cpc": localeText("Meta Ads", "Meta Ads"),
-    "meta|social": localeText("Meta", "Meta"),
-  }[k + "|" + m];
-  if (navngivet) return navngivet;
-  /*
-   * Og ellers kildens navn alene. Et medium uden et ord for sig selv - tomt,
-   * "none" - tilfoejer ingenting, og to soejler der hedder det samme er
-   * daarligere end det ene tal de deler.
-   */
   const navn = reportEnquirySourceLabel(kilde);
-  const rest = labelForMedium(medium);
-  return rest ? navn + " · " + rest : navn;
+  if (!REPORT_SEARCH_ENGINES.has(k)) return navn;
+  /*
+   * Alt der ikke er maerket som annonce, regnes som SEO. Det er et skoen:
+   * mediet mangler paa de aeldre raekker, hvor "website" blev gemt i stedet
+   * for et rigtigt medium. Den aerlige grund til at kalde dem SEO er, at en
+   * annonce altid har et spor efter sig - gclid, utm_medium=cpc - saa en
+   * henvendelse uden det spor er med overvejende sandsynlighed ikke betalt.
+   */
+  return m === "cpc" ? navn + " Ads" : navn + " SEO";
 }
 
 function reportPaymentMethodLabel(method) {
@@ -4896,8 +4891,13 @@ function labelForSource(source) {
 function labelForMedium(medium) {
   return (
     {
-      cpc: localeText("paid", "betalt"),
-      organic: localeText("organic", "organisk"),
+      /*
+       * Samme to ord som rapporten bruger. Stod der "organisk" her og
+       * "SEO" der, var det to navne paa den samme ting - og det var
+       * praecis det, der gjorde listen svaer at laese.
+       */
+      cpc: "Ads",
+      organic: "SEO",
       social: localeText("social", "socialt"),
       referral: localeText("link", "link"),
       none: "",

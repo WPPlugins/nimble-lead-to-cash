@@ -1,3 +1,19 @@
+= 1.37.88 =
+* **Thirteen bars became ten.** Each combination of source and medium had its
+  own bar in the report, and more kept arriving. Google was in three of them -
+  Google, Google SEO, Google Ads - while "Contact form - organic" and "Contact
+  form - paid" held one enquiry each.
+* Only the search engines are split now, into SEO and Ads. On every other
+  source the medium says nothing worth a bar of its own. Anything not marked as
+  an advert counts as SEO: an advert always leaves a trace behind it, so an
+  enquiry without one is, on balance, not paid for.
+* And one word for the thing. The same stored value was called SEO in the
+  report and organic on the enquiry. It is SEO in both places now, and cpc is
+  Ads.
+* tools/check/report-channels.js runs the rule against the combinations that
+  actually occur, including the old rows where "website" was stored as a
+  medium, and checks that the ten bars still add up to every enquiry.
+
 = 1.37.87 =
 * **An hourly rate on a job.** A job with time logged and no budget stood with
   a dash in the economy column, however many hours had gone into it. It can now
