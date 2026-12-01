@@ -59,6 +59,43 @@ final class UninvoicedValue {
 	}
 
 	/**
+	 * Aftalt arbejde, der ikke er faktureret: beloeb og antal opgaver.
+	 *
+	 * Budget-delen alene, uden estimaterne. Et budget staar paa en opgave, der
+	 * findes, og det er dét, der er aftalt; et estimat er et tal, nogen skoennede
+	 * paa en henvendelse, og hoerer ikke under et kort, der hedder "aftalt".
+	 *
+	 * Det afgoerende: opgaverne grupperes paa COALESCE(lead_id,0), saa en opgave
+	 * UDEN henvendelse taeller med. Rapportens egen restopgoerelse gjorde det
+	 * ikke - den byggede paa henvendelser vundet i perioden, og en opgave til
+	 * 20.400 kr. uden henvendelse bag sig var derfor usynlig. Staar der et aftalt
+	 * beloeb paa en opgave, taeller det, og der skal ikke en henvendelse til.
+	 *
+	 * @return array{minor:int,jobs:int}
+	 */
+	public function agreedJobWork(): array {
+		global $wpdb;
+
+		/*
+		 * Beloeb og antal skal komme fra den samme opgoerelse.
+		 *
+		 * Foerst taltes opgaver med et budget over nul i en forespoergsel for
+		 * sig. Det gav 8, mens beloebet daekkede 9: én opgave har intet
+		 * budget og faar sin vaerdi af registreret tid gange timeprisen, saa
+		 * den var med i summen og ude af taellingen. To tal om det samme, og
+		 * kun det ene kunne efterproeves.
+		 */
+		$minor = 0;
+		$count = 0;
+		foreach ( $this->detailsByContact() as $post ) {
+			$minor += (int) $post['budget'];
+			$count += (int) ( $post['jobs'] ?? 0 );
+		}
+
+		return array( 'minor' => max( 0, $minor ), 'jobs' => $count );
+	}
+
+	/**
 	 * Det samme, delt op efter hvor tallet kommer fra.
 	 *
 	 * Kundelisten viser de to hver for sig, fordi de ikke er lige meget vaerd:
@@ -66,7 +103,10 @@ final class UninvoicedValue {
 	 * nogen skoennede paa en henvendelse. Et kort, der lagde dem sammen uden at
 	 * sige hvad der var hvad, kunne ikke efterproeves.
 	 *
-	 * @return array<int,array{budget:int,estimate:int,total:int}>
+	 * `jobs` er antallet af opgaver bag beloebet, saa et kort kan vise de to
+	 * sammen uden at de kan komme til at sige hver sit.
+	 *
+	 * @return array<int,array{budget:int,estimate:int,total:int,jobs:int}>
 	 */
 	public function detailsByContact(): array {
 		if ( self::$memo !== null ) {
@@ -156,10 +196,12 @@ final class UninvoicedValue {
 				if ( $post['total'] <= 0 ) {
 					continue;
 				}
-				$byContact[ $contactId ] ??= array( 'budget' => 0, 'estimate' => 0, 'total' => 0 );
+				$byContact[ $contactId ] ??= array( 'budget' => 0, 'estimate' => 0, 'total' => 0, 'jobs' => 0 );
 				$byContact[ $contactId ]['budget']   += $post['budget'];
 				$byContact[ $contactId ]['estimate'] += $post['estimate'];
 				$byContact[ $contactId ]['total']    += $post['total'];
+				/* Kun opgaver, der faktisk baerer noget af beloebet. */
+				$byContact[ $contactId ]['jobs']     += $post['budget'] > 0 ? (int) $gruppe['jobs'] : 0;
 			}
 		}
 

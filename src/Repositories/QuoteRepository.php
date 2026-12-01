@@ -202,9 +202,22 @@ final class QuoteRepository {
 		}
 		$target = array( 'accepted' => 'won', 'rejected' => 'lost' )[ $target ] ?? $target;
 		$current = array( 'accepted' => 'won', 'rejected' => 'lost' )[ (string) $row['status'] ] ?? (string) $row['status'];
+		/*
+		 * Annulleret: sendt, men det tæller ikke.
+		 *
+		 * Et tilbud sendt til den forkerte, med den forkerte pris, eller som
+		 * prøve, er hverken vundet, tabt eller udløbet. Uden den mulighed
+		 * tvinger systemet nogen til at kalde det noget, det ikke er - og så
+		 * lyver tallene. Rækken bliver stående, for mailen gik ud af huset;
+		 * den tælles bare ingen steder.
+		 */
 		$allowed = array(
 			'draft' => array( 'sent' ),
-			'sent'  => array( 'won', 'lost', 'expired' ),
+			'sent'  => array( 'won', 'lost', 'expired', 'cancelled' ),
+			// Også bagefter: at opdage fejlen dagen efter er det almindelige.
+			'won'      => array( 'cancelled' ),
+			'lost'     => array( 'cancelled' ),
+			'expired'  => array( 'cancelled' ),
 		);
 		if ( ! isset( $allowed[ $current ] ) || ! in_array( $target, $allowed[ $current ], true ) ) {
 			throw new RuntimeException( 'The quote status cannot be changed that way.' );
@@ -214,14 +227,29 @@ final class QuoteRepository {
 			'won'     => 'accepted_at',
 			'lost'    => 'rejected_at',
 			'expired' => 'expired_at',
-		)[ $target ];
+		)[ $target ] ?? '';
 		$now    = current_time( 'mysql', true );
 		$update = array(
 			'status'     => $target,
-			$field       => $now,
 			'updated_at' => $now,
 		);
-		$formats = array( '%s', '%s', '%s' );
+		$formats = array( '%s', '%s' );
+		if ( $field !== '' ) {
+			$update[ $field ] = $now;
+			$formats[]        = '%s';
+		}
+		if ( $target === 'cancelled' ) {
+			/*
+			 * Tidspunktet står i øjebliksbilledet og ikke i en ny kolonne.
+			 * Et felt mere i tabellen skal migreres hos alle, der har
+			 * pluginnet, og det er en høj pris for en dato, kun denne ene
+			 * status bruger.
+			 */
+			$snapshot                  = $this->crypto->decryptArray( (string) $row['snapshot_cipher'] );
+			$snapshot['cancelled_at']  = $now;
+			$update['snapshot_cipher'] = $this->crypto->encryptArray( $snapshot );
+			$formats[]                 = '%s';
+		}
 		if ( $target === 'sent' && $current === 'draft' ) {
 			$snapshot = $this->crypto->decryptArray( (string) $row['snapshot_cipher'] );
 			$this->validateFinal( $snapshot, (int) $row['total_minor'] );
@@ -641,7 +669,20 @@ final class QuoteRepository {
 	private function validateFinal( array $s, int $total ): void {
 		if ( trim( (string) ( $s['title'] ?? '' ) ) === '' ) {
 			throw new RuntimeException( 'The title is required.' );
-		} if ( ( $s['lines'] ?? array() ) === array() || $total <= 0 ) {
+		}
+		/*
+		 * Et tilbud, der ER de vedhæftede filer, har ingen linjer.
+		 *
+		 * Det er hele meningen med den slags: prisen står i tegningen eller i
+		 * det brev, nogen allerede har skrevet, og linjerne blev aldrig
+		 * udfyldt. Kravet om mindst én linje og en positiv total gjorde derfor
+		 * den type tilbud umulig at sende overhovedet - fejlen kom først, når
+		 * man trykkede send, og sagde noget andet end det, der var galt.
+		 *
+		 * At der skal være en fil med, bliver stadig krævet - af afsendelsen,
+		 * som er det eneste sted, man kan vide det.
+		 */
+		if ( empty( $s['attachments_only'] ) && ( ( $s['lines'] ?? array() ) === array() || $total <= 0 ) ) {
 			throw new RuntimeException( 'The quote must have at least one line and a positive total.' );
 		} if ( trim( (string) ( $s['customer']['name'] ?? '' ) ) === '' ) {
 			throw new RuntimeException( 'The customer name is required.' );

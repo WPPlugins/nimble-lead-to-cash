@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.37.93
+Stable tag: 1.48.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -188,6 +188,297 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.48.0 =
+* **The money charts have a value axis on the left.** 0, 50k, 100k, 150k,
+  200k - the step is picked so it is a figure you can read without counting,
+  and the scale follows the numbers. The exact amount is no longer written on
+  every point, where twelve amounts covered the very line you came to look at;
+  rest the pointer on a point and it says the month and the amount.
+* Enquiries and time-to-pay keep their figure on the point. They are short,
+  and with two curves on top of each other a shared axis cannot say which
+  curve a point belongs to - so the tooltip there names the curve.
+
+= 1.47.3 =
+* The three explaining notes under the charts are gone - under Over time,
+  under Won per month and under Time to pay.
+
+= 1.47.2 =
+* Air between two curves in the same card. The second heading sat pressed
+  against the note under the first, and the two charts ran together into one.
+
+= 1.47.1 =
+* **Every month is written under its own point.** Before, only the first and
+  the last label stood there - 2026-01 on the left, 2026-12 on the right, and
+  everything between had to be counted. The month number alone, because the
+  full date twelve times does not fit; the year sits under the first point and
+  under each new January.
+* The time-to-pay chart has its heading back, next to its own curve rather
+  than at the top of the card.
+
+= 1.47.0 =
+* **The curves show the period you pick.** Every month between the two dates,
+  including the ones with nothing in them - a month without business is a
+  fact, not a gap. Before, each curve stood on its own months: enquiries on
+  August to October, revenue on September to October, won on the whole year.
+  Three curves where the same horizontal position meant three different
+  months could not be held up against each other.
+* The month in progress is on the curves too. It is left out of the figures
+  above them, where comparing an unfinished month with a whole one does
+  damage, but a month missing from the middle of a year looks like a fault.
+* Won per month now lives in the same card as the time-to-pay curve rather
+  than a card of its own.
+* The months are capped at five years - not a judgement about what is
+  interesting, but a guard: each month costs its own round of the value
+  calculation. If it ever bites, the screen says so instead of quietly
+  showing less than was asked for.
+
+= 1.46.0 =
+* **Won per month, as a curve.** Revenue per month says what has been
+  invoiced, and that always lags: a case won in November becomes money in
+  December or January. This is the same business seen from the other end, and
+  it sits above the payment-time chart.
+* The amount carries the count. Half a million on one case and half a million
+  on ten are two very different months, and an amount on its own cannot tell
+  them apart.
+* It is worked out by the same calculation as the won-value card, called once
+  per month - slower than a sum over a table, and the only thing that keeps
+  the curve and the card agreeing the next time the rule is corrected. That
+  has already been the expensive mistake in this report three times.
+
+= 1.45.2 =
+* The delete warning's figure was measured in the live app and came back
+  empty. The lists it counts from load only when their own page is opened, and
+  an enquiry can be deleted without anyone having been near Jobs - so it
+  counted on nothing and said nothing, in exactly the case the sentence exists
+  for. They are now fetched first, and a fetch that fails leaves the warning
+  as it always was rather than blocking the delete.
+
+= 1.45.1 =
+* **The delete warning says what it costs.** It already said that linked
+  quotes, jobs and invoices "lose their link to the enquiry", which sounds
+  harmless. What actually happened was that a job worth 20,400 kr. dropped out
+  of the won value without a word, because there was no longer an enquiry to
+  put the amount on - and it was only noticed because somebody wondered about
+  a card. The choice is the same; the price is now on the screen while it is
+  made.
+
+= 1.45.0 =
+* **A job with no budget is worth the time logged on it.** The report asked
+  for the budget alone, so a won enquiry stood as "not priced yet" while the
+  jobs list showed the same job at 2,823.33 kr. The rule lives in one place -
+  the budget wins, and the hourly rate steps in where there is no budget - and
+  the report now reads it instead of keeping its own copy.
+* It is labelled for what it is. "Job budget" on a figure worked out from time
+  logged claims an agreement that does not exist, and the card is the only
+  place anyone can see where the figure comes from.
+* Time logged is billed, so it counts - but it can be part of a larger
+  estimate, and then the estimate is the case and the hours a piece of it. A
+  budget still wins over an estimate, larger or not: it is a price somebody
+  talked about.
+
+= 1.44.1 =
+* The second place the same sum is worked out now follows the same rule. The
+  known-value figure still took the invoice over the agreed amount, so the
+  report answered 129,788 and 141,888 for one month depending on which field
+  was read. One rule, one answer.
+
+= 1.44.0 =
+* Won value is now what the case was won for, not what has been invoiced so
+  far. The card says "Won value", not "Invoiced value": a case agreed at
+  16,000 and invoiced with 4,000 up to now is won at 16,000 - the remaining
+  12,000 are not lost, they simply have not been billed yet, and they stand
+  on their own under what is left to invoice. The invoice wins only when
+  more has been invoiced than was agreed, which is what extra work looks
+  like.
+* Fixed: the decision date did not follow the received date. A case written
+  down afterwards as already won gets its won date set to the day it came in
+  - there is nothing else to set it to. Correct the received date later and
+  the two drifted apart: the enquiry counted in one month and the win in
+  another, which left a month with no enquiries at all and sixteen thousand
+  kroner won. The date now follows, but only where it was never anything
+  else than the received date; a date set by an actual status change is a
+  fact of its own and is left alone.
+
+= 1.43.3 =
+* Fixed: the front page and the report gave two different figures for won
+  value in the same month - 141,888 against 129,788 kroner here. The front
+  page passed the credit-note exclusion without the invoice table's alias,
+  and in a query where invoices and jobs are both present a bare "id" is
+  ambiguous: the database refused it, the invoice lookup came back empty,
+  and every enquiry fell back to its job budget. Two invoiced cases were
+  therefore counted at 16,000 and 3,180 instead of 4,000 and 3,080. The
+  fault could only appear once a credit note existed - until the first one
+  was written, the exclusion was an empty string and everything was right.
+* And the ones won without a value are now in the list. The count included
+  them and the list did not, so it read "8 enquiries" above seven lines. A
+  case with no invoice, quote, job budget or estimate contributes nothing -
+  but it has been won, and it is shown as "not priced yet".
+
+= 1.43.2 =
+* A sent quote can now be cancelled. One sent to the wrong person, with the
+  wrong price, or as a test is neither won, lost nor expired - and calling it
+  one of those is what makes the report lie. A cancelled quote stays as
+  history, because the email did leave the building, but it counts nowhere:
+  not in the number of quotes and not in their total. It can be cancelled
+  after being marked won or lost too, because the mistake is usually found
+  the next day, and it cannot be undone - so the screen asks first.
+
+= 1.43.1 =
+* Fixed: a quote whose type is "attached files only" could not be sent at all.
+  That kind of quote has no lines - the price is in the drawing or the letter
+  that is attached - but the last check before sending still demanded at least
+  one line and a positive total. The error only appeared on the send, and it
+  named something other than what was wrong. The attachment itself is still
+  required, by the send, which is the only place that can know.
+
+= 1.43.0 =
+* The responsible person on a customer can now be set from the customer card.
+  It is read from the customer's enquiries and jobs, so setting it there sets
+  it on all of them - and the screen asks first, because responsibility also
+  decides who can see the records.
+
+= 1.42.1 =
+* Fixed: the note field on the customer card did nothing. It sat inside the
+  customer form, and a form inside a form does not survive the browser's
+  parser - the field was drawn, the button was drawn, and the click went
+  nowhere.
+
+= 1.42.0 =
+* An internal note can be written on the customer, not only on the enquiry.
+  A won enquiry leaves the screen; what is agreed afterwards now has a place
+  to go, and it lands in the same activity history as everything else.
+
+= 1.41.0 =
+* Actions that have already happened can be registered as they are - a phone
+  call taken is logged as completed the moment it is saved, instead of being
+  entered as something planned and then ticked off.
+* The customer card can record an action itself. A call about an existing job
+  no longer has to be written on the enquiry behind it.
+
+= 1.40.2 =
+* The curves carry their numbers now, so you can see what is being measured.
+
+= 1.40.1 =
+* Enquiries, revenue and time to pay are now drawn as curves, not just
+  summed up as figures.
+
+= 1.40.0 =
+* New in the report: whether enquiries and revenue are rising, the average
+  invoiced per month, and how long customers take to pay by method, month by
+  month.
+
+= 1.39.4 =
+* Work with no won enquiry behind it is now actually counted. The attempt in
+  1.39.1 sat in a loop those rows never reach.
+
+= 1.39.3 =
+* The report no longer leaves half a page empty. The channel table gets its
+  own full-width row, and the three small cards share one.
+
+= 1.39.2 =
+* The source bars now sit inside the value card, and the prose around both is
+  gone. The numbers say it.
+
+= 1.39.1 =
+* Work with no enquiry behind it is counted instead of dropped.
+* A value set on an enquiry now follows it onto the job, so it does not
+  disappear the moment the work becomes a real job.
+
+= 1.39.0 =
+* New in the report: what each channel is worth, how long a sale takes, how
+  fast new enquiries are answered, and how much comes from customers who have
+  bought before.
+
+= 1.38.7 =
+* "Expected" on the job screen is what is left to invoice, so it adds up with
+  "Invoiced" instead of containing it. The row still shows the agreed total.
+
+= 1.38.6 =
+* Two cards said "not invoiced" about a figure that is the budget minus what
+  has been invoiced. They are now called what they are: left to invoice.
+* The job count beside the figure now covers the same jobs the amount does.
+
+= 1.38.5 =
+* "Expected" dropped a job completely as soon as one invoice was raised on it,
+  even when most of the agreed amount was still to come. It now counts what is
+  left: the budget minus what has been invoiced.
+* Finishing or cancelling a job lets the rest fall away, so what was actually
+  invoiced is what stands.
+
+= 1.38.4 =
+* "Agreed, nothing invoiced yet" now counts jobs, not enquiries. A job with an
+  agreed amount counts whether or not an enquiry sits behind it.
+
+= 1.38.3 =
+* An enquiry written down as already won now records when it was won. Without
+  that date it was invisible in every figure that asks what came in during a
+  period - along with its jobs, quotes and invoices.
+
+= 1.38.2 =
+* The report had two figures both called "invoiced" that disagreed. They are
+  now one figure, counted once: the invoicing for the period.
+* Only one average is left beside it, and it divides that same figure by the
+  invoices it is made of.
+
+= 1.38.1 =
+* The report's sources are now a fixed set of categories instead of one row
+  per combination: Phone, Google SEO, Google Ads, Meta SEO, Meta Ads,
+  Referral, Bing SEO, Unknown SEO, and Other for everything else.
+* A form is no longer a source of its own. It only says how someone wrote to
+  you, not where they came from, so those enquiries count as unknown.
+
+= 1.38.0 =
+* The report no longer counts archived enquiries. The list and the front page
+  have always left them out, so the two could not be compared.
+* Archive a won enquiry and that month's won figure now falls with it. Take it
+  back out of the archive and the figure returns.
+
+= 1.37.99 =
+* Every list filter now shows how many rows each choice would give, counted
+  with whatever else is switched on, so the number always matches the list
+  you get. Enquiries, customers, quotes, jobs and invoices.
+* Fixes the enquiry source filter: Manual, Phone, Website and Referral never
+  matched anything, so choosing one emptied the list.
+
+= 1.37.98 =
+* An enquiry from a paid click is now labelled as one even when it arrived
+  through a form. It was counted under the form's own name, where there was
+  no way to see it had been paid for.
+
+= 1.37.97 =
+* The enquiry bars now also show what was lost. Green is won, red is lost and
+  blue is still open. The bar is as long as the number it stands for, so the
+  three parts are the whole of it.
+
+= 1.37.96 =
+* The enquiry bars now show how many of the enquiries were won. The bar is
+  still as long as the number it stands for; the green part is the share that
+  became a customer, and the blue part is the rest. It applies to enquiries by
+  source, month by month and week by week.
+* The green share counts enquiries received in that period and won since, not
+  enquiries won in it. The most recent weeks therefore have little green: those
+  cases have not been decided yet.
+
+= 1.37.95 =
+* Fixes a leak introduced in 1.37.94: total outstanding, overdue invoices and
+  won value this month were not narrowed for an assigned user, because they
+  are read in two other classes than the overview's own. Both are narrowed
+  now, which also covers the customer list and the invoice screen.
+* Adds a check that calls the overview and the report as a user with no
+  assignments and requires every figure to be zero.
+
+= 1.37.94 =
+* An assigned user now gets their own overview and report, built from the
+  records they have been assigned rather than from the company-wide figures
+  with parts removed. Sections that mean nothing on a handful of records are
+  left out rather than shown as zeros, and the download matches the screen.
+* An assigned user can no longer delete documents, job visits, an enquiry's
+  next action, quote documents or calendar entries. Those routes sat behind
+  the same permission as editing, and two of them deleted on a public id
+  without checking the assignment at all.
+* Permissions are now held as data rather than as role names spread through
+  the code. A role that cannot be identified gets the most closed set.
 
 = 1.37.93 =
 * An enquiry whose channel could not be determined is now recorded as unknown

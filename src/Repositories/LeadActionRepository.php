@@ -119,7 +119,16 @@ final class LeadActionRepository {
 		$data     = $this->sanitize( $input, true );
 		$now      = current_time( 'mysql', true );
 		$publicId = wp_generate_uuid4();
-		$ok       = $wpdb->insert(
+		/*
+		 * En handling kan vaere sket allerede. Et modtaget opkald planlaegges
+		 * ikke - det registreres - og saa er den udfoert i samme oejeblik, den
+		 * gemmes. Tidspunktet for udfoerelsen er det tidspunkt, handlingen
+		 * fandt sted, ikke det sekund nogen fik den skrevet ind.
+		 */
+		$udfoert     = ! empty( $input['completed'] );
+		$completedAt = $udfoert ? ( $data['scheduled_at'] ?: $now ) : null;
+		$completedBy = $udfoert ? $userId : null;
+		$ok          = $wpdb->insert(
 			$wpdb->prefix . 'nimble_ltc_lead_actions',
 			array(
 				'public_id'      => $publicId,
@@ -128,12 +137,14 @@ final class LeadActionRepository {
 				'action_type'    => $data['action_type'],
 				'details_cipher' => $this->crypto->encryptArray( array( 'custom_title' => $data['custom_title'], 'note' => $data['note'] ) ),
 				'scheduled_at'   => $data['scheduled_at'],
+				'completed_at'   => $completedAt,
+				'completed_by'   => $completedBy,
 				'created_by'     => $userId,
 				'updated_by'     => $userId,
 				'created_at'     => $now,
 				'updated_at'     => $now,
 			),
-			array( '%s', '%d', '%d', '%s', '%s', '%s', '%d', '%d', '%s', '%s' )
+			array( '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%d', '%d', '%d', '%s', '%s' )
 		);
 		if ( $ok === false ) {
 			throw new RuntimeException( 'The action could not be created.' );
@@ -142,12 +153,15 @@ final class LeadActionRepository {
 		$this->events->add(
 			'lead',
 			$leadId,
-			'lead_action_created',
+			// To forskellige ting, og de skal ikke staa ens i historikken:
+			// noget er planlagt, eller noget er sket.
+			$udfoert ? 'lead_action_logged' : 'lead_action_created',
 			array(
 				'action_id'    => $publicId,
 				'action_type'  => $data['action_type'],
 				'title'        => (string) ( $action['title'] ?? '' ),
 				'scheduled_at' => $data['scheduled_at'],
+				'completed_at' => (string) $completedAt,
 				'note'         => $data['note'],
 			),
 			$userId

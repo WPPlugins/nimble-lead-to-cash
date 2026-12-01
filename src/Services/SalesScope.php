@@ -30,7 +30,7 @@ use NimblePlugins\LeadToCash\Repositories\LeadRepository;
  * list - keeps them, because the work is real and hiding it would be a lie of a
  * more expensive kind.
  *
- * Three things decide it, and they do not say the same thing:
+ * Four things decide it, and they do not say the same thing:
  *
  * 1. nimble_ltc_non_sales_mediums - never a sale. The add-on that took the
  *    enquiry knows it was not one: an invoice question, a supplier, a message
@@ -46,6 +46,18 @@ use NimblePlugins\LeadToCash\Repositories\LeadRepository;
  *    the enquiry from the other end of the country. Filing that as "lost" says
  *    we bid for the work and failed, and drags the win rate down for work
  *    nobody ever had.
+ * 4. An archived enquiry is out. Archiving is not a status, it is the shelf:
+ *    somebody has said this is off my desk. The rest of the app already obeys
+ *    that - the list, its counters and the open-enquiries figure on the front
+ *    page all leave archived enquiries out - and the report was the one place
+ *    that still counted them. So an archived enquiry nobody had decided stood
+ *    as open in the report's bars while being absent from the list entirely,
+ *    and the two numbers could not be compared without knowing the difference.
+ *
+ *    This has a price, and it is deliberate: archive a *won* enquiry and that
+ *    month's won figure falls. The figure follows the shelf, not the history.
+ *    Take it back out of the archive and the figure returns - exactly how the
+ *    list has always behaved.
  *
  * Keeping 1 and 2 apart matters. Folded together, an answering-machine message
  * the AI had already filed as "ikke-salg" would start counting again the moment
@@ -67,7 +79,15 @@ final class SalesScope {
 	 */
 	public static function leadClause( string $alias = '' ): string {
 		$prefix = '' === $alias ? '' : $alias . '.';
-		$parts  = array( " AND {$prefix}status <> '" . esc_sql( LeadRepository::STATUS_NOT_RELEVANT ) . "'" );
+		/*
+		 * The first two hold on every installation. The medium rules below are
+		 * only added when an add-on has named something, so they must stay
+		 * conditional - these two must not.
+		 */
+		$parts  = array(
+			" AND {$prefix}status <> '" . esc_sql( LeadRepository::STATUS_NOT_RELEVANT ) . "'",
+			" AND {$prefix}archived_at IS NULL",
+		);
 
 		$never = self::mediums( 'nimble_ltc_non_sales_mediums' );
 		if ( $never !== array() ) {

@@ -143,7 +143,19 @@ final class ReportMath {
 		foreach ( $leads as $lead ) {
 			$billed = (int) $lead['billed'];
 			$agreed = (int) $lead['agreed'];
-			if ( (bool) $lead['has_invoice'] ) {
+			/*
+			 * Samme regel som vundet værdi: det aftalte tæller, og fakturaen
+			 * kun når der er faktureret mere end aftalt.
+			 *
+			 * Stod der noget andet her, ville de to tal være uenige om den
+			 * samme population - og det var netop dét, der sendte to
+			 * forskellige beløb på skærmen for den samme måned.
+			 */
+			if ( $agreed > 0 && $agreed >= $billed ) {
+				$values[] = $agreed;
+				continue;
+			}
+			if ( (bool) $lead['has_invoice'] && $billed > 0 ) {
 				$values[] = $billed;
 				continue;
 			}

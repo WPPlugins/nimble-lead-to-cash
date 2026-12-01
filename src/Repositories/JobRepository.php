@@ -266,6 +266,30 @@ final class JobRepository {
 		}
 		$responsibleIds = $this->responsibilities->normalizeUserIds( $responsibleRaw, $userId, true );
 		$input['assigned_user_id'] = (int) $responsibleIds[0];
+
+		/*
+		 * Vaerdien paa henvendelsen foelger med over paa opgaven.
+		 *
+		 * Skrev nogen 20.000 paa henvendelsen og vandt den, stod opgaven
+		 * bagefter til nul, fordi budgettet var tomt - og estimatet talte ikke
+		 * laengere med, for en opgave afloeser estimatet paa henvendelsen.
+		 * Pengene forsvandt altsaa i det oejeblik, arbejdet blev til en rigtig
+		 * opgave.
+		 *
+		 * Kun naar der ikke selv er sat et budget. Skriver man et andet tal paa
+		 * opgaven, er det dét, der gaelder - opgaven er det nyeste og det
+		 * naermeste paa arbejdet.
+		 *
+		 * Og kun ved oprettelsen. En opdatering, der saetter budgettet til nul,
+		 * er et menneske, der mener nul.
+		 */
+		if ( $leadId > 0 && (float) ( $input['budget'] ?? 0 ) <= 0 ) {
+			$estimat = $this->leadEstimateMinor( $leadId );
+			if ( $estimat > 0 ) {
+				$input['budget'] = $estimat / 100;
+			}
+		}
+
 		$data    = $this->sanitize( $input );
 		$now     = current_time( 'mysql', true );
 		$public  = wp_generate_uuid4();
@@ -415,6 +439,29 @@ final class JobRepository {
 	}
 
 	/** @param array<string,mixed> $input @return array{columns:array<string,mixed>,details:array<string,mixed>} */
+
+	/**
+	 * Det anslaaede beloeb paa en henvendelse, i oere.
+	 *
+	 * Tallet ligger krypteret sammen med resten af henvendelsens detaljer, saa
+	 * der kan ikke spoerges paa det i SQL - raekken skal laases op.
+	 */
+	private function leadEstimateMinor( int $leadId ): int {
+		global $wpdb;
+
+		$cipher = (string) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT details_cipher FROM {$wpdb->prefix}nimble_ltc_leads WHERE id = %d AND company_id = 1 LIMIT 1",
+				$leadId
+			)
+		);
+		if ( '' === $cipher ) {
+			return 0;
+		}
+
+		return max( 0, (int) ( $this->crypto->decryptArray( $cipher )['estimated_value_minor'] ?? 0 ) );
+	}
+
 	private function sanitize( array $input ): array {
 		$title = sanitize_text_field( (string) ( $input['title'] ?? '' ) );
 		if ( $title === '' ) {
@@ -595,20 +642,18 @@ final class JobRepository {
 	 */
 	private function attachInvoiceEconomy( array &$rows ): void {
 		/*
-		 * Invoicing is never a consultant's business, and that includes the
-		 * amounts. Without this the job list would still carry what has been
-		 * invoiced on each job, even though every invoice route refuses them.
+		 * Her stod tidligere en nulstilling for snaevrede brugere, med den
+		 * begrundelse at fakturering aldrig er en konsulents sag.
+		 *
+		 * Fjernet 27-11-2026. Konsulentens rapport viser nu faktureret, betalt
+		 * og udestaaende paa de sager, han har faaet tildelt. Med nulstillingen
+		 * stod den samme opgave med to vaerdier - projiceret paa joblisten,
+		 * faktureret i rapporten - og en opgavevaerdi, der er to tal, er et tal
+		 * for meget.
+		 *
+		 * Raekkerne er afgraenset til hans egne opgaver, foer de naar hertil, og
+		 * summen hentes pr. job_id. Der er ikke andres beloeb at hente.
 		 */
-		if ( AccessScope::restrictedNow() ) {
-			foreach ( $rows as &$row ) {
-				$row['invoiced_count']          = 0;
-				$row['invoiced_minor']          = 0;
-				$row['invoiced_subtotal_minor'] = 0;
-			}
-			unset( $row );
-
-			return;
-		}
 
 		$jobIds = array_values( array_unique( array_filter( array_map( static fn ( array $row ): int => (int) ( $row['id'] ?? 0 ), $rows ) ) ) );
 		if ( $jobIds === array() ) {

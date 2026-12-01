@@ -49,7 +49,15 @@ final class AccessScope {
 		if ( null === $user ) {
 			return true;
 		}
-		return AccessRole::isConsultant( $user );
+		/*
+		 * Spoerg hvad brugeren maa, ikke hvem hun er. Indtil 27-11-2026 stod
+		 * der isConsultant() her, og saa var "begraenset" det samme som ét
+		 * rollenavn. Det holder ikke, naar en virksomhed selv kan lave roller:
+		 * saa er svaret et sæt tilladelser, og AccessPolicy er det sted, det
+		 * slaas op. Konsulenten er fortsat den eneste indbyggede rolle, der
+		 * svarer ja.
+		 */
+		return AccessPolicy::reachIsNarrowed( $user );
 	}
 
 	/**
@@ -69,7 +77,7 @@ final class AccessScope {
 	public static function restrictedNow(): bool {
 		$id = self::currentUserId();
 
-		return $id > 0 && AccessRole::isConsultant( $id );
+		return $id > 0 && AccessPolicy::reachIsNarrowed( $id );
 	}
 
 	/**
@@ -112,6 +120,20 @@ final class AccessScope {
 				return ' AND (' . self::sqlIn( $prefix . 'lead_id', self::leadIds( $userId ) )
 					. ' OR ' . self::sqlIn( $prefix . 'contact_id', self::ownedContactIds( $userId ) )
 					. ' OR (' . $prefix . 'lead_id IS NULL AND ' . self::sqlIn( $prefix . 'contact_id', self::contactIds( $userId ) ) . '))';
+			case 'invoices':
+				/*
+				 * Samme omhu som 'documents' ovenfor, og af samme grund.
+				 *
+				 * Et bilag peger paa en opgave, paa en henvendelse, eller paa
+				 * ingen af delene. I det sidste tilfaelde hoerer det kun til,
+				 * hvis kunden er tildelt *udtrykkeligt* - det brede kundesaet
+				 * ville give bilagene paa den kundes oevrige henvendelser med,
+				 * og dem er hun ikke tildelt.
+				 */
+				return ' AND (' . self::sqlIn( $prefix . 'job_id', self::jobIds( $userId ) )
+					. ' OR ' . self::sqlIn( $prefix . 'lead_id', self::leadIds( $userId ) )
+					. ' OR (' . $prefix . 'job_id IS NULL AND ' . $prefix . 'lead_id IS NULL AND '
+					. self::sqlIn( $prefix . 'contact_id', self::ownedContactIds( $userId ) ) . '))';
 			default:
 				return ' AND 1=0';
 		}

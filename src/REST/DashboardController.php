@@ -106,7 +106,7 @@ final class DashboardController {
 				 SUM(CASE WHEN (status IS NULL OR TRIM(status) = '' OR status NOT IN (" . LeadRepository::closedSqlList() . ")) AND next_action_at IS NOT NULL AND next_action_at < %s THEN 1 ELSE 0 END) AS overdue_followups,
 				 SUM(CASE WHEN (status IS NULL OR TRIM(status) = '' OR status NOT IN (" . LeadRepository::closedSqlList() . ")) AND next_action_at IS NOT NULL AND next_action_at >= %s AND next_action_at < DATE_ADD(%s, INTERVAL 7 DAY) THEN 1 ELSE 0 END) AS upcoming_followups,
 				 SUM(CASE WHEN won_at >= %s AND won_at < %s THEN 1 ELSE 0 END) AS won_month
-				 FROM %i WHERE company_id = 1" . FiguresScope::clause() . " AND archived_at IS NULL",
+				 FROM %i WHERE company_id = 1" . AccessScope::clauseFor( 'leads' ) . FiguresScope::clause() . " AND archived_at IS NULL",
 				$now,
 				$now,
 				$now,
@@ -163,7 +163,7 @@ final class DashboardController {
 				 SUM(CASE WHEN booked_at >= %s AND booked_at < %s THEN 1 ELSE 0 END) AS booked_month_count,
 				 COALESCE(SUM(CASE WHEN booked_at >= %s AND booked_at < %s THEN total_minor ELSE 0 END),0) AS booked_month_minor,
 				 COALESCE(SUM(CASE WHEN booked_at >= %s AND booked_at < %s THEN subtotal_minor ELSE 0 END),0) AS booked_month_subtotal_minor
-				 FROM %i WHERE company_id = 1" . $notCredited . FiguresScope::clause(),
+				 FROM %i WHERE company_id = 1" . AccessScope::clauseFor( 'invoices' ) . $notCredited . FiguresScope::clause(),
 				$today,
 				$dueUntil,
 				$today,
@@ -220,9 +220,9 @@ final class DashboardController {
 		$countMetrics = $wpdb->get_row(
 			$wpdb->prepare(
 				"SELECT
-				 (SELECT COUNT(*) FROM %i WHERE company_id = 1 AND status = 'customer'" . FiguresScope::clause( '', 'id' ) . ") AS contacts,
-				 (SELECT COUNT(*) FROM %i WHERE company_id = 1" . FiguresScope::clause() . ") AS quotes,
-				 (SELECT COUNT(*) FROM %i WHERE company_id = 1" . FiguresScope::clause() . ") AS jobs",
+				 (SELECT COUNT(*) FROM %i WHERE company_id = 1 AND status = 'customer'" . AccessScope::clauseFor( 'contacts' ) . FiguresScope::clause( '', 'id' ) . ") AS contacts,
+				 (SELECT COUNT(*) FROM %i WHERE company_id = 1" . AccessScope::clauseFor( 'quotes' ) . FiguresScope::clause() . ") AS quotes,
+				 (SELECT COUNT(*) FROM %i WHERE company_id = 1" . AccessScope::clauseFor( 'jobs' ) . FiguresScope::clause() . ") AS jobs",
 				$prefix . 'contacts',
 				$prefix . 'quotes',
 				$prefix . 'jobs'
@@ -303,7 +303,7 @@ final class DashboardController {
 			$wpdb->prepare(
 				"SELECT l.public_id,l.status,l.details_cipher,l.created_at,c.pii_cipher AS contact_pii_cipher
                  FROM %i l INNER JOIN %i c ON c.id=l.contact_id AND c.company_id=l.company_id
-                 WHERE l.company_id=1 AND l.archived_at IS NULL ORDER BY l.created_at DESC,l.id DESC LIMIT 5",
+                 WHERE l.company_id=1 AND l.archived_at IS NULL" . AccessScope::clauseFor( 'leads', 'l' ) . " ORDER BY l.created_at DESC,l.id DESC LIMIT 5",
 				$leadTable,
 				$contactTable
 			),
@@ -332,7 +332,7 @@ final class DashboardController {
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT public_id,status,due_date,total_minor,snapshot_cipher
-                 FROM %i WHERE company_id=1 AND status IN ('finalized','booked','sent') AND due_date IS NOT NULL AND total_minor>0
+                 FROM %i WHERE company_id=1 AND status IN ('finalized','booked','sent') AND due_date IS NOT NULL AND total_minor>0" . AccessScope::clauseFor( 'invoices' ) . "
                  ORDER BY due_date ASC,id DESC LIMIT 50",
 				$invoiceTable
 			),
@@ -429,14 +429,17 @@ final class DashboardController {
 
 	public function canRead(): bool|WP_Error {
 		/*
-		 * A consultant is denied this endpoint outright rather than shown a
-		 * narrowed version of it. Hiding the menu entry is not enforcement;
-		 * the route itself has to refuse.
+		 * Her blev en snaevret bruger tidligere afvist helt.
+		 *
+		 * AEndret 27-11-2026 paa Tims bestilling: hovedsiden skal tilpasses
+		 * tildelingen. Afgraensningen ligger i show(), hvor hver forespoergsel
+		 * baerer sin AccessScope::clauseFor() - og tools/check/dashboard-scope.php
+		 * laeser filen efter og fejler, hvis et forespoergselssted mangler sin.
+		 *
+		 * Den vigtige del er, at der ikke er noget at glemme at *tilfoeje*: en
+		 * ukendt enhed giver 1=0, og en tom tildeling giver 1=0. Det, der gaar
+		 * galt, bliver tomt - ikke en andens tal.
 		 */
-		if ( AccessScope::isRestricted( $this->sessions->currentUser() ) ) {
-			return new WP_Error( 'forbidden', 'You do not have permission.', array( 'status' => 403 ) );
-		}
-
 		$user = $this->sessions->currentUser();
 		return ( $user && user_can( $user, 'nimble_ltc_access' ) && user_can( $user, 'nimble_ltc_decrypt' ) )
 			? true

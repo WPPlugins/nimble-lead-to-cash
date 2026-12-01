@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace NimblePlugins\LeadToCash\Services;
 
+use NimblePlugins\LeadToCash\Auth\AccessScope;
 use NimblePlugins\LeadToCash\Repositories\PaymentRepository;
 
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This layer reads and writes the plugin's own tables; there is no core object API for these entities.
@@ -42,8 +43,22 @@ final class OpenBalances {
 		$credited = new CreditedInvoices( $this->crypto );
 		$rows     = $wpdb->get_results(
 			$wpdb->prepare(
+				/*
+				 * Afgraensningen hoerer her og ikke hos kalderen.
+				 *
+				 * Hovedsiden henter sit udestaaende herfra, og foer
+				 * 27-11-2026 var det ikke snaevret: en tildelt bruger saa
+				 * husets samlede udestaaende paa sin forside, selv om alt
+				 * andet paa siden var hans eget. Det blev opdaget ved at
+				 * sammenligne svaret for to brugere felt for felt - ikke af
+				 * vagten, der kun laeser DashboardController.
+				 *
+				 * Kundelisten og fakturaskaermen henter ogsaa herfra, og de
+				 * skal snaevres paa samme maade.
+				 */
 				"SELECT id,public_id,contact_id,due_date,status,total_minor,subtotal_minor FROM %i
-				 WHERE company_id=1 AND status IN ('finalized','booked','sent') AND total_minor>0" . $credited->sqlExclusion(),
+				 WHERE company_id=1 AND status IN ('finalized','booked','sent') AND total_minor>0"
+				. AccessScope::clauseFor( 'invoices' ) . $credited->sqlExclusion(),
 				$wpdb->prefix . 'nimble_ltc_invoices'
 			),
 			ARRAY_A

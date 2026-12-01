@@ -87,7 +87,8 @@
     "Overdue": "Forfalden",
     "overdue": "forfalden",
     "Invoiced net": "Faktureret netto",
-    "Estimated not invoiced": "Estimeret, ikke faktureret",
+    "Estimated not invoiced": "Mangler at blive faktureret",
+    "Left to invoice": "Mangler at blive faktureret",
     "Outstanding": "Udestående",
     "Other": "Andet",
     "Open": "Åbn",
@@ -426,6 +427,7 @@
     Action: "Handling",
     Actions: "Handlinger",
     "Actions and activity": "Handlinger og aktivitet",
+    "Already done - register it as completed": "Allerede sket - registrér som udført",
     "Add multiple upcoming actions. The newest action also becomes the enquiry status.":
       "Tilføj flere kommende handlinger. Den nyeste handling bliver også henvendelsens status.",
     "Text / note": "Tekst / note",

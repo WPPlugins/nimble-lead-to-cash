@@ -363,6 +363,29 @@ final class LeadRepository {
 				'campaign'           => sanitize_text_field( (string) ( $data['campaign'] ?? '' ) ) ?: null,
 				'external_ref'       => $externalRef,
 				'intake_received_at' => $receivedAt ?? ( $externalRef !== null ? $now : null ),
+				/*
+				 * Afgoerelsens dato saettes ogsaa her, ikke kun naar statussen
+				 * aendres bagefter.
+				 *
+				 * En henvendelse kan oprettes med en status med det samme - en
+				 * sag, der skrives ind efter den er vundet, er et helt
+				 * almindeligt tilfaelde. Men won_at blev kun stemplet i
+				 * update(), saa den slags henvendelse stod som vundet uden
+				 * nogen dato. Alt i rapporten, der spoerger "hvad blev vundet i
+				 * perioden", soeger paa won_at, saa den - og dens opgaver,
+				 * tilbud og fakturaer - var usynlig i hvert eneste periodetal.
+				 *
+				 * Opdaget 29-11-2026: en vundet henvendelse med en opgave til
+				 * 2.823,33 kr. manglede i "Aftalt, intet faktureret endnu",
+				 * uden at noget sagde hvorfor.
+				 *
+				 * Datoen er modtagelsestidspunktet, naar det er oplyst. Det er
+				 * det naermeste, der findes paa en sandhed: en sag, der skrives
+				 * ind som vundet, blev vundet dengang, ikke i det oejeblik nogen
+				 * naaede at taste den ind.
+				 */
+				'won_at'             => 'won' === $status ? ( $receivedAt ?? $now ) : null,
+				'lost_at'            => 'lost' === $status ? ( $receivedAt ?? $now ) : null,
 				'assigned_user_id'   => $primaryResponsibleId > 0 ? $primaryResponsibleId : null,
 				'next_action_at'     => null,
 				'details_cipher'     => $this->crypto->encryptArray(
@@ -381,7 +404,13 @@ final class LeadRepository {
 				'created_at'         => $now,
 				'updated_at'         => $now,
 			),
-			array( '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%s', '%s', '%d', '%s', '%s' )
+			/*
+			 * Formaterne er positionelle og foelger kolonnerne ovenfor én til
+			 * én. won_at og lost_at staar efter intake_received_at, saa deres
+			 * to '%s' skal staa samme sted her - ellers faar hver eneste
+			 * kolonne efter dem det forkerte format.
+			 */
+			array( '%s', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d', '%s', '%s', '%d', '%s', '%s' )
 		);
 
 		if ( $ok === false ) {
@@ -656,6 +685,32 @@ final class LeadRepository {
 				$update['intake_received_at'] = $receivedAt;
 				$formats[]                    = '%s';
 				$changedFields[]              = 'received_at';
+
+				/*
+				 * Afgørelsesdatoen følger med, når den aldrig var andet end
+				 * modtagelsesdatoen.
+				 *
+				 * En sag, der skrives ind bagefter som allerede vundet, får
+				 * won_at sat til den dag, den kom ind - der er ikke noget
+				 * andet at sætte den til. Rettes modtaget-datoen så
+				 * bagefter, blev won_at stående, og de to drev fra hinanden:
+				 * henvendelsen talte i den ene måned og sejren i den anden.
+				 * Det gav en måned med nul henvendelser og seksten tusind
+				 * kroner vundet.
+				 *
+				 * Kun når de to er ens. Er won_at sat ved et statusskift -
+				 * altså den dag, nogen faktisk afgjorde sagen - er den en
+				 * oplysning for sig selv, og den skal en rettelse af
+				 * modtagelsesdatoen ikke røre.
+				 */
+				foreach ( array( 'won' => 'won_at', 'lost' => 'lost_at' ) as $status => $felt ) {
+					$afgjort = $existing[ $felt ] === null ? null : (string) $existing[ $felt ];
+					if ( (string) $existing['status'] === $status && $afgjort !== null && $afgjort === $current ) {
+						$update[ $felt ] = $receivedAt;
+						$formats[]       = '%s';
+						$changedFields[] = $felt;
+					}
+				}
 			}
 		}
 

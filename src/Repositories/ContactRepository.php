@@ -757,7 +757,7 @@ final class ContactRepository {
 		 * og begge gange manglede der et tal ved siden af.
 		 */
 		$estimated = ( new UninvoicedValue( $this->crypto ) )->detailsByContact()[ (int) ( $row['id'] ?? 0 ) ]
-			?? array( 'budget' => 0, 'estimate' => 0, 'total' => 0 );
+			?? array( 'budget' => 0, 'estimate' => 0, 'total' => 0, 'jobs' => 0 );
 		$item['estimated_not_invoiced_ex_vat_minor'] = $restricted ? 0 : (int) $estimated['total'];
 		/*
 		 * Og delt op efter hvor tallet kommer fra.

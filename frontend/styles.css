@@ -1800,6 +1800,11 @@ html[data-ltc-theme="dark"] input[type="color"]::-moz-color-swatch{border-color:
 /* Knappen under ugesoejlerne maa ikke klistre til den sidste uge: den er en
    handling, ikke endnu en raekke i listen. */
 .report-subsection{margin-top:22px}
+/* Luft mellem to kurver i det samme kort. Overskriften paa den anden stod
+   klistret op ad noten under den foerste, og de to grafer flyder sammen
+   til én. Kun mellem dem: den foerste overskrift skal blive, hvor den er. */
+.report-subsection h3+.report-chart{margin-top:4px}
+.report-subsection .report-chart+h3,.report-subsection .report-note+h3{margin-top:34px}
 #report-weeks-toggle{display:block;margin-top:22px}
 
 /* Mobile: nothing may widen the page sideways. A visually hidden label is
@@ -2322,3 +2327,53 @@ html[data-ltc-theme="light"] .job-visit-item.is-new-timelog{
 
 .detail-attribution{margin:-4px 0 10px;line-height:1.5}
 .detail-attribution a{word-break:break-all}
+
+/* Vundet-andelen i en rapportsoejle: groent for vundet, blaat for resten.
+   Tilfoejet til sidst, fordi tema-reglerne laengere oppe er mere specifikke
+   end en enkelt klasse og ellers ville male det groenne blaat igen. */
+.report-bar i{display:flex}
+.report-bar b{flex:none}
+.report-bar b.bar-won{background:#17a673}
+.report-bar b.bar-lost{background:#d2344a}
+/* Yderenderne rundes, samlingerne mellem delene er lige. En soejle med kun én
+   del faar begge ender rundet og ser derfor ud praecis som foer. */
+.report-bar b{border-radius:0}
+.report-bar b:first-child{border-top-left-radius:999px;border-bottom-left-radius:999px}
+.report-bar b:last-child{border-top-right-radius:999px;border-bottom-right-radius:999px}
+html[data-ltc-theme="dark"] .report-bar b.bar-won,html[data-ltc-theme="light"] .report-bar b.bar-won{background:linear-gradient(90deg,#0f9d63,#2fe39b)}
+html[data-ltc-theme="dark"] .report-bar b.bar-lost,html[data-ltc-theme="light"] .report-bar b.bar-lost{background:linear-gradient(90deg,#c62a45,#ff6b82)}
+.report-legend{display:flex;flex-wrap:wrap;gap:14px;margin:0 0 14px;font-size:.78rem;color:var(--muted)}
+.report-legend span{display:inline-flex;align-items:center;gap:6px}
+.report-legend i{width:10px;height:10px;border-radius:3px;background:var(--accent)}
+.report-legend i.bar-won{background:#17a673}
+.report-legend i.bar-lost{background:#d2344a}
+html[data-ltc-theme="dark"] .report-legend i,html[data-ltc-theme="light"] .report-legend i{background:linear-gradient(90deg,#087dff,#20e8ff)}
+html[data-ltc-theme="dark"] .report-legend i.bar-won,html[data-ltc-theme="light"] .report-legend i.bar-won{background:linear-gradient(90deg,#0f9d63,#2fe39b)}
+html[data-ltc-theme="dark"] .report-legend i.bar-lost,html[data-ltc-theme="light"] .report-legend i.bar-lost{background:linear-gradient(90deg,#c62a45,#ff6b82)}
+
+/*
+ * Rapportens raekker.
+ *
+ * .report-grid er to lige spalter, saa en raekke med ét kort efterlader et
+ * hul paa den halve bredde. Kanaltabellen er bred og hoej og skal have
+ * raekken for sig; de tre smaa opsummeringer staar sammen paa én.
+ */
+.report-grid--wide{grid-template-columns:1fr}
+.report-grid--trio{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:900px){.report-grid--wide,.report-grid--trio{grid-template-columns:1fr}}
+
+/*
+ * Graferne i rapporten. Ingen faste maal: viewBox og width:100% goer, at de
+ * fylder kortet og foelger med paa en telefon.
+ */
+.report-chart{margin-top:4px}
+.report-chart-svg{display:block;width:100%;height:auto}
+.report-chart-axis{stroke:var(--border);stroke-width:1}
+/* Vaerdiaksen til venstre paa kronegraferne. Gitterlinjerne skal kunne anes og ikke laeses - det er kurven, man kigger paa, ikke dem. */
+.report-chart-grid{stroke:var(--border);stroke-width:1;opacity:.35}
+.report-chart-axis-label{fill:var(--muted);font-size:11px}
+.report-chart-label{fill:var(--muted);font-size:13px}
+
+.report-chart-value{font-size:12px;font-weight:700}
+/* Punktet skal se ud som noget, man kan pege paa - forklaringsboksen   kommer ikke af sig selv. */
+.report-chart-svg circle{cursor:help}

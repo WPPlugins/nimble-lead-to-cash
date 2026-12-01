@@ -71,6 +71,23 @@ final class CustomerController {
 			)
 		);
 
+		/*
+		 * En note paa kunden selv. Henvendelsen har haft sit notefelt hele
+		 * tiden, men den forsvinder ud af synsfeltet, naar den er vundet - og
+		 * saa var der ingen steder at skrive, hvad der blev aftalt bagefter.
+		 * Noten hoerer til kontakten, ikke til en af dens henvendelser, og den
+		 * staar i den samme aktivitetshistorik som alt det oevrige.
+		 */
+		register_rest_route(
+			'nimble-ltc/v1',
+			'/customers/(?P<id>[a-f0-9\-]{36})/events',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'addEvent' ),
+				'permission_callback' => array( $this, 'canWrite' ),
+			)
+		);
+
 		register_rest_route(
 			'nimble-ltc/v1',
 			'/customers/(?P<id>[a-f0-9\-]{36})/undo-conversion',
@@ -163,6 +180,34 @@ final class CustomerController {
 		return new WP_REST_Response( $this->payload( $contact, $leads, $jobs, is_array( $invoiceItems ) ? $invoiceItems : array(), $actions, $timeline, $this->responsibilities->usersForContacts( $relatedIds ), $this->relatedCustomers( $relatedIds, $customerId ) ) );
 	}
 
+	public function addEvent( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		$contact = $this->contacts->getByPublicId( (string) $request['id'] );
+		if ( $contact === array() || (string) ( $contact['status'] ?? '' ) !== 'customer' ) {
+			return new WP_Error( 'nimble_ltc_customer_not_found', 'The customer was not found.', array( 'status' => 404 ) );
+		}
+
+		$note = sanitize_textarea_field( (string) ( ( (array) $request->get_json_params() )['note'] ?? '' ) );
+		if ( trim( $note ) === '' ) {
+			return new WP_Error( 'nimble_ltc_empty_note', 'The note must not be empty.', array( 'status' => 400 ) );
+		}
+
+		try {
+			$user = $this->sessions->currentUser();
+			$this->events->add(
+				'contact',
+				$this->contacts->internalIdByPublicId( (string) $request['id'] ),
+				'note_added',
+				array( 'note' => $note ),
+				(int) $user?->ID
+			);
+		} catch ( Throwable ) {
+			return new WP_Error( 'nimble_ltc_note_failed', 'The note could not be saved.', array( 'status' => 500 ) );
+		}
+
+		// Hele kortet tilbage, saa noten staar i historikken med det samme.
+		return $this->show( $request );
+	}
+
 	public function update( WP_REST_Request $request ): WP_REST_Response|WP_Error {
 		try {
 			$before = $this->contacts->getByPublicId( (string) $request['id'] );
@@ -200,6 +245,21 @@ final class CustomerController {
 				}
 			}
 
+			/*
+			 * Den ansvarlige saettes paa kundens arbejde, ikke paa kunden.
+			 * Kundens eget felt er aflaest af sagerne og ville blive regnet
+			 * væk igen; skaermen har spurgt, foer den sender listen med.
+			 */
+			$responsibleWork = null;
+			if ( array_key_exists( 'responsible_user_ids', $changes ) ) {
+				$userIds = $this->responsibilities->normalizeUserIds( $changes['responsible_user_ids'], 0, true );
+				$responsibleWork = $this->responsibilities->applyToContactWork(
+					$this->contacts->internalIdByPublicId( (string) $request['id'] ),
+					$userIds
+				);
+				unset( $changes['responsible_user_ids'] );
+			}
+
 			$after         = $this->contacts->updateByPublicId( (string) $request['id'], $changes );
 			$changedFields = array();
 			foreach ( array_merge( ContactPii::fields(), array( 'engagement_status', 'excluded_from_figures' ) ) as $field ) {
@@ -216,6 +276,22 @@ final class CustomerController {
 					array(
 						'fields' => $changedFields,
 					),
+					(int) $user?->ID
+				);
+			}
+
+			/*
+			 * Hvor mange sager, der skiftede haender, staar i historikken. Et
+			 * ansvarsskift flytter ogsaa, hvem der kan se dem, og saa skal det
+			 * kunne laeses bagefter, hvad der blev flyttet.
+			 */
+			if ( is_array( $responsibleWork ) && ( $responsibleWork['leads'] > 0 || $responsibleWork['jobs'] > 0 ) ) {
+				$user = $this->sessions->currentUser();
+				$this->events->add(
+					'contact',
+					$this->contacts->internalIdByPublicId( (string) $request['id'] ),
+					'responsible_changed',
+					$responsibleWork,
 					(int) $user?->ID
 				);
 			}

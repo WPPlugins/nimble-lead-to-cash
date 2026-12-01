@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace NimblePlugins\LeadToCash\Repositories;
 
+use NimblePlugins\LeadToCash\Auth\AccessScope;
 use NimblePlugins\LeadToCash\Services\FiguresScope;
 use NimblePlugins\LeadToCash\Services\LeadAttribution;
+use NimblePlugins\LeadToCash\Services\BusinessInsights;
 use NimblePlugins\LeadToCash\Services\SalesScope;
 use NimblePlugins\LeadToCash\Services\UninvoicedValue;
 use NimblePlugins\LeadToCash\Services\ContactPii;
@@ -34,6 +36,26 @@ final class ReportRepository {
 	 * expression is five chances for one of them to be forgotten.
 	 */
 	private const RECEIVED_AT = LeadRepository::RECEIVED_AT_SQL;
+
+	/**
+	 * Hvor mange maaneder kurverne hoejst viser. Tims tal, 30-11-2026.
+	 *
+	 * Kurverne viser den periode, der er valgt i Fra dato og Til dato - hele
+	 * den, ogsaa de maaneder uden noget i: "saa ved jeg godt at vi faar en
+	 * masse maaneder med 0, men saadan maa det vaere". En maaned uden
+	 * forretning er en oplysning.
+	 *
+	 * Loftet er derfor ikke et valg om hvad der er interessant. Det er en
+	 * sikring: hver maaned koster sin egen runde af vaerdiberegningen, og
+	 * uden et loft kunne en periode paa tyve aar saette rapporten til at
+	 * hente i et minut. Fem aar er langt ude over, hvad datofelterne bliver
+	 * brugt til.
+	 *
+	 * Bliver der skaaret, er det de **seneste** maaneder, der bliver staaende
+	 * - og skaermen siger det, i stedet for at vise mindre end der blev
+	 * spurgt om uden at naevne det.
+	 */
+	private const MAX_VALUE_MONTHS = 60;
 	public function __construct( private readonly Crypto $crypto ) {}
 
 	/** @return array<string,mixed> */
@@ -41,6 +63,20 @@ final class ReportRepository {
 		global $wpdb;
 		$from = $this->date( $from, gmdate( 'Y-m-01' ) );
 		$to = $this->date( $to, gmdate( 'Y-m-d' ) );
+
+		/*
+		 * En snaevret laeser faar sin egen rapport, bygget et andet sted.
+		 *
+		 * Den kunne vaere lavet ved at haenge AccessScope::clauseFor() paa hver
+		 * af forespoergslerne herunder. Det blev valgt fra: der er enogtyve, og
+		 * den ene man glemmer fejler ikke - den viser et virksomhedstal inde i
+		 * konsulentens rapport, og et tal ser rigtigt ud. granted() begynder i
+		 * stedet i hans egne id'er, saa der ikke er noget bredt at glemme at
+		 * afgraense.
+		 */
+		if ( AccessScope::restrictedNow() ) {
+			return $this->granted( $from, $to );
+		}
 		$start = $from . ' 00:00:00';
 		$end = $to . ' 23:59:59';
 		/*
@@ -56,12 +92,34 @@ final class ReportRepository {
 		// tables carry an id, so it says which one it means.
 		$jobValue = $this->jobValue( $credited->sqlExclusion( 'i.id' ) );
 		$leadRows = $wpdb->get_results( $wpdb->prepare( 'SELECT status,source,medium,COUNT(*) count FROM %i WHERE company_id=1 AND ' . self::RECEIVED_AT . ' BETWEEN %s AND %s' . SalesScope::leadClause() . FiguresScope::clause() . ' GROUP BY status,source,medium', $wpdb->prefix . 'nimble_ltc_leads', $start, $end ), ARRAY_A ) ?: array();
-		$quoteRows = $wpdb->get_results( $wpdb->prepare( 'SELECT status,COUNT(*) count,SUM(total_minor) total,SUM(subtotal_minor) subtotal FROM %i WHERE company_id=1 AND created_at BETWEEN %s AND %s' . FiguresScope::clause() . ' GROUP BY status', $wpdb->prefix . 'nimble_ltc_quotes', $start, $end ), ARRAY_A ) ?: array();
+		/*
+		 * Annullerede tilbud tælles ingen steder.
+		 *
+		 * Det er hele meningen med den status: et tilbud sendt til den
+		 * forkerte, med den forkerte pris, eller som prøve, er hverken
+		 * vundet, tabt eller udløbet. Holdes det ikke ude her, lægger det sig
+		 * i summen og i totalen - og så er tallet forkert det ene sted, nogen
+		 * faktisk kigger.
+		 */
+		$quoteRows = $wpdb->get_results( $wpdb->prepare( 'SELECT status,COUNT(*) count,SUM(total_minor) total,SUM(subtotal_minor) subtotal FROM %i WHERE company_id=1 AND status<>%s AND created_at BETWEEN %s AND %s' . FiguresScope::clause() . ' GROUP BY status', $wpdb->prefix . 'nimble_ltc_quotes', 'cancelled', $start, $end ), ARRAY_A ) ?: array();
 		$invoiceRows = $wpdb->get_results( $wpdb->prepare( 'SELECT status,COUNT(*) count,SUM(total_minor) total,SUM(subtotal_minor) subtotal FROM %i WHERE company_id=1 AND created_at BETWEEN %s AND %s' . $notCredited . FiguresScope::clause() . ' GROUP BY status', $wpdb->prefix . 'nimble_ltc_invoices', $start, $end ), ARRAY_A ) ?: array();
 		$months = $wpdb->get_results( $wpdb->prepare( "SELECT DATE_FORMAT(COALESCE(paid_at,created_at),'%%Y-%%m') month,SUM(CASE WHEN status='paid' THEN total_minor ELSE 0 END) paid_minor,SUM(total_minor) invoiced_minor,SUM(CASE WHEN status='paid' THEN subtotal_minor ELSE 0 END) paid_subtotal_minor,SUM(subtotal_minor) invoiced_subtotal_minor FROM %i WHERE company_id=1 AND created_at BETWEEN %s AND %s " . $notCredited . FiguresScope::clause() . " GROUP BY month ORDER BY month", $wpdb->prefix . 'nimble_ltc_invoices', $start, $end ), ARRAY_A ) ?: array();
 		$paymentDays = (float) ( $wpdb->get_var( $wpdb->prepare( "SELECT AVG(TIMESTAMPDIFF(SECOND,booked_at,paid_at) / 86400.0) FROM %i WHERE company_id=1 AND status='paid' AND booked_at IS NOT NULL AND paid_at IS NOT NULL AND paid_at BETWEEN %s AND %s AND paid_at>=booked_at" . $notCredited . FiguresScope::clause(), $wpdb->prefix . 'nimble_ltc_invoices', $start, $end ) ) ?: 0 );
 
 		$sources=array(); $channels=array(); $leadStatuses=array(); $leadTotal=0; $won=0; $lost=0;
+		/*
+		 * Og det vundne talt for sig, paa de samme to noegler.
+		 *
+		 * Soejlen viser henvendelser modtaget i perioden; den groenne del er
+		 * dem af dem, der siden er vundet. Det er ikke det samme som vundet i
+		 * perioden, og forskellen er vaerd at kende: de nyeste uger naar ikke
+		 * at blive groenne, fordi sagerne endnu ikke er afgjort.
+		 *
+		 * Kortene er kun fyldt for de kilder, der HAR vundne sager. Resten
+		 * mangler, og skaermen laeser dem som nul.
+		 */
+		$sourcesWon=array(); $channelsWon=array();
+		$sourcesLost=array(); $channelsLost=array();
 		foreach ( $leadRows as $row ) {
 			$count=(int)$row['count']; $leadTotal+=$count;
 			$sources[(string)$row['source']]=($sources[(string)$row['source']]??0)+$count;
@@ -77,7 +135,16 @@ final class ReportRepository {
 			$key=$medium===''?(string)$row['source']:(string)$row['source'].'|'.$medium;
 			$channels[$key]=($channels[$key]??0)+$count;
 			$leadStatuses[(string)$row['status']]=($leadStatuses[(string)$row['status']]??0)+$count;
-			if($row['status']==='won'){$won+=$count;} if($row['status']==='lost'){$lost+=$count;}
+			if($row['status']==='won'){
+				$won+=$count;
+				$sourcesWon[(string)$row['source']]=($sourcesWon[(string)$row['source']]??0)+$count;
+				$channelsWon[$key]=($channelsWon[$key]??0)+$count;
+			}
+			if($row['status']==='lost'){
+				$lost+=$count;
+				$sourcesLost[(string)$row['source']]=($sourcesLost[(string)$row['source']]??0)+$count;
+				$channelsLost[$key]=($channelsLost[$key]??0)+$count;
+			}
 		}
 		$decided=$won+$lost; $open=max(0,$leadTotal-$decided);
 		$winRate=$decided>0?round($won*100/$decided,1):0;
@@ -85,9 +152,17 @@ final class ReportRepository {
 		$quotes=$this->summarize($quoteRows); $invoices=$this->summarize($invoiceRows);
 		$terms=$this->paymentTerms($start,$end,$notCredited);
 		$wonValue=$this->wonLeadValue($start,$end,$credited->sqlExclusion('i.id'));
+		/*
+		 * Vaerdi pr. kanal, salgstid, svartid og gensalg. Den faar vaerdierne
+		 * pr. vundet henvendelse, rapporten lige har regnet, saa de to ikke
+		 * kan naa at saette forskellige beloeb paa den samme henvendelse.
+		 */
+		$business=(new BusinessInsights())->get($start,$end,$wonValue['won_value_per_lead']??array());
 		$enquiryRate=$this->enquiryRate($from,$to,$start,$end);
 		$payments=$this->payments($start,$end,$notCredited);
 		return array(
+			// Skaermen skal kunne se, hvilken af de to rapporter den har faaet.
+			'scope'=>'all',
 			'period'=>array('from'=>$from,'to'=>$to),
 			'kpis'=>array(
 				'leads'=>$leadTotal,'won'=>$won,'lost'=>$lost,'open'=>$open,
@@ -130,9 +205,20 @@ final class ReportRepository {
 				 * forventet.
 				 */
 				'uninvoiced_value_ex_vat_minor'=>array_sum( ( new UninvoicedValue( $this->crypto ) )->byContact() ),
+				/*
+				 * Aftalt arbejde uden faktura, talt pr. opgave. Rapportens egen
+				 * restopgoerelse byggede paa henvendelser vundet i perioden, og
+				 * en opgave uden henvendelse kunne derfor ikke komme med.
+				 */
+				'agreed_job_work'=>( new UninvoicedValue( $this->crypto ) )->agreedJobWork(),
 				'job_expected_count'=>$jobValue['expected_count'],
 			),
-			'lead_statuses'=>$leadStatuses,'sources'=>$sources,'channels'=>$channels,'quotes'=>$quotes['by_status'],'invoices'=>$invoices['by_status'],
+			'lead_statuses'=>$leadStatuses,'sources'=>$sources,'channels'=>$channels,
+			// Samme noegler som ovenfor, kun de vundne. Sendt ved siden af i
+			// stedet for inden i, saa alt der laeser 'sources' i dag taeller
+			// praecis som foer.
+			'sources_won'=>$sourcesWon,'channels_won'=>$channelsWon,
+			'sources_lost'=>$sourcesLost,'channels_lost'=>$channelsLost,'quotes'=>$quotes['by_status'],'invoices'=>$invoices['by_status'],
 			// Both bases are sent. The report reads the VAT-exclusive one - VAT is
 			// collected on the state's behalf and is not turnover - while the
 			// inclusive figures stay for anything that needs what was actually
@@ -141,6 +227,10 @@ final class ReportRepository {
 			'payment_terms'=>$terms,
 			'payments'=>$payments,
 			'won_lead_value'=>$wonValue,
+			// Vundet pr. maaned, saa kurven kan vise om en god maaned er en
+			// bevaegelse eller et udsving. Samme beregning som kortet.
+			'won_value_months'=>$this->wonValueMonths($from,$to),
+			'business'=>$business,
 			'enquiry_rate'=>$enquiryRate,
 			'enquiry_weeks'=>$this->enquiryWeeks($from,$to),
 		);
@@ -172,12 +262,25 @@ final class ReportRepository {
 	private function payments(string $start,string $end,string $notCredited=''):array{
 		global $wpdb;
 		$invoices=$wpdb->get_results($wpdb->prepare("SELECT id,public_id,subtotal_minor,total_minor,currency,booked_at,paid_at FROM %i WHERE company_id=1 AND status='paid' AND paid_at BETWEEN %s AND %s AND total_minor>0".$notCredited.FiguresScope::clause()." ORDER BY paid_at",$wpdb->prefix.'nimble_ltc_invoices',$start,$end),ARRAY_A)?:array();
-		if($invoices===array()){return array('summary'=>array('count'=>0,'paid_ex_vat_minor'=>0,'fee_minor'=>0,'fee_minor_all'=>$this->feeTotalAll($start,$end),'net_after_fee_ex_vat_minor'=>0,'fee_known_count'=>0,'fee_coverage_pct'=>0,'effective_fee_pct'=>0),'methods'=>array());}
+		if($invoices===array()){return array('summary'=>array('count'=>0,'paid_ex_vat_minor'=>0,'fee_minor'=>0,'fee_minor_all'=>$this->feeTotalAll($start,$end),'net_after_fee_ex_vat_minor'=>0,'fee_known_count'=>0,'fee_coverage_pct'=>0,'effective_fee_pct'=>0),'methods'=>array(),'methods_by_month'=>array());}
 		$ids=array_map(static fn($r)=>(int)$r['id'],$invoices); $ph=implode(',',array_fill(0,count($ids),'%d'));
 		$sql='SELECT invoice_id,method,provider,source,gross_minor,fee_minor,net_minor,paid_at FROM '.$wpdb->prefix.'nimble_ltc_payments WHERE company_id=1 AND invoice_id IN ('.$ph.') ORDER BY paid_at';
 		$paymentRows=$wpdb->get_results($wpdb->prepare($sql,...$ids),ARRAY_A)?:array();
 		$byInvoice=array(); foreach($paymentRows as $p){$byInvoice[(int)$p['invoice_id']][]=$p;}
 		$methods=array(); $paidEx=0; $feeTotal=0; $feeKnown=0; $knownBase=0;
+		/*
+		 * Betalingstid pr. maaned pr. metode.
+		 *
+		 * Samlet over hele perioden sagde tallet, at MobilePay er hurtig og
+		 * bankoverfoersel er langsom. Det er rigtigt, men det siger ikke om
+		 * det bliver bedre eller vaerre - og det er dét, man kan handle paa.
+		 *
+		 * Grupperet paa metoden alene, ikke metode|udbyder|kilde som ovenfor:
+		 * den samme MobilePay-betaling registreret manuelt og gennem porten
+		 * er stadig MobilePay, naar spoergsmaalet er hvor hurtigt kunden
+		 * betaler.
+		 */
+		$perMaaned=array();
 		foreach($invoices as $inv){
 			$paidEx+=(int)$inv['subtotal_minor']; $rows=$byInvoice[(int)$inv['id']]??array();
 			if($rows===array()){$rows=array(array('method'=>'unknown','provider'=>'','source'=>'legacy','gross_minor'=>(int)$inv['total_minor'],'fee_minor'=>null,'net_minor'=>null,'paid_at'=>$inv['paid_at']));}
@@ -192,13 +295,20 @@ final class ReportRepository {
 				$methods[$key]['count']++; $methods[$key]['paid_ex_vat_minor']+=$saleEx;
 				if($p['fee_minor']!==null){$f=max(0,(int)$p['fee_minor']);$methods[$key]['fee_minor']+=$f;$methods[$key]['fee_known_count']++;$feeTotal+=$f;$feeKnown++;$knownBase+=$saleEx;}
 				$days=$this->secondsBetween((string)$inv['booked_at'],(string)$inv['paid_at'])/86400;
-				if($days>=0){$methods[$key]['payment_days_sum']+=$days;$methods[$key]['payment_days_count']++;}
+				if($days>=0){$methods[$key]['payment_days_sum']+=$days;$methods[$key]['payment_days_count']++;
+					$maaned=substr((string)$inv['paid_at'],0,7);
+					if(!isset($perMaaned[$maaned][$method])){$perMaaned[$maaned][$method]=array('sum'=>0.0,'count'=>0);}
+					$perMaaned[$maaned][$method]['sum']+=$days;$perMaaned[$maaned][$method]['count']++;}
 			}
 		}
 		$out=array(); foreach($methods as $m){$m['average_payment_days']=$m['payment_days_count']?round($m['payment_days_sum']/$m['payment_days_count'],1):0;unset($m['payment_days_sum'],$m['payment_days_count']);$out[]=$m;}
 		usort($out,static fn($a,$b)=>$b['count']<=>$a['count']);
+		$maanedsvis=array(); ksort($perMaaned);
+		foreach($perMaaned as $maaned=>$metoder){foreach($metoder as $metode=>$tal){
+			$maanedsvis[]=array('month'=>(string)$maaned,'method'=>(string)$metode,'count'=>(int)$tal['count'],'average_payment_days'=>round($tal['sum']/max(1,$tal['count']),1));
+		}}
 		$count=count($invoices); $coverage=$count?round($feeKnown*100/$count,1):0; $feePct=$knownBase>0?round($feeTotal*100/$knownBase,2):0;
-		return array('summary'=>array('count'=>$count,'paid_ex_vat_minor'=>$paidEx,'fee_minor'=>$feeTotal,'fee_minor_all'=>$this->feeTotalAll($start,$end),'net_after_fee_ex_vat_minor'=>max(0,$paidEx-$feeTotal),'fee_known_count'=>$feeKnown,'fee_coverage_pct'=>$coverage,'effective_fee_pct'=>$feePct),'methods'=>$out);
+		return array('summary'=>array('count'=>$count,'paid_ex_vat_minor'=>$paidEx,'fee_minor'=>$feeTotal,'fee_minor_all'=>$this->feeTotalAll($start,$end),'net_after_fee_ex_vat_minor'=>max(0,$paidEx-$feeTotal),'fee_known_count'=>$feeKnown,'fee_coverage_pct'=>$coverage,'effective_fee_pct'=>$feePct),'methods'=>$out,'methods_by_month'=>$maanedsvis);
 	}
 
 	/**
@@ -269,17 +379,130 @@ final class ReportRepository {
 	public function wonValueForPeriod( string $from, string $to ): array {
 		$from  = $this->date( $from, gmdate( 'Y-m-01' ) );
 		$to    = $this->date( $to, gmdate( 'Y-m-d' ) );
+		/*
+		 * Udelukkelsen SKAL bære fakturatabellens alias.
+		 *
+		 * Den lander i en forespørgsel, hvor både fakturaer og opgaver er med
+		 * (i og j), og et bart "id" er dér tvetydigt. MySQL svarer med en
+		 * fejl, forespørgslen giver ingenting, og så falder hver eneste
+		 * henvendelse tilbage på sit opgavebudget - også dem, der ER
+		 * faktureret. Hovedsiden viste derfor et andet og højere tal end
+		 * Rapporter for den samme måned: 141.888 mod 129.788, fordi to
+		 * fakturerede sager blev talt med deres budget i stedet for med
+		 * fakturaen.
+		 *
+		 * Fejlen rammer kun, når der findes mindst én kreditnota - ellers er
+		 * udelukkelsen en tom streng, og så er der ikke noget at være
+		 * tvetydig om. Derfor virkede det i månedsvis.
+		 */
 		$value = $this->wonLeadValue(
 			$from . ' 00:00:00',
 			$to . ' 23:59:59',
-			( new CreditedInvoices( $this->crypto ) )->sqlExclusion()
+			( new CreditedInvoices( $this->crypto ) )->sqlExclusion( 'i.id' )
 		);
+
+		/*
+		 * De vundne uden værdi kommer med i listen.
+		 *
+		 * Tallet talte dem, listen gjorde ikke, og så stod der "8
+		 * henvendelser" over syv linjer. En sag uden faktura, tilbud,
+		 * opgavebudget eller estimat bidrager med nul - men den er vundet, og
+		 * den skal kunne ses, så de to tal kan passe sammen.
+		 */
+		$perLead = (array) ( $value['won_value_per_lead'] ?? array() );
+		foreach ( (array) ( $value['group_unpriced_lead_ids'] ?? array() ) as $id ) {
+			$id = (int) $id;
+			if ( $id > 0 && ! isset( $perLead[ $id ] ) ) {
+				$perLead[ $id ] = array( 'ex_vat_minor' => 0, 'tier' => 'none' );
+			}
+		}
+
 		return array(
 			'ex_vat_minor' => (int) ( $value['won_value_total_ex_vat_minor'] ?? 0 ),
 			'total_minor'  => (int) ( $value['won_value_total_minor'] ?? 0 ),
 			'won_count'    => (int) ( $value['won_count'] ?? 0 ),
-			'leads'        => $this->wonValueLeadRows( $value['won_value_per_lead'] ?? array() ),
+			'leads'        => $this->wonValueLeadRows( $perLead ),
 		);
+	}
+
+	/**
+	 * Vundet vaerdi, maaned for maaned.
+	 *
+	 * Kurven svarer paa det, et enkelt tal ikke kan: er en god maaned en
+	 * bevaegelse eller et udsving. Omsaetning pr. maaned siger hvad der er
+	 * faktureret, og det halter altid bagefter - en sag vundet i november
+	 * bliver foerst til penge i december eller januar. Vundet pr. maaned er
+	 * den samme forretning set fra den anden ende.
+	 *
+	 * Beregningen er {@see self::wonValueForPeriod()}, kaldt én gang pr.
+	 * maaned. Den er langsommere end en SUM over en tabel, og det er med
+	 * vilje: vaerdien er en trappe af fire kilder med en faktura, der kan
+	 * vinde over dem, og den trappe findes ét sted. Skrev jeg den af i en
+	 * forespoergsel her, ville kurven og kortet sige hver sit, foerste gang
+	 * reglen blev rettet - og det er praecis den fejl, der har kostet mest i
+	 * den her rapport.
+	 *
+	 * Antallet foelger med. Et beloeb pr. maaned uden antal kan ikke laeses:
+	 * en halv million paa én sag og en halv million paa ti er to vidt
+	 * forskellige maaneder.
+	 *
+	 * @return list<array{month:string,ex_vat_minor:int,total_minor:int,won_count:int}>
+	 */
+	public function wonValueMonths( string $from, string $to ): array {
+		$start = $this->date( $from, gmdate( 'Y-m-01' ) );
+		$slut  = $this->date( $to, gmdate( 'Y-m-d' ) );
+		if ( $slut < $start ) {
+			return array();
+		}
+
+		/*
+		 * Maanederne foerst, vaerdien bagefter.
+		 *
+		 * Listen skaeres til **bagfra**, saa det er de seneste otte, der
+		 * regnes. Skar man den forfra, ville et helt aar give en kurve, der
+		 * stopper i august - et svar paa et andet spoergsmaal end det,
+		 * skaermen stiller. Og de maaneder, der skaeres vaek, koster ikke
+		 * noget: beregningen koeres kun for dem, der bliver vist.
+		 */
+		$maaneder = array();
+		$maaned   = substr( $start, 0, 7 );
+		$sidste   = substr( $slut, 0, 7 );
+		$vagt     = 0;
+		while ( $maaned <= $sidste && ++$vagt <= 600 ) {
+			$maaneder[] = $maaned;
+			$frem       = strtotime( $maaned . '-01 12:00:00 UTC +1 month' );
+			if ( $frem === false ) {
+				break;
+			}
+			$maaned = gmdate( 'Y-m', $frem );
+		}
+		$maaneder = array_slice( $maaneder, -self::MAX_VALUE_MONTHS );
+
+		$ud = array();
+		foreach ( $maaneder as $maaned ) {
+			$foerste = $maaned . '-01';
+			$midt    = strtotime( $foerste . ' 12:00:00 UTC' );
+			if ( $midt === false ) {
+				continue;
+			}
+			/*
+			 * Perioden klippes i enderne. Vaelger nogen 15-09 til 15-11, er
+			 * september og november halve maaneder - og det er dem, der er
+			 * spurgt om. Skaermen holder selv den igangvaerende maaned ude.
+			 */
+			$v = $this->wonValueForPeriod(
+				max( $start, $foerste ),
+				min( $slut, gmdate( 'Y-m-t', $midt ) )
+			);
+			$ud[] = array(
+				'month'        => $maaned,
+				'ex_vat_minor' => (int) $v['ex_vat_minor'],
+				'total_minor'  => (int) $v['total_minor'],
+				'won_count'    => (int) $v['won_count'],
+			);
+		}
+
+		return $ud;
 	}
 
 	/**
@@ -353,6 +576,7 @@ final class ReportRepository {
 			'backlog_lead_ids'=>array(),
 			'known_value_count'=>0,'known_value_total_ex_vat_minor'=>0,'known_value_average_ex_vat_minor'=>0,
 			'known_value_median_ex_vat_minor'=>0,'unknown_value_count'=>0,
+			'unattached_ex_vat_minor'=>0,'unattached_invoice_ex_vat_minor'=>0,'unattached_job_ex_vat_minor'=>0,
 			'won_value_total_ex_vat_minor'=>0,'won_value_total_minor'=>0,'won_value_from_invoice_count'=>0,'won_value_from_quote_count'=>0,
 			'won_value_from_job_count'=>0,'won_value_from_estimate_count'=>0,'won_value_without_source_count'=>0,
 		);
@@ -360,11 +584,15 @@ final class ReportRepository {
 		// to no won enquiry at all are exactly what an empty card should be
 		// explaining.
 		$orphanInvoices = $this->invoicesWithoutWonLead( $start, $end, $notCredited );
+		$unattached     = $this->unattachedWork( $start, $end, $notCredited );
 		$empty['unattributed_count'] = $orphanInvoices;
+		$empty['unattached_ex_vat_minor'] = $unattached['invoice'] + $unattached['job'];
+		$empty['unattached_invoice_ex_vat_minor'] = $unattached['invoice'];
+		$empty['unattached_job_ex_vat_minor'] = $unattached['job'];
 
 		// The enquiry's own estimate is not a column: it lives in the encrypted
 		// details blob, so it is decrypted per row rather than selected.
-		$wonInPeriod = $wpdb->get_results( $wpdb->prepare( "SELECT id,contact_id,details_cipher FROM %i WHERE company_id=1 AND status='won' AND won_at IS NOT NULL AND won_at BETWEEN %s AND %s" . SalesScope::leadClause() . FiguresScope::clause(), $wpdb->prefix . 'nimble_ltc_leads', $start, $end ), ARRAY_A ) ?: array();
+		$wonInPeriod = $wpdb->get_results( $wpdb->prepare( "SELECT id,contact_id,details_cipher FROM %i WHERE company_id=1 AND status='won' AND won_at IS NOT NULL AND won_at BETWEEN %s AND %s" . AccessScope::clauseFor( 'leads' ) . SalesScope::leadClause() . FiguresScope::clause(), $wpdb->prefix . 'nimble_ltc_leads', $start, $end ), ARRAY_A ) ?: array();
 		if ( $wonInPeriod === array() ) { return $empty; }
 
 		$periodLeadIds = array();
@@ -481,8 +709,22 @@ final class ReportRepository {
 		 * So: the job's own lead when it has one, otherwise the customer's
 		 * enquiry that was won most recently before the job was created.
 		 */
-		$jobSql = "SELECT lead_id,contact_id,budget_minor,created_at FROM {$wpdb->prefix}nimble_ltc_jobs
-			 WHERE company_id=1 AND budget_minor<>0 AND (lead_id IN ($leadPh) OR contact_id IN ($ph))" . FiguresScope::clause();
+		/*
+		 * Opgaven er sit budget vaerd - og ellers den tid, der er skrevet paa
+		 * den.
+		 *
+		 * Reglen er Tims, besluttet 26-11-2026, og den staar ét sted:
+		 * ReportMath::jobValueMinor. Her blev der i stedet spurgt efter
+		 * budget_minor alene, og en opgave uden budget var dermed usynlig i
+		 * rapporten, mens opgavelisten viste den med 2.823,33 kr. To kopier af
+		 * den samme regel er praecis det, der lader dem sige hver sit - og en
+		 * vundet henvendelse stod som "ikke prissat", selvom der var brugt to
+		 * en halv time paa den.
+		 */
+		$budgetOnly = array_fill_keys( array_keys( $periodLeadIds ), 0 );
+		$jobSql = "SELECT lead_id,contact_id,budget_minor,actual_minutes,hourly_rate_minor,created_at,status FROM {$wpdb->prefix}nimble_ltc_jobs
+			 WHERE company_id=1 AND ( budget_minor<>0 OR ( actual_minutes>0 AND hourly_rate_minor>0 ) )
+			   AND (lead_id IN ($leadPh) OR contact_id IN ($ph))" . FiguresScope::clause();
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from $wpdb->prefix; the lists are %d placeholders and the ids are bound.
 		$jobRows = $wpdb->get_results( $wpdb->prepare( $jobSql, ...array_merge( array_keys( $periodLeadIds ), $contactIds ) ), ARRAY_A ) ?: array();
 		foreach ( $jobRows as $row ) {
@@ -491,7 +733,12 @@ final class ReportRepository {
 				$leadId = $this->leadForInvoice( $wonByContact[ (int) $row['contact_id'] ] ?? array(), (string) $row['created_at'] );
 			}
 			if ( $leadId <= 0 || ! array_key_exists( $leadId, $budgeted ) ) { continue; }
-			$budgeted[ $leadId ] += (int) $row['budget_minor'];
+			$budgeted[ $leadId ]   += ReportMath::jobValueMinor(
+				(int) $row['budget_minor'],
+				(int) ( $row['actual_minutes'] ?? 0 ),
+				(int) ( $row['hourly_rate_minor'] ?? 0 )
+			);
+			$budgetOnly[ $leadId ] += (int) $row['budget_minor'];
 		}
 		foreach ( $budgeted as $leadId => $amount ) {
 			if ( $amount > 0 && ( $contracted[ $leadId ] ?? 0 ) <= 0 ) { $contracted[ $leadId ] = (int) $amount; }
@@ -552,26 +799,75 @@ final class ReportRepository {
 		 */
 		$perLead = array();
 		foreach ( array_keys( $periodLeadIds ) as $leadId ) {
-			if ( isset( $invoicedLeadIds[ $leadId ] ) ) {
-				$wonValueTotal     += (int) $values[ $leadId ];
-				$wonValueTotalIncl += (int) $valuesIncl[ $leadId ];
-				$perLead[ $leadId ] = array( 'ex_vat_minor' => (int) $values[ $leadId ], 'tier' => 'invoice' );
-				$tierCounts['invoice']++;
-			} elseif ( (int) ( $quoted[ $leadId ] ?? 0 ) > 0 ) {
-				$wonValueTotal     += (int) $quoted[ $leadId ];
-				$wonValueTotalIncl += (int) $quotedIncl[ $leadId ];
-				$perLead[ $leadId ] = array( 'ex_vat_minor' => (int) $quoted[ $leadId ], 'tier' => 'quote' );
-				$tierCounts['quote']++;
+			/*
+			 * Vundet værdi er det, sagen blev vundet til.
+			 *
+			 * Kortet hedder "Vundet værdi", ikke "Faktureret værdi", og det er
+			 * ikke en detalje: en sag, der er aftalt til 16.000 og indtil
+			 * videre faktureret med 4.000, er vundet til 16.000. De 12.000 er
+			 * ikke tabt - der er bare ikke sendt regning på dem endnu, og de
+			 * står for sig selv under "mangler at blive faktureret".
+			 *
+			 * Derfor vælges det aftalte først - tilbuddet, ellers
+			 * opgavebudgettet, ellers henvendelsens eget estimat - og
+			 * fakturaen kun, når der er faktureret MERE end aftalt. Det sker,
+			 * når der er lavet ekstraarbejde, og så er fakturaen det, sagen
+			 * endte med at være værd.
+			 *
+			 * Før vandt fakturaen altid, og en delvis faktureret sag talte
+			 * derfor med en brøkdel af sig selv.
+			 */
+			$faktureret = isset( $invoicedLeadIds[ $leadId ] ) ? (int) $values[ $leadId ] : 0;
+
+			$aftalt     = 0;
+			$aftaltTier = '';
+			$aftaltIncl = 0;
+			if ( (int) ( $quoted[ $leadId ] ?? 0 ) > 0 ) {
+				$aftalt     = (int) $quoted[ $leadId ];
+				$aftaltIncl = (int) ( $quotedIncl[ $leadId ] ?? $withVat( $aftalt ) );
+				$aftaltTier = 'quote';
 			} elseif ( (int) ( $budgeted[ $leadId ] ?? 0 ) > 0 ) {
-				$wonValueTotal     += (int) $budgeted[ $leadId ];
-				$wonValueTotalIncl += $withVat( (int) $budgeted[ $leadId ] );
-				$perLead[ $leadId ] = array( 'ex_vat_minor' => (int) $budgeted[ $leadId ], 'tier' => 'job' );
-				$tierCounts['job']++;
+				$aftalt     = (int) $budgeted[ $leadId ];
+				$aftaltIncl = $withVat( $aftalt );
+				/*
+				 * Og sig hvad det er. "Opgavebudget" paa et tal, der er
+				 * regnet af registreret tid, er en paastand om en aftale, der
+				 * ikke findes - og kortet er det eneste sted, nogen kan se,
+				 * hvor tallet kommer fra.
+				 */
+				$aftaltTier = (int) ( $budgetOnly[ $leadId ] ?? 0 ) > 0 ? 'job' : 'job_time';
+
+				/*
+				 * Registreret tid bliver faktureret - derfor taeller den. Men
+				 * den kan vaere en del af et stoerre estimat, og saa er
+				 * estimatet sagen og timerne en bid af den. Tim, 30-11-2026.
+				 *
+				 * Kun naar tiden staar alene. Er der sat et budget, er
+				 * budgettet den pris, der er talt om, og et estimat skal ikke
+				 * skubbe den til side - heller ikke naar det er stoerre.
+				 */
+				$estimat = (int) ( $leadEstimates[ $leadId ] ?? 0 );
+				if ( $aftaltTier === 'job_time' && $estimat > $aftalt ) {
+					$aftalt     = $estimat;
+					$aftaltIncl = $withVat( $aftalt );
+					$aftaltTier = 'estimate';
+				}
 			} elseif ( (int) ( $leadEstimates[ $leadId ] ?? 0 ) > 0 ) {
-				$wonValueTotal     += (int) $leadEstimates[ $leadId ];
-				$wonValueTotalIncl += $withVat( (int) $leadEstimates[ $leadId ] );
-				$perLead[ $leadId ] = array( 'ex_vat_minor' => (int) $leadEstimates[ $leadId ], 'tier' => 'estimate' );
-				$tierCounts['estimate']++;
+				$aftalt     = (int) $leadEstimates[ $leadId ];
+				$aftaltIncl = $withVat( $aftalt );
+				$aftaltTier = 'estimate';
+			}
+
+			if ( $aftalt > 0 && $aftalt >= $faktureret ) {
+				$wonValueTotal     += $aftalt;
+				$wonValueTotalIncl += $aftaltIncl;
+				$perLead[ $leadId ] = array( 'ex_vat_minor' => $aftalt, 'tier' => $aftaltTier );
+				$tierCounts[ $aftaltTier ]++;
+			} elseif ( $faktureret > 0 ) {
+				$wonValueTotal     += $faktureret;
+				$wonValueTotalIncl += (int) $valuesIncl[ $leadId ];
+				$perLead[ $leadId ] = array( 'ex_vat_minor' => $faktureret, 'tier' => 'invoice' );
+				$tierCounts['invoice']++;
 			} else {
 				$tierCounts['none']++;
 			}
@@ -663,6 +959,14 @@ final class ReportRepository {
 			'via_contact_count'                => $viaContact,
 			'unattributed_count'               => $orphanInvoices,
 			/*
+			 * Arbejde uden en vundet henvendelse bag sig. Det har ingen kanal,
+			 * saa det kan ikke staa i kanaltabellen - men det er penge, og det
+			 * skal taelles med i totalen.
+			 */
+			'unattached_ex_vat_minor'          => $unattached['invoice'] + $unattached['job'],
+			'unattached_invoice_ex_vat_minor'  => $unattached['invoice'],
+			'unattached_job_ex_vat_minor'      => $unattached['job'],
+			/*
 			 * Three groups that sum to won_count, and nothing else claiming to
 			 * be a group. Every won enquiry is in exactly one of them.
 			 */
@@ -715,6 +1019,83 @@ final class ReportRepository {
 	 * whole picture. The screen says so rather than quietly averaging what is
 	 * left.
 	 */
+
+	/**
+	 * Arbejde uden en eneste vundet henvendelse bag sig, i oere.
+	 *
+	 * Reglen om at vaerdi kraever en henvendelse er droppet. En opgave
+	 * oprettet paa en kunde, der aldrig har haft en vundet henvendelse, og en
+	 * faktura paa den samme slags kunde, er penge som alle andre - og de faldt
+	 * ud af den vundne vaerdi, uden at noget sagde hvorfor.
+	 *
+	 * Det maa spoerges direkte. Udvaelgelsen ovenfor begraenser sig til de
+	 * kunder, der HAR en vundet henvendelse i perioden, saa det her arbejde
+	 * naar aldrig frem til den. Foerste forsoeg talte det inde i de loekker og
+	 * maalte nul, fordi raekkerne slet ikke var der.
+	 *
+	 * Samme praedikat som invoicesWithoutWonLead(): ingen vundet henvendelse
+	 * paa hverken bilaget, opgaven eller kunden. Det goer de to taellinger
+	 * enige om, hvad "uden henvendelse" betyder.
+	 *
+	 * De to dele kan ikke taelle det samme to gange: en opgaves eget
+	 * fakturerede traekkes fra budgettet, saa en opgave, der ER faktureret,
+	 * kun bidrager med resten.
+	 *
+	 * @return array{invoice:int,job:int}
+	 */
+	private function unattachedWork( string $start, string $end, string $notCredited ): array {
+		global $wpdb;
+
+		$invoices = $wpdb->prefix . 'nimble_ltc_invoices';
+		$jobs     = $wpdb->prefix . 'nimble_ltc_jobs';
+		$leads    = $wpdb->prefix . 'nimble_ltc_leads';
+		$bogfoert = "'finalized','booked','sent','paid'";
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- tabelnavne fra $wpdb->prefix; $notCredited er heltals-raekkeids fra CreditedInvoices, og perioden bindes.
+		$faktura = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COALESCE( SUM( i.subtotal_minor ), 0 )
+				   FROM {$invoices} i
+				   LEFT JOIN {$jobs} j ON j.id = i.job_id AND j.company_id = 1
+				  WHERE i.company_id = 1 AND i.status IN ({$bogfoert})
+				    AND COALESCE( i.booked_at, i.created_at ) BETWEEN %s AND %s
+				    AND NOT EXISTS (
+				      SELECT 1 FROM {$leads} l
+				       WHERE l.company_id = 1 AND l.status = 'won' AND l.won_at IS NOT NULL
+				         AND ( l.id = i.lead_id OR l.id = j.lead_id OR l.contact_id = i.contact_id )
+				    )" . $notCredited . FiguresScope::clause( 'i' ),
+				$start,
+				$end
+			)
+		);
+
+		/*
+		 * Opgaverne er ikke bundet til perioden. Et budget er arbejde, der
+		 * ligger og venter - det hoerer til nu, ikke til den maaned opgaven
+		 * blev oprettet - praecis som "mangler at blive faktureret" opgoer det.
+		 */
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- tabelnavne fra $wpdb->prefix; ingen vaerdier udefra.
+		$opgave = (int) $wpdb->get_var(
+			"SELECT COALESCE( SUM( GREATEST( 0, j.budget_minor - COALESCE( b.billed, 0 ) ) ), 0 )
+			   FROM {$jobs} j
+			   LEFT JOIN (
+			     SELECT job_id, SUM( subtotal_minor ) billed
+			       FROM {$invoices}
+			      WHERE company_id = 1 AND status IN ({$bogfoert}) AND job_id IS NOT NULL
+			      GROUP BY job_id
+			   ) b ON b.job_id = j.id
+			  WHERE j.company_id = 1 AND j.budget_minor > 0
+			    AND j.status NOT IN ( 'completed', 'cancelled' )
+			    AND NOT EXISTS (
+			      SELECT 1 FROM {$leads} l
+			       WHERE l.company_id = 1 AND l.status = 'won' AND l.won_at IS NOT NULL
+			         AND ( l.id = j.lead_id OR l.contact_id = j.contact_id )
+			    )" . FiguresScope::clause( 'j' )
+		);
+
+		return array( 'invoice' => max( 0, $faktura ), 'job' => max( 0, $opgave ) );
+	}
+
 	private function invoicesWithoutWonLead( string $start, string $end, string $notCredited ): int {
 		global $wpdb;
 
@@ -801,13 +1182,17 @@ final class ReportRepository {
 		$table = $wpdb->prefix . 'nimble_ltc_leads';
 
 		$rows = $wpdb->get_results(
-			$wpdb->prepare( 'SELECT YEARWEEK(' . self::RECEIVED_AT . ',3) yw, COUNT(*) count FROM %i WHERE company_id=1' . SalesScope::leadClause() . FiguresScope::clause() . ' GROUP BY yw', $table ),
+			$wpdb->prepare( 'SELECT YEARWEEK(' . self::RECEIVED_AT . ',3) yw, COUNT(*) count, SUM(CASE WHEN status=\'won\' THEN 1 ELSE 0 END) won, SUM(CASE WHEN status=\'lost\' THEN 1 ELSE 0 END) lost FROM %i WHERE company_id=1' . SalesScope::leadClause() . FiguresScope::clause() . ' GROUP BY yw', $table ),
 			ARRAY_A
 		) ?: array();
 
 		$counts = array();
+		$wonCounts = array();
+		$lostCounts = array();
 		foreach ( $rows as $row ) {
-			$counts[ (int) $row['yw'] ] = (int) $row['count'];
+			$counts[ (int) $row['yw'] ]     = (int) $row['count'];
+			$wonCounts[ (int) $row['yw'] ]  = (int) $row['won'];
+			$lostCounts[ (int) $row['yw'] ] = (int) $row['lost'];
 		}
 
 		$firstLead = (string) $wpdb->get_var( $wpdb->prepare( 'SELECT MIN(' . self::RECEIVED_AT . ') FROM %i WHERE company_id=1' . SalesScope::leadClause() . FiguresScope::clause(), $table ) );
@@ -840,6 +1225,11 @@ final class ReportRepository {
 				'start' => $monday,
 				'end'   => $sunday,
 				'count' => $counts[ self::weekKey( $cursor ) ] ?? 0,
+				// Af ugens henvendelser: de afgjorte, hver for sig. Resten er
+				// aaben. En uge uden afgjorte sager er ikke en daarlig uge -
+				// den er ung.
+				'won'   => $wonCounts[ self::weekKey( $cursor ) ] ?? 0,
+				'lost'  => $lostCounts[ self::weekKey( $cursor ) ] ?? 0,
 				// The week in progress is always short. Left unmarked it would
 				// make itself the quietest week on record every Monday morning.
 				'complete' => $sunday < $today,
@@ -876,9 +1266,15 @@ final class ReportRepository {
 	private function enquiryRate( string $from, string $to, string $start, string $end ): array {
 		global $wpdb;
 
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT DATE_FORMAT(" . self::RECEIVED_AT . ",'%%Y-%%m') month,COUNT(*) count FROM %i WHERE company_id=1 AND " . self::RECEIVED_AT . " BETWEEN %s AND %s" . SalesScope::leadClause() . FiguresScope::clause() . ' GROUP BY month', $wpdb->prefix . 'nimble_ltc_leads', $start, $end ), ARRAY_A ) ?: array();
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT DATE_FORMAT(" . self::RECEIVED_AT . ",'%%Y-%%m') month,COUNT(*) count,SUM(CASE WHEN status='won' THEN 1 ELSE 0 END) won,SUM(CASE WHEN status='lost' THEN 1 ELSE 0 END) lost FROM %i WHERE company_id=1 AND " . self::RECEIVED_AT . " BETWEEN %s AND %s" . SalesScope::leadClause() . FiguresScope::clause() . ' GROUP BY month', $wpdb->prefix . 'nimble_ltc_leads', $start, $end ), ARRAY_A ) ?: array();
 		$counts = array();
-		foreach ( $rows as $row ) { $counts[ (string) $row['month'] ] = (int) $row['count']; }
+		$wonCounts = array();
+		$lostCounts = array();
+		foreach ( $rows as $row ) {
+			$counts[ (string) $row['month'] ]      = (int) $row['count'];
+			$wonCounts[ (string) $row['month'] ]   = (int) $row['won'];
+			$lostCounts[ (string) $row['month'] ]  = (int) $row['lost'];
+		}
 
 		/*
 		 * Nothing existed before the first enquiry, so the months before it are
@@ -938,7 +1334,9 @@ final class ReportRepository {
 				// itself the quietest month on record.
 				$isWhole  = $cursor->format( 'Y-m-d' ) >= $effectiveFrom
 					&& $cursor->modify( 'last day of this month' )->format( 'Y-m-d' ) <= $effectiveTo;
-				$months[] = array( 'month'=>$key, 'count'=>$count, 'complete'=>$isWhole );
+				// 'won' og 'lost': af maanedens henvendelser de afgjorte. Det
+				// der mangler op til 'count' er stadig aabent.
+				$months[] = array( 'month'=>$key, 'count'=>$count, 'won'=>$wonCounts[ $key ] ?? 0, 'lost'=>$lostCounts[ $key ] ?? 0, 'complete'=>$isWhole );
 				if ( $isWhole ) { $complete[] = $count; }
 				$cursor = $cursor->modify( '+1 month' );
 			}
@@ -1002,6 +1400,218 @@ final class ReportRepository {
 	private function secondsBetween(string $from,string $to):int{$a=strtotime($from.' UTC');$b=strtotime($to.' UTC');return($a===false||$b===false)?-1:max(-1,$b-$a);}
 	private function date(string $value,string $fallback):string{$d=\DateTime::createFromFormat('Y-m-d',$value);return$d&&$d->format('Y-m-d')===$value?$value:$fallback;}
 	/** @param array<int,array<string,mixed>> $rows @return array<string,mixed> */
+	/**
+	 * Rapporten for en bruger, der kun maa se det, hun har faaet tildelt.
+	 *
+	 * Tallene er de samme stoerrelser som i den brede rapport og regnes med de
+	 * samme filtre - krediterede bilag ude, testkunder ude, ikke-salg ude af
+	 * salgstallene - saa en sag, de begge kan se, taeller ens to steder.
+	 *
+	 * Afsnit, der ikke giver mening paa en haandfuld sager, er helt udeladt
+	 * frem for udfyldt: en konverteringsrate paa tre henvendelser er ikke en
+	 * rate, og kilder og kanaler er markedsfoering, ikke hendes arbejde.
+	 * Skaermen skjuler dem paa 'scope', saa der ikke staar tomme kort.
+	 *
+	 * @return array<string,mixed>
+	 */
+	private function granted( string $from, string $to ): array {
+		global $wpdb;
+
+		$userId   = AccessScope::currentUserId();
+		$leadIds  = AccessScope::leadIds( $userId );
+		$jobIds   = AccessScope::jobIds( $userId );
+		$quoteIds = AccessScope::quoteIds( $userId );
+
+		$start       = $from . ' 00:00:00';
+		$end         = $to . ' 23:59:59';
+		$credited    = new CreditedInvoices( $this->crypto );
+		$notCredited = $credited->sqlExclusion();
+
+		$leadRows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT status,COUNT(*) count FROM %i WHERE company_id=1 AND ' . self::RECEIVED_AT . ' BETWEEN %s AND %s AND '
+				. AccessScope::sqlIn( 'id', $leadIds ) . SalesScope::leadClause() . FiguresScope::clause() . ' GROUP BY status',
+				$wpdb->prefix . 'nimble_ltc_leads',
+				$start,
+				$end
+			),
+			ARRAY_A
+		) ?: array();
+
+		$quoteRows = $wpdb->get_results(
+			$wpdb->prepare(
+				// Annullerede holdes ude her af samme grund som i den samlede
+				// rapport: de er ikke et udfald, de er en tilbagetrækning.
+				'SELECT status,COUNT(*) count,SUM(total_minor) total,SUM(subtotal_minor) subtotal FROM %i
+				 WHERE company_id=1 AND status<>%s AND created_at BETWEEN %s AND %s AND ' . AccessScope::sqlIn( 'id', $quoteIds )
+				. FiguresScope::clause() . ' GROUP BY status',
+				$wpdb->prefix . 'nimble_ltc_quotes',
+				'cancelled',
+				$start,
+				$end
+			),
+			ARRAY_A
+		) ?: array();
+
+		$invoiceRows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT status,COUNT(*) count,SUM(total_minor) total,SUM(subtotal_minor) subtotal FROM %i
+				 WHERE company_id=1 AND created_at BETWEEN %s AND %s' . AccessScope::clauseFor( 'invoices' ) . $notCredited
+				. FiguresScope::clause() . ' GROUP BY status',
+				$wpdb->prefix . 'nimble_ltc_invoices',
+				$start,
+				$end
+			),
+			ARRAY_A
+		) ?: array();
+
+		/*
+		 * Hendes opgaver med tid paa. Uden titler: de ligger krypteret, og
+		 * opgavenummeret er nok til at finde sagen. Vaerdien foelger husets
+		 * regel - faktureret vinder, ellers budgettet, ellers timeprisen gange
+		 * den registrerede tid.
+		 */
+		$jobRows = $wpdb->get_results(
+			"SELECT j.public_id, j.job_number, j.status, j.actual_minutes, j.budget_minor, j.hourly_rate_minor,
+			        COALESCE((SELECT SUM(i.subtotal_minor) FROM {$wpdb->prefix}nimble_ltc_invoices i
+			                  WHERE i.company_id=j.company_id AND i.job_id=j.id
+			                    AND i.status IN ('sent','paid')" . $notCredited . "),0) AS invoiced_minor,
+			        COALESCE((SELECT COUNT(*) FROM {$wpdb->prefix}nimble_ltc_invoices i
+			                  WHERE i.company_id=j.company_id AND i.job_id=j.id
+			                    AND i.status IN ('sent','paid')" . $notCredited . "),0) AS invoice_count
+			 FROM {$wpdb->prefix}nimble_ltc_jobs j
+			 WHERE j.company_id=1 AND j.status NOT IN ('cancelled') AND " . AccessScope::sqlIn( 'j.id', $jobIds )
+			. FiguresScope::clause( 'j' ) . '
+			 ORDER BY j.actual_minutes DESC, j.id DESC LIMIT 200',
+			ARRAY_A
+		) ?: array();
+
+		$leadStatuses = array();
+		$leadTotal    = 0;
+		$won          = 0;
+		$lost         = 0;
+		foreach ( $leadRows as $row ) {
+			$count  = (int) $row['count'];
+			$status = (string) $row['status'];
+			$leadStatuses[ $status ] = ( $leadStatuses[ $status ] ?? 0 ) + $count;
+			$leadTotal              += $count;
+			if ( 'won' === $status ) {
+				$won += $count;
+			}
+			if ( 'lost' === $status ) {
+				$lost += $count;
+			}
+		}
+
+		$quotes   = $this->summarize( $quoteRows );
+		$invoices = $this->summarize( $invoiceRows );
+		$paidEx   = (int) ( $invoices['by_status']['paid']['subtotal_minor'] ?? 0 );
+
+		/*
+		 * Den ufakturerede del for sig. Skaermens kort laegger den sammen med
+		 * det fakturerede - de to maa derfor ikke overlappe, og det goer de
+		 * ikke: porten nedenfor er enten-eller pr. opgave.
+		 */
+		$uninvoiced = 0;
+		$minutes    = 0;
+		$jobs       = array();
+		foreach ( $jobRows as $row ) {
+			/*
+			 * Bilaget vinder, naar der er et - ogsaa hvis det er paa nul. Porten
+			 * er antallet, ikke beloebet: ellers ville en opgave, der med vilje
+			 * er faktureret til nul, falde tilbage paa sit budget og staa som
+			 * vaerdi, den aldrig fik. Samme regel som JobRepository og
+			 * jobValue(), saa de tre ikke kan vokse fra hinanden.
+			 */
+			$value = (int) $row['invoice_count'] > 0
+				? (int) $row['invoiced_minor']
+				: ReportMath::jobValueMinor( (int) $row['budget_minor'], (int) $row['actual_minutes'], (int) $row['hourly_rate_minor'] );
+			if ( (int) $row['invoice_count'] < 1 ) {
+				$uninvoiced += $value;
+			}
+			$minutes += (int) $row['actual_minutes'];
+			if ( (int) $row['actual_minutes'] > 0 ) {
+				$jobs[] = array(
+					'public_id'            => (string) $row['public_id'],
+					'job_number'           => (string) $row['job_number'],
+					'status'               => (string) $row['status'],
+					'actual_minutes'       => (int) $row['actual_minutes'],
+					'value_ex_vat_minor'   => $value,
+				);
+			}
+		}
+
+		return array(
+			'scope'  => 'granted',
+			'period' => array( 'from' => $from, 'to' => $to ),
+			'kpis'   => array(
+				'leads'                       => $leadTotal,
+				'won'                         => $won,
+				'lost'                        => $lost,
+				'open'                        => max( 0, $leadTotal - ( $won + $lost ) ),
+				'quote_value_minor'           => $quotes['total_minor'],
+				'quote_value_ex_vat_minor'    => $quotes['subtotal_minor'],
+				'invoiced_minor'              => $invoices['total_minor'],
+				'invoiced_ex_vat_minor'       => $invoices['subtotal_minor'],
+				'paid_minor'                  => (int) ( $invoices['by_status']['paid']['total_minor'] ?? 0 ),
+				'paid_ex_vat_minor'           => $paidEx,
+				'outstanding_minor'           => max( 0, $invoices['total_minor'] - (int) ( $invoices['by_status']['paid']['total_minor'] ?? 0 ) ),
+				'outstanding_ex_vat_minor'    => max( 0, $invoices['subtotal_minor'] - $paidEx ),
+				/*
+				 * Feltnavnet er skaermens, ikke mit: reportMoneyFigures()
+				 * laeser netop det her og laegger det til det fakturerede.
+				 * Et felt, kortet ikke kender, ville staa i svaret og ikke
+				 * paa skaermen.
+				 */
+				'uninvoiced_value_ex_vat_minor' => $uninvoiced,
+				/*
+				 * Den afgraensede udgave regner ikke husets aftalte arbejde ud:
+				 * en konsulent skal ikke kunne se en total, der daekker kunder,
+				 * hun ikke har faaet. Nul - ikke feltet udeladt, for saa ville
+				 * skaermen vise et tomt kort uden at sige hvorfor.
+				 */
+				'agreed_job_work'               => array( 'minor' => 0, 'jobs' => 0 ),
+				'logged_minutes'                => $minutes,
+			),
+			'lead_statuses' => $leadStatuses,
+			'quotes'        => $quotes['by_status'],
+			'invoices'      => $invoices['by_status'],
+			'jobs'          => $jobs,
+			/*
+			 * Udeladt med vilje, ikke glemt: kilder, kanaler, maaneder,
+			 * betalingsbetingelser, betalinger, vundet-vaerdi og
+			 * henvendelsesraten. De siger enten noget om virksomheden frem for
+			 * om hende, eller de er en brøk paa en haandfuld sager.
+			 */
+			'sources'        => array(),
+			'channels'       => array(),
+			'sources_won'    => array(),
+			'channels_won'   => array(),
+			'sources_lost'   => array(),
+			'channels_lost'  => array(),
+			'months'         => array(),
+			'payment_terms'  => array(),
+			'payments'       => array(),
+			'won_lead_value' => array(),
+			'won_value_months' => array(),
+			/*
+			 * Den afgraensede udgave regner ikke husets kanaler, salgstid,
+			 * svartid eller gensalg ud: en konsulent skal ikke kunne laese
+			 * tal, der daekker kunder, hun ikke har faaet. Tomme felter, ikke
+			 * udeladte - saa skaermen kan sige "ingen data" i stedet for at
+			 * vise et kort uden forklaring.
+			 */
+			'business' => array(
+				'channels' => array(),
+				'cycle'    => array( 'median_days' => null, 'count' => 0, 'longest_days' => null ),
+				'response' => array( 'median_hours' => null, 'count' => 0, 'untouched' => 0, 'within_day' => 0 ),
+				'repeat'   => array( 'won' => 0, 'repeat_won' => 0, 'ex_vat_minor' => 0, 'repeat_ex_vat_minor' => 0, 'customers' => 0 ),
+			),
+			'enquiry_rate'   => array(),
+			'enquiry_weeks'  => array(),
+		);
+	}
+
 	private function summarize(array $rows):array{$by=array();$total=0;$netTotal=0;foreach($rows as $r){$amount=(int)($r['total']??0);$subtotal=(int)($r['subtotal']??0);$by[(string)$r['status']]=array('count'=>(int)$r['count'],'total_minor'=>$amount,'subtotal_minor'=>$subtotal);$total+=$amount;$netTotal+=$subtotal;}return array('by_status'=>$by,'total_minor'=>$total,'subtotal_minor'=>$netTotal);}
 
 	/**

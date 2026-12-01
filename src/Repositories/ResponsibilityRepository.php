@@ -226,6 +226,56 @@ final class ResponsibilityRepository {
 		$this->replace( 'contact', $contactId, $userIds, $userIds[0] );
 	}
 
+	/**
+	 * Saetter den samme ansvarlige paa alt, kunden har.
+	 *
+	 * Ansvaret paa en kunde kan ikke saettes direkte - det er summen af hendes
+	 * henvendelser og opgaver, og syncContact() regner det forfra, hver gang
+	 * en af dem aendrer sig. Et felt paa kunden selv ville derfor blive visket
+	 * ud ved den foerste aendring et andet sted.
+	 *
+	 * Saa er det sagerne, der aendres. Skaermen spoerger foerst, fordi det
+	 * ogsaa flytter, hvem der kan se dem: ansvar er det, en konsulents adgang
+	 * er bygget paa.
+	 *
+	 * @param list<int> $userIds
+	 * @return array{leads:int,jobs:int}
+	 */
+	public function applyToContactWork( int $contactId, array $userIds ): array {
+		global $wpdb;
+		$userIds = array_values(
+			array_unique(
+				array_filter( array_map( 'intval', $userIds ), static fn ( int $id ): bool => $id > 0 )
+			)
+		);
+		if ( $contactId < 1 || $userIds === array() ) {
+			return array( 'leads' => 0, 'jobs' => 0 );
+		}
+
+		$ids = static function ( string $table ) use ( $wpdb, $contactId ): array {
+			$rows = $wpdb->get_col(
+				$wpdb->prepare( 'SELECT id FROM %i WHERE company_id=1 AND contact_id=%d ORDER BY id ASC', $table, $contactId )
+			);
+			return array_values(
+				array_filter( array_map( 'intval', is_array( $rows ) ? $rows : array() ), static fn ( int $id ): bool => $id > 0 )
+			);
+		};
+
+		$leadIds = $ids( $wpdb->prefix . 'nimble_ltc_leads' );
+		$jobIds  = $ids( $wpdb->prefix . 'nimble_ltc_jobs' );
+		foreach ( $leadIds as $leadId ) {
+			$this->replace( 'lead', $leadId, $userIds, $userIds[0] );
+		}
+		foreach ( $jobIds as $jobId ) {
+			$this->replace( 'job', $jobId, $userIds, $userIds[0] );
+		}
+
+		// Og saa staar kundens eget felt rigtigt, fordi det er aflaest herfra.
+		$this->syncContact( $contactId );
+
+		return array( 'leads' => count( $leadIds ), 'jobs' => count( $jobIds ) );
+	}
+
 	/** @return list<int> */
 	public function userIdsForEntity( string $entityType, int $entityId ): array {
 		return array_map(

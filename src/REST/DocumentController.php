@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace NimblePlugins\LeadToCash\REST;
 
+use NimblePlugins\LeadToCash\Auth\AccessPolicy;
 use NimblePlugins\LeadToCash\Auth\SessionService;
 use NimblePlugins\LeadToCash\Repositories\DocumentRepository;
 use Throwable;
@@ -44,7 +45,7 @@ final class DocumentController {
 			array(
 				'methods'             => 'DELETE',
 				'callback'            => array( $this, 'delete' ),
-				'permission_callback' => array( $this, 'canWrite' ),
+				'permission_callback' => array( $this, 'canDelete' ),
 			)
 		);
 	}
@@ -123,4 +124,26 @@ final class DocumentController {
 			? true
 			: new WP_Error( 'nimble_ltc_csrf', 'The request could not be verified.', array( 'status' => 403 ) );
 	}
+
+	/**
+	 * Sletning er sit eget spoergsmaal.
+	 *
+	 * At maatte rette en post er ikke det samme som at maatte fjerne den. Tims
+	 * regel 27-11-2026: administratorens overblik er altid sandheden, saa en
+	 * tildelt bruger kan arbejde paa sine sager uden at kunne fjerne det, som
+	 * overblikket er regnet paa.
+	 *
+	 * Spoerges foer haandteringen, og det er med vilje: DocumentRepository::remove() sletter paa et offentligt id alene og efterproever ikke tildelingen.
+	 */
+	public function canDelete( WP_REST_Request $request ): bool|WP_Error {
+		$allowed = $this->canWrite( $request );
+		if ( is_wp_error( $allowed ) ) {
+			return $allowed;
+		}
+
+		return AccessPolicy::deletesRecords( $this->sessions->currentUser() )
+			? true
+			: new WP_Error( 'nimble_ltc_forbidden', 'You do not have permission to delete data.', array( 'status' => 403 ) );
+	}
+
 }

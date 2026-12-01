@@ -6,6 +6,7 @@ namespace NimblePlugins\LeadToCash\REST;
 
 
 // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Lead workflow uses plugin-owned custom tables and requires current transactional state.
+use NimblePlugins\LeadToCash\Auth\AccessPolicy;
 use NimblePlugins\LeadToCash\Auth\SessionService;
 use NimblePlugins\LeadToCash\Repositories\DuplicateCustomerException;
 use NimblePlugins\LeadToCash\Repositories\EventRepository;
@@ -100,7 +101,7 @@ final class LeadController {
 				array(
 					'methods'             => 'DELETE',
 					'callback'            => array( $this, 'deleteAction' ),
-					'permission_callback' => array( $this, 'canWrite' ),
+					'permission_callback' => array( $this, 'canDelete' ),
 				),
 			)
 		);
@@ -284,4 +285,26 @@ final class LeadController {
 			)
 		);
 	}
+
+	/**
+	 * Sletning er sit eget spoergsmaal.
+	 *
+	 * At maatte rette en post er ikke det samme som at maatte fjerne den. Tims
+	 * regel 27-11-2026: administratorens overblik er altid sandheden, saa en
+	 * tildelt bruger kan arbejde paa sine sager uden at kunne fjerne det, som
+	 * overblikket er regnet paa.
+	 *
+	 * Spoerges foer haandteringen, og det er med vilje: en fjernet naeste handling faar henvendelsen til at forsvinde fra "forfaldne opfoelgninger" paa alles hovedside.
+	 */
+	public function canDelete( WP_REST_Request $request ): bool|WP_Error {
+		$allowed = $this->canWrite( $request );
+		if ( is_wp_error( $allowed ) ) {
+			return $allowed;
+		}
+
+		return AccessPolicy::deletesRecords( $this->sessions->currentUser() )
+			? true
+			: new WP_Error( 'nimble_ltc_forbidden', 'You do not have permission to delete data.', array( 'status' => 403 ) );
+	}
+
 }

@@ -123,6 +123,12 @@ if (csrf) {
   sessionStorage.removeItem(LEGACY_CSRF_STORAGE_KEY);
 }
 let leads = [];
+/*
+ * De to hylder hver for sig: de ikke-arkiverede og de arkiverede. 'leads'
+ * er fortsat den, skærmen viser - resten af koden læser den - men filtrets
+ * tal skal kunne svare for begge.
+ */
+let henvendelsesSaet = { aktive: [], arkiverede: [] };
 let invoices = [];
 let customers = [];
 let customerSort = { by: "last_activity", dir: "desc" };
@@ -1044,12 +1050,19 @@ async function bootstrap() {
 async function loadLeads() {
   const archivedView =
     String($("#lead-status-filter")?.value || "active") === "archived";
-  const data = await request(
-    `/leads?per_page=100${archivedView ? "&archived=1" : ""}`,
-  );
-  leads = data.items || [];
-  leadStats = data.stats || {};
-  renderStats(leadStats, Number(data.total || leads.length));
+  /*
+   * Begge hylder hentes, ikke kun den viste. Arkivet er den korte af de to,
+   * og uden det kan filtret ikke sige, hvor mange der ligger i det.
+   */
+  const [aktive, arkiv] = await Promise.all([
+    request("/leads?per_page=100"),
+    request("/leads?per_page=100&archived=1"),
+  ]);
+  henvendelsesSaet = { aktive: aktive.items || [], arkiverede: arkiv.items || [] };
+  const vist = archivedView ? arkiv : aktive;
+  leads = vist.items || [];
+  leadStats = vist.stats || {};
+  renderStats(leadStats, Number(vist.total || leads.length));
   renderLeads();
   renderDashboardTables();
 }
@@ -1420,7 +1433,12 @@ async function loadJobs() {
   ]);
   jobs = data.items || [];
   jobUsers = users || [];
-  renderJobs();
+  /*
+   * Navnene i vaelgeren foerst, optegningen bagefter.
+   *
+   * Omvendt stod de to brugere uden tal: optegningen laegger tallet paa de
+   * valg, der findes i det oejeblik, den koerer, og de blev sat ind efter.
+   */
   const filter = $("#job-user-filter");
   if (filter && filter.options.length === 1)
     filter.insertAdjacentHTML(
@@ -1429,6 +1447,7 @@ async function loadJobs() {
         .map((u) => `<option value="${u.id}">${escapeHtml(u.name)}</option>`)
         .join(""),
     );
+  renderJobs();
 }
 
 async function loadCompleted() {
@@ -1500,6 +1519,49 @@ async function loadReports() {
     $("#report-error").hidden = false;
   }
 }
+/*
+ * Hvilke afsnit der giver mening paa en afgraenset rapport.
+ *
+ * Resten er ikke skjult, fordi de er hemmelige - de staar i svaret som tomme
+ * lister. De er udeladt, fordi de ikke betyder noget paa en haandfuld sager:
+ * en konverteringsrate paa tre henvendelser er ikke en rate, og kilder og
+ * kanaler siger noget om markedsfoeringen, ikke om arbejdet.
+ */
+const REPORT_GRANTED_SECTIONS = new Set(["quotes", "invoices", "granted-jobs"]);
+
+/**
+ * Vis de afsnit, svaret daekker.
+ *
+ * Styres af svarets 'scope', ikke af brugerens rolle. Spurgte skaermen om
+ * rollen, ville der vaere to steder at huske den samme regel - og serveren er
+ * det eneste af dem, der afgoer, hvad der faktisk staar i tallene.
+ */
+function applyReportScope(data) {
+  const narrowed = (data && data.scope) === "granted";
+  document.querySelectorAll("[data-report-section]").forEach((card) => {
+    const navn = card.dataset.reportSection || "";
+    card.hidden = narrowed
+      ? !REPORT_GRANTED_SECTIONS.has(navn)
+      : navn === "granted-jobs";
+  });
+  if (!narrowed) return;
+
+  const rows = Array.isArray(data.jobs) ? data.jobs : [];
+  const tbody = $("#report-granted-jobs");
+  if (!tbody) return;
+  tbody.innerHTML = rows.length
+    ? rows
+        .map(
+          (job) =>
+            `<tr><td>${escapeHtml(String(job.job_number || job.public_id || ""))}</td>` +
+            `<td>${escapeHtml(jobStatus[job.status] || String(job.status || ""))}</td>` +
+            `<td class="num">${Number(job.actual_minutes || 0)} min.</td>` +
+            `<td class="num">${escapeHtml(formatMoney(Number(job.value_ex_vat_minor || 0)))}</td></tr>`,
+        )
+        .join("")
+    : `<tr><td colspan="4" class="empty small">${escapeHtml(localeText("No time logged in this period.", "Ingen registreret tid i perioden."))}</td></tr>`;
+}
+
 function renderReports() {
   const d = reportData || {},
     k = d.kpis || {};
@@ -1507,15 +1569,27 @@ function renderReports() {
     isDanishLocale ? "da-DK" : "en-GB",
     { minimumFractionDigits: 0, maximumFractionDigits: 1 },
   );
+  /*
+   * De tre udeladte er ikke skjulte felter - de regnes ikke paa en afgraenset
+   * rapport. En rate paa tre henvendelser er stoej, og betalingstiden er
+   * husets, ikke hendes.
+   */
+  const reportNarrowed = d.scope === "granted";
   $("#report-kpis").innerHTML = [
     [localeText("Enquiries", "Henvendelser"), k.leads || 0],
     [localeText("Won", "Vundet"), k.won || 0],
     [localeText("Lost", "Tabt"), k.lost || 0],
     [localeText("Open", "Åbne"), k.open || 0],
-    [localeText("Win rate", "Vundet blandt afgjorte henvendelser"), `${k.win_rate ?? k.lead_conversion ?? 0} %`],
-    [localeText("Lead → customer", "Vundet blandt alle henvendelser"), `${k.lead_to_customer || 0} %`],
+    ...(reportNarrowed
+      ? []
+      : [
+          [localeText("Win rate", "Vundet blandt afgjorte henvendelser"), `${k.win_rate ?? k.lead_conversion ?? 0} %`],
+          [localeText("Lead → customer", "Vundet blandt alle henvendelser"), `${k.lead_to_customer || 0} %`],
+        ]),
     ...reportMoneyFigures(k).map(([label, minor]) => [label, formatMoney(minor)]),
-    [localeText("Payment time", "Gns. betalingstid"), `${paymentDays} ${localeText("days", "dage")}`],
+    ...(reportNarrowed
+      ? [[localeText("Logged time", "Registreret tid"), `${Number(k.logged_minutes || 0)} min.`]]
+      : [[localeText("Payment time", "Gns. betalingstid"), `${paymentDays} ${localeText("days", "dage")}`]]),
   ]
     .map((x) => {
       // Index 1 may already be markup (amountWithVat), so it is escaped at the
@@ -1531,18 +1605,29 @@ function renderReports() {
       return `<article class="card stat"><span>${escapeHtml(String(x[0]))}</span>${value}${note}</article>`;
     })
     .join("");
+  applyReportScope(d);
   renderPaymentIntelligence(d);
   renderReportInsights(d);
+  renderChannelValue(d);
+  renderOverTime(d);
   /*
    * Kanalerne, naar serveren kender dem; ellers kilderne som foer. En aeldre
    * udgave af Lead to Cash sender ingen channels, og saa skal rapporten vise
    * noget frem for ingenting.
    */
   const kanaler = d.channels && Object.keys(d.channels).length ? d.channels : null;
+  /*
+   * De afgjorte, på nøjagtig de samme nøgler. Mangler de - en ældre server
+   * sender dem ikke - bliver hver søjle bare blå, som den var før.
+   */
+  const vundne = (kanaler ? d.channels_won : d.sources_won) || {};
+  const tabte = (kanaler ? d.channels_lost : d.sources_lost) || {};
   const kanalPoster = Object.entries(kanaler || d.sources || {}).map(
-    ([label, value]) => ({
-      label: kanaler ? reportChannelLabel(label) : reportEnquirySourceLabel(label),
+    ([noegle, value]) => ({
+      label: kanaler ? reportChannelLabel(noegle) : reportEnquirySourceLabel(noegle),
       value: Number(value),
+      won: Number(vundne[noegle] || 0),
+      lost: Number(tabte[noegle] || 0),
     }),
   );
   /*
@@ -1558,15 +1643,20 @@ function renderReports() {
   const kanalerSamlet = [];
   for (const post of kanalPoster) {
     const fundet = kanalerSamlet.find((x) => x.label === post.label);
-    if (fundet) fundet.value += post.value;
-    else kanalerSamlet.push({ ...post });
+    if (fundet) {
+      fundet.value += post.value;
+      fundet.won += post.won;
+      fundet.lost += post.lost;
+    } else kanalerSamlet.push({ ...post });
   }
   renderReportBars(
     "#report-sources",
     kanalerSamlet.map((x) => ({
       label: x.label,
       value: x.value,
-      display: String(x.value),
+      won: x.won,
+      lost: x.lost,
+      display: barTekst(x.value, x.won, x.lost),
     })),
   );
   /*
@@ -1625,40 +1715,62 @@ function reportEnquirySourceLabel(source) {
  * staar som den altid har gjort.
  */
 /*
- * Soegemaskinerne, og kun dem, deles i SEO og Ads.
+ * Otte kategorier, og Andre til alt andet.
  *
- * Det er der, forskellen er penge vaerd: betalte vi for den henvendelse eller
- * ej. Paa alle andre kilder siger mediet ikke noget, der er en soejle vaerd -
- * en kontaktformular udfyldt efter et organisk besoeg er stadig en
- * kontaktformular, og den stod som sin egen raekke med ét i.
+ * Listen er Tims, og den er lukket: Telefon, Google SEO, Meta SEO, Meta Ads,
+ * Google Ads, Henvisning, Bing SEO, Ukendt SEO. Alt udenfor samles i Andre.
+ *
+ * Grunden til at den er lukket: soejlerne voksede hver gang en ny kombination
+ * af kilde og medium dukkede op, og en raekke med ét i siger ingenting om
+ * noget som helst. Vaerre endnu lignede formularnavnene kanaler, saa to
+ * betalte Google Ads-klik kunne staa under Kontaktformular uden at nogen
+ * opdagede det. En fast liste kan laeses paa afstand, og det der falder uden
+ * for den, falder i én bunke i stedet for at lave sin egen.
+ *
+ * To ting foelger af det, og begge er med vilje:
+ *
+ * 1. En formular er ikke en kanal. contact_form og other_form siger kun,
+ *    hvordan de skrev til os - ikke hvor de kom fra - og bliver derfor Ukendt,
+ *    praecis som modtagelsesruten nu gemmer nye henvendelser. Hvilken formular
+ *    det var, staar fortsat paa henvendelsen selv i form_name.
+ * 2. Alt der ikke er maerket som annonce, regnes som SEO. Et skoen, og
+ *    begrundelsen er, at en annonce altid efterlader et spor - gclid,
+ *    utm_medium=cpc - saa en henvendelse uden det spor er med overvejende
+ *    sandsynlighed ikke betalt.
+ *
+ * Et betalt klik uden kanal ("Ukendt Ads") staar ikke paa listen og falder
+ * derfor i Andre. Det er ikke en kategori, der skal findes: har klikket kostet
+ * penge, kender vi kanalen. Gaar den tabt, er det et hul i ledningen ind til
+ * CRM'et, og det skal lukkes dér - ikke pyntes paa her.
  */
-const REPORT_SEARCH_ENGINES = new Set(["google", "bing", "other_search"]);
+const REPORT_CATEGORY_OTHER = ["Other", "Andre"];
 
 function reportChannelLabel(key) {
   const [kilde, medium] = String(key || "").split("|");
   const k = String(kilde || "").toLowerCase();
   const m = String(medium || "").toLowerCase();
-  const navn = reportEnquirySourceLabel(kilde);
-  /*
-   * Den ene undtagelse fra reglen ovenfor. Er kanalen ukendt, er mediet det
-   * eneste, vi ved - og det er netop det, der er penge vaerd. Uden den her
-   * linje ville et betalt klik uden kanal staa som bare "Ukendt", og saa var
-   * det lige saa usynligt som dengang det stod under Kontaktformular.
-   */
-  if (k === "unknown") {
-    if (m === "cpc") return navn + " · Ads";
-    if (m === "organic") return navn + " · SEO";
-    return navn;
+  const betalt = m === "cpc";
+  /* En formular siger ikke, hvor de kom fra. Den er ukendt. */
+  const kanal = k === "contact_form" || k === "other_form" ? "unknown" : k;
+
+  switch (kanal) {
+    case "phone":
+      return localeText("Phone", "Telefon");
+    case "referral":
+      return localeText("Referral", "Henvisning");
+    case "google":
+      return betalt ? "Google Ads" : "Google SEO";
+    case "meta":
+      return betalt ? "Meta Ads" : "Meta SEO";
+    case "bing":
+      return betalt ? localeText(...REPORT_CATEGORY_OTHER) : "Bing SEO";
+    case "unknown":
+      return betalt
+        ? localeText(...REPORT_CATEGORY_OTHER)
+        : localeText("Unknown SEO", "Ukendt SEO");
+    default:
+      return localeText(...REPORT_CATEGORY_OTHER);
   }
-  if (!REPORT_SEARCH_ENGINES.has(k)) return navn;
-  /*
-   * Alt der ikke er maerket som annonce, regnes som SEO. Det er et skoen:
-   * mediet mangler paa de aeldre raekker, hvor "website" blev gemt i stedet
-   * for et rigtigt medium. Den aerlige grund til at kalde dem SEO er, at en
-   * annonce altid har et spor efter sig - gclid, utm_medium=cpc - saa en
-   * henvendelse uden det spor er med overvejende sandsynlighed ikke betalt.
-   */
-  return m === "cpc" ? navn + " Ads" : navn + " SEO";
 }
 
 function reportPaymentMethodLabel(method) {
@@ -1747,6 +1859,619 @@ function reportNote(selector, lines) {
  * spread beside them - one large job among twenty moves a mean further than
  * people expect, and the median is usually the number worth acting on.
  */
+/**
+ * Husets fakturering i perioden: beloeb og antal, regnet ét sted.
+ *
+ * Noeglekortet oeverst paa rapporten sagde 366.075,30, mens "Faktureret i alt"
+ * i vaerdi-blokken sagde 350.575,30. Forskellen var én faktura paa 15.500, som
+ * ikke kunne spores til nogen vundet henvendelse, og som derfor faldt ud af
+ * den anden opgoerelse. To tal med det samme navn, regnet paa hver sin maade -
+ * og kun det ene stemte med Dinero.
+ *
+ * Nu kommer begge herfra. Beloebet er summen af fakturaernes subtotal i
+ * perioden, krediterede ikke medregnet, og antallet er de samme fakturaer -
+ * saa et gennemsnit af de to deler grundlag med sit eget tal.
+ */
+function reportInvoicedInPeriod(d) {
+  const buckets = Object.values(d?.invoices || {}).filter(
+    (x) => x && typeof x === "object",
+  );
+  return {
+    minor: Number(d?.kpis?.invoiced_ex_vat_minor ?? 0),
+    count: buckets.reduce((sum, x) => sum + Number(x.count || 0), 0),
+  };
+}
+
+/**
+ * Kanalernes vaerdi, svartid og gensalg.
+ *
+ * Soejlerne ovenfor svarer paa hvor mange. Det her svarer paa hvad de blev
+ * til - og det er dét, der afgoer hvor pengene skal hen. En kanal med otte
+ * smaa opgaver kan se staerkere ud end en med seks store, indtil beloebene
+ * staar ved siden af.
+ *
+ * Kategorierne er de samme otte som soejlerne, og de laegges sammen med den
+ * samme funktion. Regnede tabellen sine egne, kunne de to komme til at
+ * gruppere forskelligt om de samme henvendelser.
+ */
+function channelValueRows(d) {
+  const perKanal = d?.business?.channels || {};
+  const samlet = {};
+
+  const put = (key, felt, vaerdi) => {
+    const navn = reportChannelLabel(key);
+    samlet[navn] ??= { antal: 0, vundet: 0, tabt: 0, minor: 0, dage: [] };
+    samlet[navn][felt] += vaerdi;
+  };
+
+  for (const [key, antal] of Object.entries(d?.channels || {})) put(key, "antal", Number(antal) || 0);
+  for (const [key, n] of Object.entries(d?.channels_won || {})) put(key, "vundet", Number(n) || 0);
+  for (const [key, n] of Object.entries(d?.channels_lost || {})) put(key, "tabt", Number(n) || 0);
+  for (const [key, post] of Object.entries(perKanal)) {
+    put(key, "minor", Number(post?.ex_vat_minor) || 0);
+    const navn = reportChannelLabel(key);
+    if (post?.cycle_days !== null && post?.cycle_days !== undefined) {
+      /*
+       * Medianerne vejes med antallet bag dem. Et simpelt gennemsnit af to
+       * medianer ville lade en kanal med én sag veje lige saa tungt som en
+       * med ti.
+       */
+      samlet[navn].dage.push([Number(post.cycle_days), Number(post.cycle_count) || 0]);
+    }
+  }
+
+  const raekker = Object.entries(samlet)
+    .map(([navn, x]) => {
+      const afgjort = x.vundet + x.tabt;
+      const vaegt = x.dage.reduce((s, [, n]) => s + n, 0);
+      const dage = vaegt ? x.dage.reduce((s, [v, n]) => s + v * n, 0) / vaegt : null;
+      return {
+        navn,
+        vundet: x.vundet,
+        afgjort,
+        minor: x.minor,
+        rate: afgjort >= REPORT_MIN_DECIDED ? Math.round((x.vundet * 100) / afgjort) : null,
+        dage,
+      };
+    })
+    .filter((x) => x.vundet > 0 || x.afgjort > 0)
+    .sort((a, b) => b.minor - a.minor || b.vundet - a.vundet);
+
+  /*
+   * Arbejde uden en henvendelse bag sig.
+   *
+   * En opgave oprettet paa en kunde uden en eneste vundet henvendelse, og en
+   * faktura der ikke kan spores til nogen. Det blev smidt vaek foer - og det
+   * er lige saa rigtige penge som resten. Det har bare ingen kanal, saa det
+   * kan ikke staa under en af de otte; det faar sin egen linje nederst.
+   */
+  const uden = Number(d?.won_lead_value?.unattached_ex_vat_minor || 0);
+  if (uden > 0) {
+    raekker.push({ navn: localeText("No enquiry behind it", "Uden henvendelse"), vundet: 0, afgjort: 0, minor: uden, rate: null, dage: null, uden: true });
+  }
+
+  return raekker;
+}
+
+/**
+ * Mindste antal afgjorte, foer en vinderate overhovedet vises.
+ *
+ * En rate paa faa afgjorte er ikke en rate, det er en anekdote. "100%" paa to
+ * sager faar nogen til at fordoble budgettet. Under graensen staar broeken i
+ * stedet, og saa kan man selv se, hvor lidt der er bag.
+ */
+const REPORT_MIN_DECIDED = 5;
+
+/**
+ * Gaar det op eller ned?
+ *
+ * Soejlerne viser hver maaned for sig, men ikke retningen - og det er
+ * retningen, man handler paa. Sammenligningen er den seneste HELE maaned mod
+ * den foer: den igangvaerende maaned er altid lavere, fordi den ikke er
+ * faerdig, og den ville faa alt til at se ud som om det falder.
+ *
+ * Antallet af hele maaneder staar ved siden af. To maaneders data er ikke en
+ * udvikling, det er to tal - og uden antallet kunne en pil paa to maaneder
+ * ikke skelnes fra en paa to aar.
+ */
+/**
+ * En kurve over tid, tegnet som SVG.
+ *
+ * Ingen graflib. Appen henter ingen scripts udefra, og en kurve er en
+ * polyline - det er ikke vaerd at tage et bibliotek ind for.
+ *
+ * Y-aksen begynder ALTID ved nul. En akse, der begynder ved laveste
+ * maaaling, goer en stigning paa tre procent til en bakke; det er den
+ * nemmeste maade at lyve med et diagram, og den sker af sig selv, hvis man
+ * ikke bestemmer sig.
+ *
+ * Tegnes uden faste pixelmaal: viewBox og width:100% goer, at den fylder
+ * kortet og foelger med paa en telefon.
+ */
+function reportLineChart(data) {
+  const labels = data?.labels || [];
+  const serier = (data?.series || []).filter((s) => s && Array.isArray(s.tal));
+  if (labels.length === 0 || serier.length === 0) {
+    return `<p class="empty small">${escapeHtml(localeText("No data in this period.", "Ingen data i den valgte periode."))}</p>`;
+  }
+
+  const B = 600;
+  /*
+   * Tolv ekstra pixels forneden, fordi etiketten nu kan have to linjer:
+   * maanedsnummeret og - ved aarets foerste - aarstallet under det. Selve
+   * tegnefladen er den samme; bunden foelger med, saa kurven ikke bliver
+   * fladere af at der kom en linje tekst under den.
+   */
+  const H = 192;
+  /*
+   * En lodret akse til venstre, naar tallene er kroner. Tim, 30-11-2026.
+   *
+   * Beloeb skrevet paa hvert punkt tager mere plads end kurven selv:
+   * "184.852 kr." tolv gange daekker den linje, man er kommet for at se. Paa
+   * en akse staar de fire-fem tal én gang, og punktets eget beloeb kommer
+   * frem, naar musen hviler paa det.
+   *
+   * Dage og stk. beholder tallet paa punktet. De er korte, og paa to kurver
+   * oven i hinanden - MobilePay og bank - siger en faelles akse ikke hvilken
+   * af dem et punkt hoerer til.
+   */
+  const medAkse = data?.akse === true;
+  /*
+   * Plads til "200k" eller "1,2M" og ikke en tomme mere. Hver pixel her er
+   * taget fra kurven, og det er kurven, man kigger paa.
+   */
+  const venstre = medAkse ? 46 : 6;
+  const hoejre = B - 6;
+  /* Plads foroven til tallet over det hoejeste punkt - ellers klippes det. */
+  const top = medAkse ? 14 : 30;
+  const bund = H - 36;
+
+  const alle = serier.flatMap((s) => s.tal.filter((v) => v !== null && v !== undefined).map(Number));
+  const maks = Math.max(1, ...alle);
+  /*
+   * Trinnet skal vaere et tal, man kan regne i hovedet: 50.000, ikke 46.213.
+   * Derfor et af 1, 2, 2,5 og 5 gange en tier-potens - det er dem, en akse
+   * kan laeses paa uden at taelle.
+   */
+  const pentTrin = (hoejest, oensket) => {
+    const raa = hoejest / Math.max(1, oensket);
+    const ti = Math.pow(10, Math.floor(Math.log10(raa || 1)));
+    for (const m of [1, 2, 2.5, 5, 10]) {
+      if (ti * m >= raa) return ti * m;
+    }
+    return ti * 10;
+  };
+  const trin = medAkse ? pentTrin(maks, 4) : 0;
+  /* Lidt luft over den hoejeste, saa punktet ikke klistrer til kanten - og
+     med en akse i stedet op til naeste hele trin, saa toppen er et tal. */
+  const loft = medAkse ? Math.max(trin, Math.ceil(maks / trin) * trin) : maks * 1.12;
+
+  const x = (i) => (labels.length === 1 ? (venstre + hoejre) / 2 : venstre + (i * (hoejre - venstre)) / (labels.length - 1));
+  const y = (v) => bund - (Number(v) / loft) * (bund - top);
+
+  const format = data?.format;
+  /*
+   * Aksen har sin egen, korte skrivemaade: 50k, 100k, 150k. "184.852 kr."
+   * fem gange ned ad venstre side er en tabel, ikke en akse - og det er
+   * stoerrelsesordenen, man laeser dér. Det praecise beloeb staar i
+   * punktets forklaringsboks.
+   */
+  const akseFormat = data?.akseFormat;
+
+  /*
+   * Aksen selv: en svag linje pr. trin og tallet ude til venstre. Linjerne
+   * tegnes foerst, saa kurven ligger oven paa dem og ikke omvendt.
+   */
+  let akse = "";
+  if (medAkse) {
+    const antal = Math.round(loft / trin);
+    for (let t = 0; t <= antal; t++) {
+      const vaerdi = t * trin;
+      const yv = y(vaerdi);
+      /* Nullinjen er aksen selv; en gitterlinje oven i den bliver en tyk streg. */
+      akse +=
+        (t === 0
+          ? ""
+          : `<line x1="${venstre}" y1="${yv.toFixed(1)}" x2="${hoejre}" y2="${yv.toFixed(1)}" class="report-chart-grid"></line>`) +
+        `<text x="${venstre - 8}" y="${(yv + 4).toFixed(1)}" text-anchor="end" class="report-chart-axis-label">${escapeHtml(akseFormat ? akseFormat(vaerdi) : format ? format(vaerdi, -1) : String(vaerdi))}</text>`;
+    }
+  }
+  const linjer = serier
+    .map((s, si) => {
+      const punkter = s.tal
+        .map((v, i) => (v === null || v === undefined ? null : `${x(i).toFixed(1)},${y(v).toFixed(1)}`))
+        .filter(Boolean);
+      if (punkter.length === 0) return "";
+      /*
+       * Punktets eget tal ligger i en <title>. Det er browserens egen
+       * forklaringsboks: den virker uden en linje javascript, den foelger
+       * musen, og den naas ogsaa med tastatur. Naar beloebet ikke laengere
+       * staar skrevet paa kurven, er det her, det kan hentes.
+       */
+      const prikker = s.tal
+        .map((v, i) => {
+          if (v === null || v === undefined) return "";
+          const hvad = format ? `${labels[i]}: ${format(v, i)}` : `${labels[i]}: ${v}`;
+          const navn = s.navn ? `${s.navn} - ` : "";
+          return (
+            `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="3.5" fill="${s.farve}">` +
+            `<title>${escapeHtml(navn + hvad)}</title></circle>`
+          );
+        })
+        .join("");
+      const streg =
+        punkter.length > 1
+          ? `<polyline points="${punkter.join(" ")}" fill="none" stroke="${s.farve}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"></polyline>`
+          : "";
+      /*
+       * Tallet ved hvert punkt. Uden det kan kurven vise retningen, men ikke
+       * hvad der maales i - og en kurve uden enhed kan ikke bruges til noget.
+       *
+       * Foerste kurve skriver over punktet, de oevrige under. Ligger to
+       * kurver taet, som MobilePay og bank i november, ville tallene ellers
+       * staa oven i hinanden.
+       *
+       * Yderpunkterne ankres ind mod midten, saa teksten ikke rager ud over
+       * kanten af grafen.
+       */
+      const over = si === 0;
+      const tal = s.tal
+        .map((v, i) => {
+          if (v === null || v === undefined || !format || medAkse) return "";
+          const anker = i === 0 ? "start" : i === s.tal.length - 1 ? "end" : "middle";
+          const ty = over ? y(v) - 9 : y(v) + 16;
+          return `<text x="${x(i).toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${anker}" class="report-chart-value" fill="${s.farve}">${escapeHtml(format(v, i))}</text>`;
+        })
+        .join("");
+      return streg + prikker + tal;
+    })
+    .join("");
+
+  /*
+   * Hver maaned staar under sit eget punkt. Tim, 30-11-2026.
+   *
+   * Foer stod kun den foerste og den sidste, naar der var mange: "2026-01" i
+   * venstre side, "2026-12" i hoejre, og alt derimellem skulle taelles. Et
+   * punkt, man ikke kan saette en maaned paa, kan man ikke bruge til noget.
+   *
+   * Derfor maanedsnummeret alene. "2026-01" tolv gange fylder fire gange mere
+   * end der er plads til, mens "01" staar klart paa de halvtreds pixels, hver
+   * maaned faar. Aarstallet kommer under den foerste etiket og under hver ny
+   * januar, saa det stadig fremgaar hvilket aar der ses paa - ogsaa naar
+   * perioden gaar hen over et aarsskifte.
+   */
+  const settAar = new Set();
+  const navne = labels
+    .map((etiket, i) => {
+      const tekst = String(etiket);
+      const erMaaned = tekst.length === 7 && tekst.charAt(4) === "-";
+      const aar = erMaaned ? tekst.slice(0, 4) : "";
+      const nytAar = erMaaned && !settAar.has(aar);
+      if (erMaaned) settAar.add(aar);
+      const dele = erMaaned ? (i === 0 || nytAar ? [tekst.slice(5), aar] : [tekst.slice(5)]) : [tekst];
+      const anker = i === 0 ? "start" : i === labels.length - 1 ? "end" : "middle";
+      const tspan = dele
+        .map((del, nr) => `<tspan x="${x(i).toFixed(1)}" dy="${nr === 0 ? 0 : 11}">${escapeHtml(del)}</tspan>`)
+        .join("");
+      return `<text y="${H - 15}" text-anchor="${anker}" class="report-chart-label">${tspan}</text>`;
+    })
+    .join("");
+
+  return (
+    `<svg viewBox="0 0 ${B} ${H}" role="img" class="report-chart-svg" preserveAspectRatio="xMidYMid meet">` +
+    `<line x1="${venstre}" y1="${bund}" x2="${hoejre}" y2="${bund}" class="report-chart-axis"></line>` +
+    akse +
+    linjer +
+    navne +
+    "</svg>"
+  );
+}
+
+/** Signaturen under en graf med mere end én kurve. */
+function reportChartLegend(serier) {
+  return (
+    '<p class="report-legend">' +
+    serier
+      .map((s) => `<span><i style="background:${s.farve}"></i>${escapeHtml(s.navn)}</span>`)
+      .join("") +
+    "</p>"
+  );
+}
+
+function reportTrend(serie) {
+  const hele = (serie || []).filter((x) => x && x.vaerdi !== null && x.vaerdi !== undefined);
+  if (hele.length < 2) {
+    return { pct: null, sidste: hele.length ? Number(hele[hele.length - 1].vaerdi) : null, maaneder: hele.length };
+  }
+  const sidste = Number(hele[hele.length - 1].vaerdi);
+  const foer = Number(hele[hele.length - 2].vaerdi);
+
+  return {
+    pct: foer > 0 ? Math.round(((sidste - foer) * 100) / foer) : null,
+    sidste,
+    maaneder: hele.length,
+  };
+}
+
+/** Maaneden vi staar i. Den er aldrig faerdig, saa den maa ikke saettes op mod en hel. */
+function reportCurrentMonth() {
+  const nu = new Date();
+  return `${nu.getFullYear()}-${String(nu.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function renderOverTime(d) {
+  const iGang = reportCurrentMonth();
+
+  /* Henvendelser pr. maaned. Rapporten mærker selv de hele. */
+  const henvendelser = ((d?.enquiry_rate || {}).months || [])
+    .filter((m) => m && m.month !== iGang && m.complete !== false)
+    .map((m) => ({ maaned: m.month, vaerdi: Number(m.count || 0) }));
+
+  /* Fakturering pr. maaned, ekskl. moms. */
+  const maaneder = (d?.months || []).filter((m) => m && m.month !== iGang);
+  const omsaetning = maaneder.map((m) => ({ maaned: m.month, vaerdi: Number(m.invoiced_subtotal_minor || 0) }));
+
+  const t1 = reportTrend(henvendelser);
+  const t2 = reportTrend(omsaetning);
+
+  const pil = (pct) => (pct === null ? "—" : `${pct > 0 ? "↑" : pct < 0 ? "↓" : "→"} ${Math.abs(pct)} %`);
+  const maanedsord = (n) => `${n} ${n === 1 ? localeText("month", "måned") : localeText("months", "måneder")}`;
+
+  /*
+   * Gennemsnittet deles med de maaneder, der faktisk har tal - ikke med
+   * aarets tolv. Der blev ikke faktureret foer september, og at dele med
+   * tolv ville give et tal, ingen maaned har ligget i naerheden af.
+   */
+  const sum = omsaetning.reduce((a, x) => a + x.vaerdi, 0);
+  const snit = omsaetning.length ? Math.round(sum / omsaetning.length) : 0;
+
+  reportMiniKpis("#report-over-time", [
+    [localeText("Enquiries, latest month", "Henvendelser, seneste hele måned"), t1.sidste === null ? "—" : String(t1.sidste)],
+    [localeText("Change", "Ændring"), pil(t1.pct)],
+    [localeText("Revenue, latest month", "Omsætning, seneste hele måned"), t2.sidste === null ? "—" : formatMoney(t2.sidste)],
+    [localeText("Change", "Ændring"), pil(t2.pct)],
+    [
+      localeText("Average invoiced per month", "Gns. faktureret pr. måned"),
+      omsaetning.length ? `${formatMoney(snit)} · ${maanedsord(omsaetning.length)}` : "—",
+    ],
+  ]);
+
+  /*
+   * Og kurverne. Tallene ovenfor siger hvor meget og hvilken vej; kurven
+   * siger om det er en bevaegelse eller et udsving.
+   */
+  /*
+   * Aksens egen skrivemaade: 50k, 100k, 150k.
+   *
+   * Tallene kommer i oere, saa de deles foerst med hundrede. Under tusind
+   * kroner staar beloebet helt - "800" siger mere end "0,8k" - og over en
+   * million skiftes til M, saa et aars omsaetning ikke bliver til "2400k".
+   * En halv af hver: 2,5k og 1,2M, fordi trinnet kan vaere to en halv.
+   */
+  const kortBeloeb = (oere) => {
+    const kr = Math.round(Number(oere || 0) / 100);
+    const tal = (v, d) => v.toLocaleString(localeText("en-GB", "da-DK"), { maximumFractionDigits: d });
+    if (Math.abs(kr) >= 1000000) return `${tal(kr / 1000000, 1)}M`;
+    if (Math.abs(kr) >= 10000) return `${tal(Math.round(kr / 1000), 0)}k`;
+    if (Math.abs(kr) >= 1000) return `${tal(kr / 1000, 1)}k`;
+    return tal(kr, 0);
+  };
+
+  const graf = (selector, raekker, farve, format, akse = false) => {
+    const node = $(selector);
+    if (!node) return;
+    node.innerHTML = reportLineChart({
+      labels: raekker.map((r) => r.maaned),
+      series: [{ navn: "", farve, tal: raekker.map((r) => r.vaerdi) }],
+      format,
+      akse,
+      akseFormat: akse ? kortBeloeb : undefined,
+    });
+  };
+  /*
+   * Aksen er den samme for alle kurverne: hver maaned i den valgte periode,
+   * ogsaa dem uden noget i. Tim, 30-11-2026 - "saa ved jeg godt at vi faar en
+   * masse maaneder med 0, men saadan maa det vaere".
+   *
+   * Foer stod hver kurve paa sin egen akse: henvendelser paa august-oktober,
+   * omsaetning paa september-oktober, vundet paa hele aaret. Tre kurver over
+   * hinanden, hvor den samme vandrette position var tre forskellige maaneder
+   * - de kunne ikke holdes op mod hinanden.
+   *
+   * Listen kommer fra rapporten (won_value_months), saa loftet paa antallet
+   * af maaneder findes ét sted og ikke i to udgaver, der kan drive fra
+   * hinanden. Er den tom - den afgraensede rapport sender ingen - staar hver
+   * kurve paa sine egne maaneder som foer.
+   */
+  const akse = (d?.won_value_months || []).map((m) => String(m?.month || "")).filter(Boolean);
+  const paaAkse = (raekker, tom) => {
+    if (akse.length === 0) return raekker;
+    const kendt = new Map(raekker.map((r) => [r.maaned, r.vaerdi]));
+    return akse.map((m) => ({ maaned: m, vaerdi: kendt.has(m) ? kendt.get(m) : tom }));
+  };
+
+  /*
+   * Kurverne viser hele perioden, ogsaa den igangvaerende maaned: den er en
+   * del af aaret. Tallene foroven gaar stadig uden om den - en maaned, der
+   * ikke er faerdig, kan ikke saettes op mod en hel, og det er dér, det ville
+   * goere skade.
+   */
+  const henvendelserHele = paaAkse(
+    ((d?.enquiry_rate || {}).months || []).map((m) => ({ maaned: String(m?.month || ""), vaerdi: Number(m?.count || 0) })),
+    0,
+  );
+  const omsaetningHele = paaAkse(
+    (d?.months || []).map((m) => ({ maaned: String(m?.month || ""), vaerdi: Number(m?.invoiced_subtotal_minor || 0) })),
+    0,
+  );
+
+  graf("#report-chart-enquiries", henvendelserHele, "var(--accent)", (v) => String(Math.round(v)));
+  /*
+   * Beloeb uden oerer paa grafen. "184.852,30 kr." fylder mere end afstanden
+   * mellem to maaneder, og de tredive oerer afgoer ingenting, naar man kigger
+   * paa en kurve.
+   */
+  const penge = (v) => formatMoney(Math.round(v / 100) * 100).replace(/[.,]00\b/, "");
+  graf("#report-chart-revenue", omsaetningHele, "#17a673", penge, true);
+
+  /*
+   * Vundet pr. maaned.
+   *
+   * Omsaetningskurven siger hvad der er faktureret, og den halter altid
+   * bagefter: en sag vundet i november bliver foerst til penge i december
+   * eller januar. Den her er den samme forretning set fra den anden ende.
+   *
+   * Antallet staar efter beloebet. En halv million paa én sag og en halv
+   * million paa ti er to vidt forskellige maaneder, og et beloeb alene kan
+   * ikke skelne dem.
+   */
+  /*
+   * Vundet pr. maaned staar paa hele aksen - det er den, aksen kommer fra -
+   * og den igangvaerende maaned er med. Den er ikke faerdig, men en maaned,
+   * der mangler midt i et aar, ligner en fejl.
+   */
+  const vundet = (d?.won_value_months || []).filter(Boolean);
+  graf(
+    "#report-chart-won",
+    vundet.map((m) => ({ maaned: m.month, vaerdi: Number(m.ex_vat_minor || 0) })),
+    "#f0ad4e",
+    (v, i) => {
+      const beloeb = penge(v);
+      const antal = Number(vundet[i]?.won_count || 0);
+      return antal > 0 ? `${beloeb} · ${antal}` : beloeb;
+    },
+    true,
+  );
+
+  /* ---- betalingstid pr. maaned ---- */
+  const raekker = (d?.payments?.methods_by_month || []).reduce((ud, r) => {
+    const m = String(r.month || "");
+    ud[m] ??= {};
+    ud[m][String(r.method || "")] = { dage: Number(r.average_payment_days || 0), antal: Number(r.count || 0) };
+    return ud;
+  }, {});
+  const metoder = [...new Set((d?.payments?.methods_by_month || []).map((r) => String(r.method || "")))];
+  const krop = $("#report-payment-days");
+  if (!krop) return;
+
+  /*
+   * Samme akse som de andre kurver. En maaned uden betalinger faar ikke nul
+   * dage - nul ville betyde "betalt med det samme" - den faar ingenting, og
+   * kurven springer over den.
+   */
+  const maanedsnoegler = akse.length > 0 ? akse : Object.keys(raekker).sort();
+  /*
+   * En kurve pr. metode. Tabellen stod her foer - den var laesbar, men den
+   * viste ikke om betalingstiden er paa vej op eller ned, og det var dét,
+   * spoergsmaalet handlede om.
+   */
+  const FARVER = ["var(--accent)", "#17a673", "#d2344a", "#f0a23a"];
+  const serier = metoder.map((metode, i) => ({
+    navn: reportPaymentMethodLabel(metode),
+    farve: FARVER[i % FARVER.length],
+    tal: maanedsnoegler.map((m) => (raekker[m]?.[metode] ? raekker[m][metode].dage : null)),
+  }));
+
+  krop.innerHTML =
+    (serier.length > 1 ? reportChartLegend(serier) : "") +
+    reportLineChart({
+      labels: maanedsnoegler,
+      series: serier,
+      format: (v) => `${v} ${localeText("days", "dage")}`,
+    });
+
+}
+
+function renderChannelValue(d) {
+  const b = d?.business || {};
+  const raekker = channelValueRows(d);
+  const MINDSTE_AFGJORTE = REPORT_MIN_DECIDED;
+
+  const krop = $("#report-channel-value");
+  if (krop) {
+    krop.innerHTML = raekker.length
+      ? raekker
+          .map((x) => {
+            const afKlar = localeText("of", "af");
+            const afgjortTekst = x.uden ? "—" : `${x.vundet} ${afKlar} ${x.afgjort}`;
+            const rate = x.rate === null ? "—" : `${x.rate} %`;
+            const snit = x.vundet > 0 ? formatMoney(Math.round(x.minor / x.vundet)) : "—";
+            const tid =
+              x.dage === null
+                ? "—"
+                : `${Math.round(x.dage)} ${localeText("days", "dage")}`;
+            return `<tr><td>${escapeHtml(x.navn)}</td><td>${escapeHtml(afgjortTekst)}</td><td class="num">${escapeHtml(rate)}</td><td class="num">${escapeHtml(formatMoney(x.minor))}</td><td class="num">${escapeHtml(snit)}</td><td class="num">${escapeHtml(tid)}</td></tr>`;
+          })
+          .join("")
+      : `<tr><td colspan="6" class="muted">${escapeHtml(localeText("No data in this period.", "Ingen data i den valgte periode."))}</td></tr>`;
+  }
+
+  const cykel = b.cycle || {};
+  const noter = [
+    localeText(
+      `"Won" is of the decided enquiries; the open ones are not counted either way. A win rate needs at least ${MINDSTE_AFGJORTE} decided to be shown.`,
+      `"Vundet" er af de afgjorte; de åbne tæller hverken for eller imod. En vinderate kræver mindst ${MINDSTE_AFGJORTE} afgjorte for at blive vist.`,
+    ),
+  ];
+  if (cykel.median_days !== null && cykel.median_days !== undefined) {
+    noter.push(
+      localeText(
+        `Across every channel the middle enquiry took ${Math.round(cykel.median_days)} days, and the longest ${Math.round(cykel.longest_days || 0)}.`,
+        `På tværs af alle kanaler tog den midterste henvendelse ${Math.round(cykel.median_days)} dage, og den længste ${Math.round(cykel.longest_days || 0)}.`,
+      ),
+    );
+  }
+  reportNote("#report-channel-value-note", noter);
+
+  /* ---- svartid ---- */
+  const svar = b.response || {};
+  const timer = svar.median_hours;
+  const tidTekst =
+    timer === null || timer === undefined
+      ? "—"
+      : timer < 48
+        ? `${Math.round(timer)} ${localeText("hours", "timer")}`
+        : `${Math.round(timer / 24)} ${localeText("days", "dage")}`;
+  reportMiniKpis("#report-response", [
+    [localeText("Typical response", "Typisk svartid"), tidTekst],
+    [
+      localeText("Within a day", "Inden for et døgn"),
+      svar.count ? `${Math.round((Number(svar.within_day || 0) * 100) / svar.count)} %` : "—",
+    ],
+    [localeText("Still untouched", "Stadig urørt"), String(Number(svar.untouched || 0))],
+  ]);
+  reportNote(
+    "#report-response-note",
+    Number(svar.untouched || 0) > 0
+      ? [
+          localeText(
+            "The untouched ones are not in the typical time - we do not yet know how long they will lie there.",
+            "De urørte tæller ikke med i den typiske svartid - vi ved endnu ikke, hvor længe de kommer til at ligge.",
+          ),
+        ]
+      : [],
+  );
+
+  /* ---- gensalg ---- */
+  const igen = b.repeat || {};
+  const andel = (del, hele) => (hele > 0 ? `${Math.round((del * 100) / hele)} %` : "—");
+  reportMiniKpis("#report-repeat", [
+    [
+      localeText("Of what was won", "Af det vundne"),
+      Number(igen.won || 0)
+        ? `${andel(Number(igen.repeat_won || 0), Number(igen.won))} · ${Number(igen.repeat_won || 0)} ${localeText("of", "af")} ${Number(igen.won)}`
+        : "—",
+    ],
+    [
+      localeText("Of the revenue", "Af omsætningen"),
+      Number(igen.ex_vat_minor || 0)
+        ? `${andel(Number(igen.repeat_ex_vat_minor || 0), Number(igen.ex_vat_minor))} · ${formatMoney(Number(igen.repeat_ex_vat_minor || 0))}`
+        : "—",
+    ],
+    [localeText("Returning customers", "Kunder der kom igen"), String(Number(igen.customers || 0))],
+  ]);
+}
+
 function renderReportInsights(d) {
   const decimals = (value) =>
     Number(value || 0).toLocaleString(isDanishLocale ? "da-DK" : "en-GB", { maximumFractionDigits: 1 });
@@ -1761,6 +2486,8 @@ function renderReportInsights(d) {
   };
 
   const v = d.won_lead_value || {};
+  const faktureret = reportInvoicedInPeriod(d);
+  const aftalt = d.kpis?.agreed_job_work || { minor: 0, jobs: 0 };
   const invoicedLeads = Number(v.invoiced_count || 0);
   const noValue = localeText("No invoiced enquiries yet", "Ingen fakturerede endnu");
   reportMiniKpis("#report-won-value", [
@@ -1807,11 +2534,12 @@ function renderReportInsights(d) {
             Number(v.group_unpriced_count || 0),
           ],
         ]),
-    [localeText("Invoiced in total", "Faktureret i alt"), invoicedLeads ? formatMoney(v.total_ex_vat_minor || 0) : "—"],
-    [
-      localeText("Average per invoiced won enquiry", "Gns. pr. faktureret vundet henvendelse"),
-      invoicedLeads ? formatMoney(v.average_ex_vat_minor || 0) : noValue,
-    ],
+    /*
+     * Husets fakturering, samme tal som noeglekortet oeverst. Her stod
+     * vaerdi-blokkens eget total, der kun talte fakturaer med spor til en
+     * vundet henvendelse - to tal med samme navn og 15.500 til forskel.
+     */
+    [localeText("Invoiced in total", "Faktureret i alt"), formatMoney(faktureret.minor)],
     [
       localeText("Average where the value is known", "Gns. hvor værdien er kendt"),
       Number(v.known_value_count || 0)
@@ -1819,17 +2547,43 @@ function renderReportInsights(d) {
         : "—",
     ],
     [
-      // Kun sager helt uden faktura. Er der først en faktura, er den
-      // værdien - det realiserede vinder altid over det aftalte.
-      localeText("Agreed, nothing invoiced yet", "Aftalt, intet faktureret endnu"),
-      Number(v.backlog_lead_count || 0)
-        ? `${formatMoney(v.backlog_ex_vat_minor || 0)} · ${Number(v.backlog_lead_count)} ${enquiryWord(Number(v.backlog_lead_count))}`
+      /*
+       * Aftalt arbejde uden faktura, talt pr. OPGAVE.
+       *
+       * Her stod rapportens egen restopgoerelse, som byggede paa henvendelser
+       * vundet i perioden. En opgave uden en henvendelse bag sig kunne derfor
+       * aldrig komme med - 20.400 kr. planlagt arbejde var usynligt - og en
+       * opgave, hvis henvendelse manglede en vundet-dato, faldt ogsaa ud.
+       * Staar der et aftalt beloeb paa en opgave, taeller det, og der skal
+       * ikke en henvendelse til.
+       *
+       * Kun budgetter, ikke estimater: et budget staar paa en opgave, der
+       * findes. Det fakturerede er allerede trukket fra, saa en opgave, der
+       * er betalt, taeller nul - det realiserede vinder over det aftalte.
+       */
+      localeText("Left to invoice", "Mangler at blive faktureret"),
+      Number(aftalt.jobs || 0)
+        ? `${formatMoney(aftalt.minor || 0)} · ${Number(aftalt.jobs)} ${Number(aftalt.jobs) === 1 ? localeText("job", "opgave") : localeText("jobs", "opgaver")}`
         : "—",
     ],
     [localeText("Median", "Median"), invoicedLeads ? formatMoney(v.median_ex_vat_minor || 0) : "—"],
     [localeText("Lowest", "Laveste"), invoicedLeads ? formatMoney(v.lowest_ex_vat_minor || 0) : "—"],
     [localeText("Highest", "Højeste"), invoicedLeads ? formatMoney(v.highest_ex_vat_minor || 0) : "—"],
-    [localeText("Average per issued invoice", "Gns. pr. udstedt faktura"), Number(v.invoice_count || 0) ? formatMoney(v.average_per_invoice_ex_vat_minor || 0) : "—"],
+    /*
+     * Det eneste gennemsnit af faktureringen, der kan deles med tallet over
+     * sig: husets fakturering delt med de fakturaer, den bestaar af.
+     *
+     * "Gns. pr. faktureret vundet henvendelse" stod her ogsaa. Den deler med
+     * vundne henvendelser, og det kan ikke lade sig goere, naar taelleren er
+     * husets samlede fakturering: den ene faktura uden spor til en vundet
+     * henvendelse ville blive lagt oven i de henvendelser, der ikke skabte
+     * den. Medianen og yderpunkterne nedenfor siger stadig noget om den
+     * enkelte vundne henvendelse, og de staar paa deres eget grundlag.
+     */
+    [
+      localeText("Average per issued invoice", "Gns. pr. udstedt faktura"),
+      faktureret.count ? formatMoney(Math.round(faktureret.minor / faktureret.count)) : "—",
+    ],
   ]);
 
   /*
@@ -1929,7 +2683,9 @@ function renderReportInsights(d) {
       // that has nothing to do with how busy that month was.
       label: m.complete ? String(m.month) : `${m.month} (${localeText("partial", "delvis")})`,
       value: Number(m.count || 0),
-      display: String(Number(m.count || 0)),
+      won: Number(m.won || 0),
+      lost: Number(m.lost || 0),
+      display: barTekst(Number(m.count || 0), Number(m.won || 0), Number(m.lost || 0)),
     })),
   );
 
@@ -1985,10 +2741,19 @@ function renderEnquiryWeeks(w) {
       const padded = String(x.week || "").split("-W")[1];
       const isoWeek = padded ? String(Number(padded)) : x.week;
       const label = localeText(`Week ${isoWeek}`, `Uge ${isoWeek}`);
+      /*
+       * Af ugens henvendelser: dem, der siden er afgjort. De nyeste uger er
+       * næsten helt blå - sagerne er ikke afgjort endnu - og det er en
+       * egenskab ved målingen, ikke ved ugen.
+       */
+      const vundet = Number(x.won || 0);
+      const tabt = Number(x.lost || 0);
       return {
         label: x.current ? `${label} (${localeText("in progress", "i gang")})` : label,
         value: count,
-        display: String(count),
+        won: vundet,
+        lost: tabt,
+        display: barTekst(count, vundet, tabt),
       };
     }),
   );
@@ -2003,17 +2768,82 @@ $("#report-weeks-section")?.addEventListener("click", (event) => {
   renderEnquiryWeeks(reportData?.enquiry_weeks || {});
 });
 
+/**
+ * "18 · 5 vundet · 3 tabt" - tallet, og hvad der kom ud af det.
+ *
+ * Nuller skrives ikke. En række med "· 0 tabt" siger det samme som den søjle,
+ * der ikke har noget rødt i sig, og den gør hver linje længere for det.
+ */
+function barTekst(total, won, lost) {
+  const dele = [String(total)];
+  if (won > 0) dele.push(`${won} ${localeText("won", "vundet")}`);
+  if (lost > 0) dele.push(`${lost} ${localeText("lost", "tabt")}`);
+  return dele.join(" · ");
+}
+
 function renderReportBars(selector, items) {
   const max = Math.max(1, ...items.map((x) => x.value));
+  const pct = (n) => (n * 100) / max;
   $(selector).innerHTML = items.length
     ? items
-        .map(
-          (x) =>
-            `<div class="report-bar"><span>${escapeHtml(x.label)}</span><i><b style="width:${Math.max(2, (x.value * 100) / max)}%"></b></i><strong>${escapeHtml(x.display)}</strong></div>`,
-        )
+        .map((x) => {
+          /*
+           * Søjlen deles kun, når den, der kalder, har sendt de afgjorte tal.
+           * Månedernes kroner og betalingsbetingelserne har ingen afgørelse i
+           * sig, og de skal se ud præcis som før: uden won og lost bliver det
+           * én søjle med den samme mindstebredde som hidtil.
+           *
+           * Rækkefølgen er vundet, tabt, åbent. De afgjorte står først, fordi
+           * de begynder ved samme kant i hver række og derfor kan sammenlignes
+           * på tværs; det åbne er en hale, hvis længde kun giver mening inden
+           * for sin egen række.
+           */
+          const afgjort = x.won === undefined && x.lost === undefined;
+          const vundet = afgjort ? 0 : Math.min(Math.max(0, Number(x.won) || 0), x.value);
+          const tabt = afgjort ? 0 : Math.min(Math.max(0, Number(x.lost) || 0), x.value - vundet);
+          const rest = x.value - vundet - tabt;
+          const dele = [];
+          if (vundet > 0) dele.push(`<b class="bar-won" style="width:${pct(vundet)}%"></b>`);
+          if (tabt > 0) dele.push(`<b class="bar-lost" style="width:${pct(tabt)}%"></b>`);
+          /*
+           * Mindstebredden gælder kun en søjle, der står alene. Lagt på den ene
+           * del af en delt søjle ville delene tilsammen blive bredere end
+           * tallet, og så lyver længden om forholdet mellem dem.
+           */
+          if (rest > 0 || !dele.length) {
+            dele.push(`<b style="width:${dele.length ? pct(rest) : Math.max(2, pct(rest))}%"></b>`);
+          }
+          return `<div class="report-bar"><span>${escapeHtml(x.label)}</span><i>${dele.join("")}</i><strong>${escapeHtml(x.display)}</strong></div>`;
+        })
         .join("")
     : `<p class="empty small">${escapeHtml(localeText("No data in this period.", "Ingen data i den valgte periode."))}</p>`;
 }
+/**
+ * Raekkerne som fil.
+ *
+ * Skrevet ud af exportReport(), da den fik to saet raekker at vaelge imellem.
+ * Semikolon, BOM og citationstegn er Excels krav paa dansk, og de hoerer ét
+ * sted hjemme - ikke i to kopier, der kan komme til at skrive hver sit.
+ *
+ * Kroppen er flyttet uaendret. Escape-sekvenserne blev ikke skrevet om.
+ */
+function downloadReportCsv(rows, period) {
+  const csv =
+    "\ufeff" +
+    rows
+      .map((r) =>
+        r.map((v) => `"${String(v ?? "").replaceAll('"', '""')}"`).join(";"),
+      )
+      .join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(
+    new Blob([csv], { type: "text/csv;charset=utf-8" }),
+  );
+  a.download = `nimble-ltc-report-${period.from}-${period.to}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
 function exportReport() {
   if (!reportData) return;
   const kpis = reportData.kpis || {};
@@ -2030,10 +2860,60 @@ function exportReport() {
    * _minor-værdi når CSV'en udenom den her.
    */
   const kr = (minor) => (Number(minor || 0) / 100).toFixed(2);
+
+  /*
+   * Den afgraensede fil.
+   *
+   * Ikke den brede med nuller i de udeladte afsnit - et nul er en paastand.
+   * Staar der "Gebyrandel 0 %" i en konsulents fil, ligner det en maaling af
+   * noget. De afsnit hoerer ikke til her, saa de staar der ikke.
+   */
+  if (reportData.scope === "granted") {
+    downloadReportCsv(
+      [
+        [localeText("Report", "Rapport"), localeText("Status/period", "Status/periode"), localeText("Count", "Antal"), localeText("Amount", "Beløb")],
+        [localeText("Period", "Periode"), `${reportData.period.from} - ${reportData.period.to}`, "", ""],
+        [localeText("Scope", "Omfang"), localeText("Only records assigned to you", "Kun sager, du er tildelt"), "", ""],
+        ...reportMoneyFigures(kpis).map(([label, minor]) => [
+          localeText("Summary", "Opsummering"),
+          label,
+          "",
+          kr(minor),
+        ]),
+        [localeText("Enquiries", "Henvendelser"), localeText("All", "Alle"), kpis.leads || 0, ""],
+        [localeText("Enquiries", "Henvendelser"), localeText("Won", "Vundet"), kpis.won || 0, ""],
+        [localeText("Enquiries", "Henvendelser"), localeText("Lost", "Tabt"), kpis.lost || 0, ""],
+        [localeText("Enquiries", "Henvendelser"), localeText("Open", "Åbne"), kpis.open || 0, ""],
+        [localeText("Time", "Tid"), localeText("Logged time in minutes", "Registreret tid i minutter"), Number(kpis.logged_minutes || 0), ""],
+        ...Object.entries(reportData.quotes || {}).map(([s, v]) => [
+          "Quote",
+          labelForQuoteStatus(s),
+          v.count,
+          kr(v.subtotal_minor ?? v.total_minor),
+        ]),
+        ...Object.entries(reportData.invoices || {}).map(([s, v]) => [
+          "Invoice",
+          labelForInvoiceStatus(s),
+          v.count,
+          kr(v.subtotal_minor ?? v.total_minor),
+        ]),
+        ...(Array.isArray(reportData.jobs) ? reportData.jobs : []).map((job) => [
+          localeText("Job", "Opgave"),
+          `${job.job_number || job.public_id || ""} (${jobStatus[job.status] || job.status || ""}, ${Number(job.actual_minutes || 0)} min.)`,
+          "",
+          kr(job.value_ex_vat_minor),
+        ]),
+      ],
+      reportData.period,
+    );
+    return;
+  }
+
   const rateBasis =
     (r.basis || "period") === "active"
       ? localeText(`active period ${r.basis_from || "-"} - ${r.basis_to || "-"}, ${r.days ?? 0} days`, `aktiv periode ${r.basis_from || "-"} - ${r.basis_to || "-"}, ${r.days ?? 0} dage`)
       : localeText(`the whole report period, ${r.days ?? 0} days`, `hele rapportperioden, ${r.days ?? 0} dage`);
+  const fakturaer = reportInvoicedInPeriod(reportData);
   const rows = [
     [localeText("Report", "Rapport"), localeText("Status/period", "Status/periode"), localeText("Count", "Antal"), localeText("Amount", "Beløb")],
     [localeText("Period", "Periode"), `${reportData.period.from} - ${reportData.period.to}`, "", ""],
@@ -2071,9 +2951,9 @@ function exportReport() {
     [localeText("Won enquiry", "Vundet henvendelse"), localeText("Group 2: not invoiced, but priced (quote or budget)", "Gruppe 2: ikke faktureret, men prissat (tilbud eller budget)"), w.group_priced_not_invoiced_count ?? 0, ""],
     [localeText("Won enquiry", "Vundet henvendelse"), localeText("Group 3: no invoice, quote or budget", "Gruppe 3: hverken faktura, tilbud eller budget"), w.group_unpriced_count ?? 0, ""],
     [localeText("Won enquiry", "Vundet henvendelse"), localeText("Groups in total (must equal won in the period)", "Grupper i alt (skal svare til vundet i perioden)"), (w.group_invoiced_count ?? 0) + (w.group_priced_not_invoiced_count ?? 0) + (w.group_unpriced_count ?? 0), ""],
-    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Invoiced in total (excl. VAT)", "Faktureret i alt (ekskl. moms)"), "", kr(w.total_ex_vat_minor)],
-    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Average per invoiced won enquiry (excl. VAT)", "Gns. pr. faktureret vundet henvendelse (ekskl. moms)"), w.invoiced_count ?? 0, kr(w.average_ex_vat_minor)],
-    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Average per issued invoice (excl. VAT)", "Gns. pr. udstedt faktura (ekskl. moms)"), w.invoice_count ?? 0, kr(w.average_per_invoice_ex_vat_minor)],
+    /* Samme to tal som paa skaermen, fra den samme funktion. */
+    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Invoiced in total (excl. VAT)", "Faktureret i alt (ekskl. moms)"), fakturaer.count, kr(fakturaer.minor)],
+    [localeText("Won enquiry", "Vundet henvendelse"), localeText("Average per issued invoice (excl. VAT)", "Gns. pr. udstedt faktura (ekskl. moms)"), fakturaer.count, kr(fakturaer.count ? Math.round(fakturaer.minor / fakturaer.count) : 0)],
     [localeText("Won enquiry", "Vundet henvendelse"), localeText("Median per invoiced won enquiry (excl. VAT)", "Median pr. faktureret vundet henvendelse (ekskl. moms)"), "", kr(w.median_ex_vat_minor)],
     [localeText("Won enquiry", "Vundet henvendelse"), localeText("Lowest invoiced won enquiry (excl. VAT)", "Laveste faktureret vundet henvendelse (ekskl. moms)"), "", kr(w.lowest_ex_vat_minor)],
     [localeText("Won enquiry", "Vundet henvendelse"), localeText("Highest invoiced won enquiry (excl. VAT)", "Højeste faktureret vundet henvendelse (ekskl. moms)"), "", kr(w.highest_ex_vat_minor)],
@@ -2114,20 +2994,7 @@ function exportReport() {
       kr(v.subtotal_minor ?? v.total_minor),
     ]),
   ];
-  const csv =
-    "\ufeff" +
-    rows
-      .map((r) =>
-        r.map((v) => `"${String(v ?? "").replaceAll('"', '""')}"`).join(";"),
-      )
-      .join("\r\n");
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(
-    new Blob([csv], { type: "text/csv;charset=utf-8" }),
-  );
-  a.download = `nimble-ltc-report-${reportData.period.from}-${reportData.period.to}.csv`;
-  a.click();
-  URL.revokeObjectURL(a.href);
+  downloadReportCsv(rows, reportData.period);
 }
 async function openCompletedItem(type, id) {
   if (type === "job") {
@@ -2319,7 +3186,7 @@ const jobPriority = {
   high: "High",
   urgent: "Urgent",
 };
-function renderJobs() {
+function filteredJobs() {
   const q = ($("#job-search")?.value || "").toLowerCase(),
     status = $("#job-status-filter")?.value || "all",
     user = $("#job-user-filter")?.value || "all";
@@ -2331,12 +3198,71 @@ function renderJobs() {
    * The default selection is Planned, which is the list you act on; All is
    * there for when you want the whole picture.
    */
-  const list = jobs.filter(
+  return jobs.filter(
     (j) =>
       (status === "all" || j.status === status) &&
       (user === "all" || (j.responsible_user_ids || [j.assigned_user_id]).map(String).includes(user)) &&
       `${j.job_number} ${j.customer_name} ${j.title}`.toLowerCase().includes(q),
   );
+}
+
+/**
+ * Opgavens total, ekskl. moms - det tal, raekken viser stort.
+ *
+ * Den stoerste af det aftalte, det fakturerede og opgavens eget beloeb. Samme
+ * regel som kundekartotekets "det stoerste af budget og faktureret": er der
+ * faktureret mere end aftalt, er det, der faktisk blev sendt regning paa, det
+ * sande tal.
+ *
+ * Den staar for sig, fordi baade raekken og kortet under listen skal bruge
+ * den. Regnede de hver sit sted, kunne kortet laegge andre tal sammen end dem,
+ * der staar lige over det - og det var praecis den slags uenighed, hele
+ * opgaveskaermen blev gennemgaaet for.
+ */
+function jobTotalExVat(j) {
+  const faktureret = Number(j?.invoiced_subtotal_minor ?? j?.invoiced_ex_vat_minor ?? 0);
+  /*
+   * En lukket opgave er kun sin faktura vaerd.
+   *
+   * Afsluttes eller annulleres en opgave paa 16.000 med 4.000 faktureret -
+   * kunden sprang fra, eller arbejdet blev mindre - saa kommer de 12.000
+   * ikke, og det aftalte er ikke laengere et sandt tal for opgaven. Det reelt
+   * fakturerede staar tilbage. Samme regel som kundekartotekets, hvor en
+   * lukket opgave taeller nul i det uafregnede.
+   */
+  if (["completed", "cancelled"].includes(String(j?.status || ""))) {
+    return faktureret;
+  }
+
+  return Math.max(Number(j?.budget_minor || 0), faktureret, Number(j?.economy_ex_vat_minor || 0));
+}
+
+/**
+ * Hvad der mangler at blive faktureret paa en opgave, ekskl. moms.
+ *
+ * Totalen minus det, der allerede er sendt regning paa. JOB-00045 har 16.000
+ * aftalt og 4.000 faktureret, saa der mangler 12.000 - to byggesyn mere.
+ *
+ * Den staar ved siden af jobTotalExVat(), fordi raekken og kortet svarer paa
+ * hver sit spoergsmaal: raekken viser hvad opgaven er vaerd, kortet hvad der
+ * endnu ikke er faktureret af den. Lagt sammen med "Faktureret" giver kortet
+ * totalen igen, og det er meningen - ellers kunne de to kort ikke laegges
+ * sammen uden at taelle de samme penge to gange.
+ *
+ * En lukket opgave har intet tilbage: jobTotalExVat() giver da det
+ * fakturerede, og de to gaar ud med hinanden. Afsluttes en opgave paa 16.000
+ * med 4.000 faktureret, fordi kunden sprang fra, kommer de 12.000 ikke.
+ */
+function jobRemainingExVat(j) {
+  const faktureret = Number(j?.invoiced_subtotal_minor ?? j?.invoiced_ex_vat_minor ?? 0);
+
+  return Math.max(0, jobTotalExVat(j) - faktureret);
+}
+
+
+function renderJobs() {
+  const list = filteredJobs();
+  filterTalFor(["#job-status-filter", "#job-user-filter"], filteredJobs);
   /*
    * To populationer i én raekke kort, og det skal staa der.
    *
@@ -2356,7 +3282,18 @@ function renderJobs() {
     "Følger listen på skærmen: filter og søgning tæller med",
   );
   const faktureret = list.filter((j) => j.economy_source === "invoiced");
-  const forventet = list.filter((j) => j.economy_source !== "invoiced" && j.status !== "cancelled");
+
+  /*
+   * Alt der stadig mangler at blive faktureret - ogsaa paa en opgave, der er
+   * delvist faktureret. Her stod economy_source !== "invoiced", og saa var én
+   * faktura nok til at hele opgaven blev regnet som faerdig.
+   */
+  /*
+   * Opgaverne under listen er dem, listen viser - annullerede taeller for nul.
+   * Kortet laegger deres totaler sammen, altsaa praecis de tal, der staar
+   * stort paa hver raekke.
+   */
+  const forventet = list.filter((j) => j.status !== "cancelled" && jobRemainingExVat(j) > 0);
   const jobKort = (label, matches) => {
     const rows = jobs.filter(matches).map((job) => jobStatRow(job, null));
     return {
@@ -2400,24 +3337,18 @@ function renderJobs() {
       },
       {
         label: localeText("Expected (excl. VAT)", "Forventet (ekskl. moms)"),
-        value: formatMoney(
-          forventet.reduce((sum, j) => sum + Number(j.economy_ex_vat_minor ?? j.budget_minor ?? 0), 0),
-        ),
+        value: formatMoney(forventet.reduce((sum, j) => sum + jobRemainingExVat(j), 0)),
         detail: {
           eyebrow: localeText("Jobs", "Opgaver"),
           label: localeText("Expected (excl. VAT)", "Forventet (ekskl. moms)"),
-          value: formatMoney(
-            forventet.reduce((sum, j) => sum + Number(j.economy_ex_vat_minor ?? j.budget_minor ?? 0), 0),
-          ),
+          value: formatMoney(forventet.reduce((sum, j) => sum + jobRemainingExVat(j), 0)),
           note:
             efterFilter +
             localeText(
-              ". A cancelled job counts for nothing",
-              ". En annulleret opgave tæller for nul",
+              ". A cancelled job counts for nothing. The figure is what is left to invoice, so it adds up with Invoiced",
+              ". En annulleret opgave tæller for nul. Tallet er det, der mangler at blive faktureret, så det kan lægges sammen med Faktureret",
             ),
-          rows: byAmount(
-            forventet.map((j) => jobStatRow(j, Number(j.economy_ex_vat_minor ?? j.budget_minor ?? 0))),
-          ),
+          rows: byAmount(forventet.map((j) => jobStatRow(j, jobRemainingExVat(j)))),
           emptyText: localeText("Nothing is expected here.", "Der forventes ikke noget her."),
         },
       },
@@ -2867,6 +3798,12 @@ function labelForQuoteStatus(status) {
       accepted: "Won",
       rejected: "Lost",
       expired: "Expired",
+      /*
+       * Sat direkte og ikke via ordbogen: dér betyder "Cancelled" allerede
+       * "Aflyst", som er det rigtige ord om en aftale og det forkerte om et
+       * tilbud. Et tilbud bliver annulleret, ikke aflyst.
+       */
+      cancelled: localeText("Cancelled", "Annulleret"),
     }[status] || status
   );
 }
@@ -2876,10 +3813,10 @@ async function loadQuotes() {
   renderQuotes();
 }
 
-function renderQuotes() {
+function filteredQuotes() {
   const search = String($("#quote-search")?.value || "").toLowerCase();
   const filter = $("#quote-status-filter")?.value || "all";
-  const visible = quotes.filter(
+  return quotes.filter(
     (q) =>
       (filter === "all" || q.status === filter) &&
       [q.quote_number, q.title, q.customer?.name]
@@ -2887,6 +3824,11 @@ function renderQuotes() {
         .toLowerCase()
         .includes(search),
   );
+}
+
+function renderQuotes() {
+  const visible = filteredQuotes();
+  filterTalFor(["#quote-status-filter"], filteredQuotes);
   $("#quote-rows").innerHTML = visible
     .map(
       (q) =>
@@ -3324,12 +4266,20 @@ function homeKpiDetail(id, item) {
         invoice: localeText("invoiced", "faktureret"),
         quote: localeText("quote", "tilbud"),
         job: localeText("job budget", "opgavebudget"),
+        // Opgaven havde intet budget, så den er sin registrerede tid
+        // værd. Står der "opgavebudget" på dét tal, er det en påstand
+        // om en aftale, der ikke findes.
+        job_time: localeText("time logged", "registreret tid"),
         estimate: localeText("estimate", "estimat"),
+        // En vundet sag uden faktura, tilbud, budget eller estimat. Den
+        // bidrager med nul, men den er vundet - og uden den her linje stod
+        // tallet "8 henvendelser" over syv raekker.
+        none: localeText("not priced yet", "ikke prissat"),
       };
       const raekker = (wonMonth.leads || []).map((l) => ({
         label: l.customer || localeText("Unknown", "Ukendt"),
         meta: [l.subject, kilde[l.tier] || l.tier].filter(Boolean).join(" · "),
-        value: formatMoney(Number(l.ex_vat_minor || 0)),
+        value: l.tier === "none" ? "—" : formatMoney(Number(l.ex_vat_minor || 0)),
         minor: Number(l.ex_vat_minor || 0),
         open: () => void openLead(l.public_id),
       }));
@@ -3343,8 +4293,8 @@ function homeKpiDetail(id, item) {
             `Vundet denne måned: ${antal} ${antal === 1 ? "henvendelse" : "henvendelser"}. `,
           ) +
           localeText(
-            "The value follows the invoice, else the quote, else the job budget, else the estimate",
-            "Værdien følger fakturaen, ellers tilbuddet, ellers opgavebudgettet, ellers estimatet",
+            "The value follows what was agreed - the quote, else the job budget, else the time logged, else the estimate - and the invoice when more has been invoiced than that",
+            "Værdien følger det aftalte - tilbuddet, ellers opgavebudgettet, ellers den registrerede tid, ellers estimatet - og fakturaen, hvis der er faktureret mere end det",
           ),
         totalMinor: Number(wonMonth.ex_vat_minor || 0),
         rows: raekker,
@@ -5048,13 +5998,70 @@ function nextActionClass(value) {
   return "";
 }
 
+/**
+ * Tal ved siden af hvert valg i et filter.
+ *
+ * Tallet er, hvor mange rækker man får, hvis man vælger netop det — med
+ * skærmens øvrige filtre og søgning talt med. Ellers ville "Telefon (18)"
+ * stå over en liste, der viser fire, og så er tallet værre end ingenting.
+ *
+ * Grundteksten gemmes første gang og læses fra skærmen, EFTER oversættelses-
+ * laget har været forbi. Lægges tallet i stedet på den engelske kildetekst,
+ * står der "Follow-up (10)" i en dansk skærm: oversætteren slår teksten op
+ * som helhed og har ikke "Follow-up (10)" i sin ordbog.
+ */
+function filterTal(select, taelFor) {
+  if (!select) return;
+  for (const option of select.options) {
+    if (option.dataset.grundtekst === undefined) {
+      option.dataset.grundtekst = option.textContent.replace(/\s*\(\d+\)$/, "");
+    }
+    option.textContent = `${option.dataset.grundtekst} (${taelFor(option.value)})`;
+  }
+}
+
+/**
+ * Hvor mange rækker netop dette valg giver, de øvrige filtre urørt.
+ *
+ * Vælgeren sættes et øjeblik og stilles tilbage igen, så skærmens egen
+ * filtrering kan svare. Det er med vilje: regnede tællingen sine egne regler
+ * ud, kunne de to nå at sige hver sit, og så ville tallet love noget, listen
+ * ikke holder. At sætte value fra kode udløser ingen change-hændelse.
+ */
+function antalMedValg(select, vaerdi, filtrer) {
+  const foer = select.value;
+  select.value = vaerdi;
+  try {
+    return filtrer().length;
+  } finally {
+    select.value = foer;
+  }
+}
+
+/** Begge vælgere på en skærm, talt med hinanden. */
+function filterTalFor(vaelgere, filtrer) {
+  for (const id of vaelgere) {
+    const select = $(id);
+    if (select) filterTal(select, (vaerdi) => antalMedValg(select, vaerdi, filtrer));
+  }
+}
+
 function filteredLeads() {
   const search = String($("#lead-search")?.value || "")
     .trim()
     .toLowerCase();
   const statusFilter = String($("#lead-status-filter")?.value || "active");
   const sourceFilter = String($("#lead-source-filter")?.value || "all");
-  return leads.filter((lead) => {
+  /*
+   * Hylden vælges her, ikke på serveren.
+   *
+   * Arkivering er ikke en status, det er en hylde, og de to sæt hentes begge
+   * hjem. Spurgte vi kun serveren om det viste sæt, kunne filtret ikke sige,
+   * hvor mange arkiverede der er, uden at hente dem — og et "Arkiveret (0)"
+   * over to arkiverede henvendelser er en fejl, ikke en oplysning.
+   */
+  const saet = statusFilter === "archived" ? henvendelsesSaet.arkiverede : henvendelsesSaet.aktive;
+  return saet.filter((lead) => {
     const status = normalizeStatus(lead.status);
     // The server already returns only archived leads (any status) when
     // statusFilter is "archived", and only non-archived leads otherwise -
@@ -5090,6 +6097,7 @@ function filteredLeads() {
 
 function renderLeads() {
   const visible = filteredLeads();
+  filterTalFor(["#lead-status-filter", "#lead-source-filter"], filteredLeads);
   $("#empty-state").hidden = visible.length !== 0;
   const count = $("#lead-result-count");
   if (count) count.textContent = String(visible.length);
@@ -5113,9 +6121,9 @@ function renderLeads() {
     .join("");
 }
 
-function renderInvoices() {
+function filteredInvoices() {
   const filter = String($("#invoice-status-filter")?.value || "active");
-  const visible = invoices.filter((invoice) => {
+  return invoices.filter((invoice) => {
     const displayStatus = invoiceDisplayStatus(invoice);
     /*
      * A credit note that has been sent is finished: there is nothing to chase,
@@ -5136,6 +6144,11 @@ function renderInvoices() {
     if (filter === "reminders") return Number(invoice?.payment_reminder?.count || 0) > 0;
     return invoice.status === filter && !invoice.credited;
   });
+}
+
+function renderInvoices() {
+  const visible = filteredInvoices();
+  filterTalFor(["#invoice-status-filter"], filteredInvoices);
   $("#invoice-empty-state").hidden = visible.length !== 0;
   $("#invoice-rows").innerHTML = visible
     .map((invoice) => {
@@ -5191,22 +6204,50 @@ function renderInvoices() {
  * totalen ikke er der. Skaermen formaterer tallene, filen deler med 100.
  */
 /*
- * Oekonomien paa en opgaveraekke.
+ * Oekonomien paa en opgaveraekke: totalen oeverst, det fakturerede under.
  *
- * Vaerdien staar oeverst: faktureret hvis der er faktureret, ellers budgettet,
- * ellers den registrerede tid gange timeprisen. Budgettet vinder over
- * timeprisen - det er den pris, der er talt om.
+ * Her stod kun ét tal, og det var det fakturerede, saa snart der var sendt én
+ * regning. En opgave med 16.000 aftalt og 4.000 faktureret stod som 4.000 -
+ * og saa lignede den en lille opgave ved siden af otte store, mens de 12.000,
+ * der stadig mangler, ikke var til at se nogen steder paa raekken.
+ *
+ * Totalen er den stoerste af det aftalte, det fakturerede og opgavens eget
+ * beloeb. Samme regel som kundekartotekets "det stoerste af budget og
+ * faktureret": er der faktureret mere end aftalt, er det, der faktisk blev
+ * sendt regning paa, det sande tal.
+ *
+ * Linjen under staar kun, naar der er faktureret noget. Er der ikke, siger
+ * totalen alt, og en ekstra linje med nul ville kun stoeje.
  *
  * Er der baade et budget og en timepris med tid paa, staar tidens eget beloeb
- * under. Uden den linje kan man hverken se hvad timeprisen svarer til, eller
- * at budgettet var det, der taalte.
+ * ogsaa under. Uden den linje kan man hverken se hvad timeprisen svarer til,
+ * eller at budgettet var det, der taalte.
  */
 function jobEconomyCell(j) {
-  const vaerdi = Number(j.economy_ex_vat_minor ?? j.budget_minor ?? 0);
+  const faktureret = Number(j.invoiced_subtotal_minor ?? j.invoiced_ex_vat_minor ?? 0);
+  const total = jobTotalExVat(j);
   const tid = Number(j.time_value_ex_vat_minor || 0);
-  const hoved = vaerdi > 0 ? escapeHtml(formatMoney(vaerdi)) : "—";
-  if (!tid || tid === vaerdi) return hoved;
-  return `${hoved}<small class="muted job-time-value">${escapeHtml(formatMoney(tid))} ${escapeHtml(localeText("by time", "efter tid"))}</small>`;
+
+  if (total <= 0) {
+    return "—";
+  }
+
+  const linjer = [];
+  if (faktureret > 0) {
+    linjer.push(
+      `${escapeHtml(formatMoney(faktureret))} ${escapeHtml(localeText("invoiced", "faktureret"))}`,
+    );
+  }
+  if (tid > 0 && tid !== total) {
+    linjer.push(`${escapeHtml(formatMoney(tid))} ${escapeHtml(localeText("by time", "efter tid"))}`);
+  }
+
+  return (
+    escapeHtml(formatMoney(total)) +
+    linjer
+      .map((linje) => `<small class="muted job-time-value">${linje}</small>`)
+      .join("")
+  );
 }
 
 function reportMoneyFigures(k) {
@@ -5872,16 +6913,16 @@ function renderCustomerStats() {
       },
     },
     {
-      label: localeText("Estimated not invoiced (excl. VAT)", "Estimeret, ikke faktureret (ekskl. moms)"),
+      label: localeText("Left to invoice (excl. VAT)", "Mangler at blive faktureret (ekskl. moms)"),
       value: kr(totalEstimated),
       detail: {
         eyebrow: localeText("Customer directory", "Kundekartotek"),
-        label: localeText("Estimated not invoiced (excl. VAT)", "Estimeret, ikke faktureret (ekskl. moms)"),
+        label: localeText("Left to invoice (excl. VAT)", "Mangler at blive faktureret (ekskl. moms)"),
         value: kr(totalEstimated),
         note: medregnet,
         totalMinor: totalEstimated,
         parts: [
-          { label: localeText("Job budget", "Opgavebudget"), value: kr(totalJobBudget), minor: totalJobBudget },
+          { label: localeText("Job budget left to invoice", "Opgavebudget, ikke faktureret"), value: kr(totalJobBudget), minor: totalJobBudget },
           { label: localeText("Estimate on the enquiry", "Estimat på henvendelsen"), value: kr(totalLeadEstimate), minor: totalLeadEstimate },
         ],
         rows: byAmount(
@@ -5911,7 +6952,7 @@ function renderCustomerStats() {
         totalMinor: totalValue,
         parts: [
           { label: localeText("Invoiced net", "Faktureret netto"), value: kr(totalInvoiced), minor: totalInvoiced },
-          { label: localeText("Job budget", "Opgavebudget"), value: kr(totalJobBudget), minor: totalJobBudget },
+          { label: localeText("Job budget left to invoice", "Opgavebudget, ikke faktureret"), value: kr(totalJobBudget), minor: totalJobBudget },
           { label: localeText("Estimate on the enquiry", "Estimat på henvendelsen"), value: kr(totalLeadEstimate), minor: totalLeadEstimate },
         ],
         rows: byAmount(
@@ -6020,19 +7061,13 @@ function updateCustomerSortIndicators() {
   });
 }
 
+/*
+ * Kundefiltret talte sine egne tre tal og så ikke søgefeltet, så der kunne
+ * stå "Aktive (41)" over en liste med to. Nu tæller det som alle de andre
+ * filtre: med det, der ellers er slået til.
+ */
 function updateCustomerFilterCounts() {
-  const filter = $("#customer-engagement-filter");
-  if (!filter) return;
-  const activeCount = customers.filter(
-    (customer) => String(customer.engagement_status || "active") !== "completed",
-  ).length;
-  const completedCount = customers.length - activeCount;
-  const activeOption = filter.querySelector('option[value="active"]');
-  const completedOption = filter.querySelector('option[value="completed"]');
-  const allOption = filter.querySelector('option[value="all"]');
-  if (activeOption) activeOption.textContent = `${localeText("Active", "Aktive")} (${activeCount})`;
-  if (completedOption) completedOption.textContent = `${localeText("Completed", "Afsluttede")} (${completedCount})`;
-  if (allOption) allOption.textContent = `${localeText("All", "Alle")} (${customers.length})`;
+  filterTalFor(["#customer-engagement-filter"], () => sortedCustomers(filteredCustomers()));
 }
 
 function renderCustomers() {
@@ -6225,6 +7260,8 @@ function fillCustomer(customerPayload) {
     )
     .join("");
   void loadDocuments("customer");
+  resetCustomerActionEditor();
+  syncCustomerAddActionButton();
   renderCustomerActions(customerPayload.actions || []);
   renderCustomerTimeline(customerPayload.timeline || []);
   const customerInvoices = customerPayload.invoices || [];
@@ -6324,11 +7361,25 @@ async function saveCustomer(form, shouldClose) {
     if (customerIndex >= 0) {
       customers[customerIndex] = { ...customers[customerIndex], ...updatedCustomer };
     }
-    leads = leads.map((lead) =>
-      lead?.contact?.public_id === raw.public_id
-        ? { ...lead, contact: { ...lead.contact, ...updatedCustomer } }
-        : lead,
-    );
+    /*
+     * Det rettede navn ind i begge hylder, ikke kun den viste.
+     *
+     * Her stod kun "leads = leads.map(...)". Da filtrets tal gjorde det
+     * noedvendigt at holde de arkiverede ved siden af, blev 'leads' den
+     * kopi, skaermen viser, og en rettelse kun i den ville vaere vaek igen
+     * ved naeste optegning.
+     */
+    const medRettetKontakt = (liste) =>
+      liste.map((lead) =>
+        lead?.contact?.public_id === raw.public_id
+          ? { ...lead, contact: { ...lead.contact, ...updatedCustomer } }
+          : lead,
+      );
+    leads = medRettetKontakt(leads);
+    henvendelsesSaet = {
+      aktive: medRettetKontakt(henvendelsesSaet.aktive),
+      arkiverede: medRettetKontakt(henvendelsesSaet.arkiverede),
+    };
     fillCustomer(activeCustomer);
     renderCustomers();
     renderCustomerStats();
@@ -7095,6 +8146,11 @@ function eventText(event) {
     return localeText(
       `${payload.title || labelForActionType(payload.action_type)} was postponed to ${formatDateTime(payload.scheduled_at)}.`,
       `${payload.title || labelForActionType(payload.action_type)} blev udsat til ${formatDateTime(payload.scheduled_at)}.`,
+    );
+  if (event.event_type === "lead_action_logged")
+    return localeText(
+      `${payload.title || labelForActionType(payload.action_type)} was registered as completed${payload.scheduled_at ? ` · ${formatDateTime(payload.scheduled_at)}` : ""}.`,
+      `${payload.title || labelForActionType(payload.action_type)} blev registreret som udført${payload.scheduled_at ? ` · ${formatDateTime(payload.scheduled_at)}` : ""}.`,
     );
   if (event.event_type === "lead_action_completed")
     return localeText(
@@ -8056,12 +9112,25 @@ function renderQuoteActions() {
     $("#quote-lifecycle-actions").innerHTML = "";
     return;
   }
+  /*
+   * Annullér: for det tilbud, der ikke skulle have vaeret sendt.
+   *
+   * Et tilbud sendt til den forkerte, med den forkerte pris, eller som
+   * proeve, er hverken vundet, tabt eller udloebet. Uden den knap maa nogen
+   * kalde det noget, det ikke er - og saa lyver tallene. Den staar paa alle
+   * de sendte tilstande, fordi fejlen som regel opdages dagen efter.
+   */
+  const annuller =
+    activeQuote.status === "cancelled"
+      ? ""
+      : `<button type="button" class="secondary" data-quote-action="cancelled">${escapeHtml(localeText("Cancel quote", "Annullér tilbud"))}</button>`;
   const actions =
     activeQuote.status === "draft"
       ? '<button type="button" data-quote-action="send">Mark as sent</button>'
       : activeQuote.status === "sent"
-        ? '<button type="button" data-quote-action="won">Won</button><button type="button" class="secondary" data-quote-action="lost">Lost</button><button type="button" class="secondary" data-quote-action="expired">Expired</button><button type="button" class="secondary" data-quote-action="revision">New revision</button>'
-        : '<button type="button" class="secondary" data-quote-action="duplicate">Copy to draft</button>';
+        ? '<button type="button" data-quote-action="won">Won</button><button type="button" class="secondary" data-quote-action="lost">Lost</button><button type="button" class="secondary" data-quote-action="expired">Expired</button><button type="button" class="secondary" data-quote-action="revision">New revision</button>' +
+          annuller
+        : '<button type="button" class="secondary" data-quote-action="duplicate">Copy to draft</button>' + annuller;
   $("#quote-lifecycle-actions").innerHTML = actions;
 }
 
@@ -9421,16 +10490,111 @@ async function toggleLeadArchived() {
  * exactly what disappears - and warns separately when the enquiry belongs to
  * a customer, where it is that customer's history being removed.
  */
+/*
+ * Hvad en sletning koster, sagt i tal.
+ *
+ * Advarslen sagde, at tilknyttede opgaver "mister deres forbindelse til
+ * henvendelsen", og det lyder harmløst. Det, der faktisk skete, var at en
+ * opgave til 20.400 kr. forsvandt ud af vundet værdi uden at sige noget:
+ * henvendelsen var væk, og så var der ingen sag at lægge beløbet på. Det blev
+ * først opdaget, fordi nogen undrede sig over et kort.
+ *
+ * Valget er det samme som før. Prisen skal bare stå på skærmen, mens det
+ * træffes.
+ */
+function deleteLeadCost(leadId) {
+  const egne = (liste) =>
+    (Array.isArray(liste) ? liste : []).filter((row) => row?.lead_id === leadId);
+  const opgaver = egne(typeof jobs === "undefined" ? [] : jobs);
+  const tilbud = egne(typeof quotes === "undefined" ? [] : quotes).length;
+  const fakturaer = egne(typeof invoices === "undefined" ? [] : invoices).length;
+  const vaerdi = opgaver.reduce(
+    (sum, job) =>
+      sum + Number(job?.economy_ex_vat_minor || job?.budget_minor || 0),
+    0,
+  );
+
+  const saetninger = [];
+  if (opgaver.length > 0) {
+    const en = opgaver.length === 1;
+    saetninger.push(
+      localeText(
+        `${opgaver.length} ${en ? "job" : "jobs"} worth ${formatMoney(vaerdi)} ${en ? "loses its" : "lose their"} enquiry and ${en ? "stops" : "stop"} counting towards won value.`,
+        `${opgaver.length} ${en ? "opgave" : "opgaver"} til ${formatMoney(vaerdi)} mister ${en ? "sin" : "deres"} henvendelse og tæller ikke længere med i vundet værdi.`,
+      ),
+    );
+  }
+  /* Tilbud og fakturaer mister også forbindelsen, men de hænger i forvejen
+     på kunden og forsvinder ikke ud af noget - derfor kun antallet, ikke et
+     beløb, der ser ud til at gå tabt. Og i deres egen sætning: to "og" i
+     træk er en sætning, ingen læser færdig. */
+  const andre = [];
+  if (tilbud > 0) {
+    andre.push(
+      localeText(
+        `${tilbud} ${tilbud === 1 ? "quote" : "quotes"}`,
+        `${tilbud} tilbud`,
+      ),
+    );
+  }
+  if (fakturaer > 0) {
+    andre.push(
+      localeText(
+        `${fakturaer} ${fakturaer === 1 ? "invoice" : "invoices"}`,
+        `${fakturaer} ${fakturaer === 1 ? "faktura" : "fakturaer"}`,
+      ),
+    );
+  }
+  if (andre.length > 0) {
+    const ét = tilbud + fakturaer === 1;
+    saetninger.push(
+      localeText(
+        `${andre.join(" and ")} ${ét ? "also loses its" : "also lose their"} link.`,
+        `${andre.join(" og ")} mister ${ét ? "også sin" : "også deres"} forbindelse.`,
+      ),
+    );
+  }
+  if (saetninger.length === 0) return "";
+
+  return (
+    localeText(" What it costs here: ", " Det koster her: ") +
+    saetninger.join(" ")
+  );
+}
+
 async function deleteActiveLead() {
   const id = activeLead?.public_id;
   if (!id) return false;
   const isWon = String(activeLead?.status || "") === "won";
   const customerName = String(activeLead?.contact?.name || "").trim();
+  /*
+   * Hent listerne, før prisen regnes.
+   *
+   * De indlæses først, når deres egen side åbnes, og en henvendelse kan
+   * slettes uden at nogen har været forbi Opgaver. Første udgave af det her
+   * regnede derfor på en tom liste og sagde ingenting - præcis i det
+   * tilfælde, sætningen findes for. Målt i drift, ikke gættet.
+   *
+   * Svigter hentningen, falder advarslen tilbage til sin almindelige tekst.
+   * En sletning må ikke blive umulig, fordi et opslag ikke svarede.
+   */
+  try {
+    await Promise.all(
+      [
+        typeof loadJobs === "function" ? loadJobs() : null,
+        typeof loadQuotes === "function" ? loadQuotes() : null,
+        typeof loadInvoices === "function" ? loadInvoices() : null,
+      ].filter(Boolean),
+    );
+  } catch (_error) {
+    /* Advarslen siger stadig det, den altid har sagt. */
+  }
+  const pris = deleteLeadCost(id);
   if (
     !window.confirm(
       localeText(
-        "Delete this enquiry permanently? Its notes, actions and activity history are deleted with it and cannot be restored. Linked quotes, jobs and invoices are kept, but lose their link to the enquiry. Archive it instead if you only want it out of the list.",
-        "Slet denne henvendelse permanent? Noter, handlinger og aktivitetshistorik slettes med den og kan ikke gendannes. Tilknyttede tilbud, opgaver og fakturaer bevares, men mister deres forbindelse til henvendelsen. Arkivér den i stedet, hvis du blot vil have den væk fra listen.",
+        "Delete this enquiry permanently? Its notes, actions and activity history are deleted with it and cannot be restored. Linked quotes, jobs and invoices are kept, but lose their link to the enquiry. Archive it instead if you only want it out of the list." + pris,
+        "Slet denne henvendelse permanent? Noter, handlinger og aktivitetshistorik slettes med den og kan ikke gendannes. Tilknyttede tilbud, opgaver og fakturaer bevares, men mister deres forbindelse til henvendelsen. Arkivér den i stedet, hvis du blot vil have den væk fra listen." + pris,
       ),
     )
   )
@@ -10165,6 +11329,155 @@ $("#customer-actions-list").addEventListener("click", async (event) => {
     if (button.isConnected) button.disabled = false;
   }
 });
+
+/*
+ * Ny handling fra kundekortet.
+ *
+ * Handlingen hoerer til en henvendelse - det er der, den bliver til status og
+ * til naeste skridt - men den skal kunne skrives ind dér, hvor man staar, naar
+ * telefonen har ringet. Har kunden kun én henvendelse, er der intet at vaelge
+ * imellem, og saa vises vaelgeren ikke.
+ */
+function customerActionLeads() {
+  return [...(activeCustomer?.leads || [])].sort((a, b) =>
+    String(b.created_at || "").localeCompare(String(a.created_at || "")),
+  );
+}
+
+function resetCustomerActionEditor() {
+  const editor = $("#customer-action-editor");
+  if (!editor) return;
+  $("#customer-action-error").hidden = true;
+  $("#customer-action-note").value = "";
+  editor.hidden = true;
+}
+
+function fillCustomerActionLeads() {
+  const leads = customerActionLeads();
+  const select = $("#customer-action-lead");
+  const field = $("#customer-action-lead-field");
+  if (!select || !field) return leads;
+  select.innerHTML = leads
+    .map(
+      (lead) =>
+        `<option value="${escapeHtml(lead.public_id)}">${escapeHtml(
+          lead.subject || labelForStatus(lead.status),
+        )}${lead.archived ? ` (${escapeHtml(localeText("Archived", "Arkiveret"))})` : ""}</option>`,
+    )
+    .join("");
+  const aaben = leads.find((lead) => !lead.archived);
+  if (aaben) select.value = aaben.public_id;
+  // Én henvendelse er ikke et valg.
+  field.hidden = leads.length < 2;
+  return leads;
+}
+
+function syncCustomerAddActionButton() {
+  const button = $("#customer-add-action");
+  if (!button) return;
+  const leads = customerActionLeads();
+  button.hidden = leads.length === 0;
+}
+
+$("#customer-add-action").addEventListener("click", () => {
+  const editor = $("#customer-action-editor");
+  if (!editor) return;
+  const leads = fillCustomerActionLeads();
+  if (leads.length === 0) return;
+  $("#customer-action-type").value = "phone";
+  $("#customer-action-done").checked = true;
+  $("#customer-action-date").value = nowDateTimeLocal();
+  $("#customer-action-note").value = "";
+  $("#customer-action-error").hidden = true;
+  editor.hidden = false;
+  $("#customer-action-type").focus();
+});
+
+$("#customer-action-cancel").addEventListener("click", resetCustomerActionEditor);
+
+$("#customer-action-done").addEventListener("change", () => {
+  syncActionDateToMode($("#customer-action-date"), $("#customer-action-done"));
+});
+
+$("#customer-action-create").addEventListener("click", async () => {
+  const button = $("#customer-action-create");
+  const error = $("#customer-action-error");
+  const leadId = $("#customer-action-lead").value;
+  const scheduledAt = $("#customer-action-date").value;
+  error.hidden = true;
+  if (!leadId) {
+    error.textContent = localeText(
+      "The action belongs to an enquiry, and this customer has none.",
+      "Handlingen hører til en henvendelse, og kunden har ingen.",
+    );
+    error.hidden = false;
+    return;
+  }
+  if (!scheduledAt) {
+    error.textContent = localeText("Date and time are required.", "Dato og tidspunkt er påkrævet.");
+    error.hidden = false;
+    return;
+  }
+  button.disabled = true;
+  try {
+    await request(`/leads/${leadId}/actions`, {
+      method: "POST",
+      body: JSON.stringify({
+        action_type: $("#customer-action-type").value,
+        scheduled_at: scheduledAt,
+        completed: $("#customer-action-done").checked,
+        note: $("#customer-action-note").value.trim(),
+      }),
+    });
+    resetCustomerActionEditor();
+    await Promise.all([refreshOpenCustomerCard(), loadLeads()]);
+  } catch (exception) {
+    error.textContent = exception.message;
+    error.hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+/*
+ * Intern note paa kunden.
+ *
+ * Henvendelsen har haft feltet hele tiden; naar den er vundet, er den bare
+ * ikke stedet man staar laengere. Svaret fra serveren er hele kortet, saa
+ * noten staar i historikken med det samme - uden en ekstra hentning.
+ *
+ * Ingen <form> om feltet: panelet ligger inde i #customer-detail-form, og en
+ * form inde i en form findes ikke efter browserens parser har set den. Den
+ * indre tag smides vaek, og en submit-haandtering ville aldrig blive kaldt.
+ */
+$("#customer-note-add").addEventListener("click", async () => {
+  const publicId = activeCustomer?.customer?.public_id;
+  if (!publicId) return;
+  const felt = $("#customer-note");
+  const error = $("#customer-note-error");
+  const knap = $("#customer-note-add");
+  error.hidden = true;
+  const note = String(felt.value || "").trim();
+  if (!note) {
+    felt.focus();
+    return;
+  }
+  knap.disabled = true;
+  try {
+    const kort = await request(`/customers/${publicId}/events`, {
+      method: "POST",
+      body: JSON.stringify({ note }),
+    });
+    felt.value = "";
+    fillCustomer(kort);
+  } catch (exception) {
+    error.textContent = exception.message;
+    error.hidden = false;
+  } finally {
+    knap.disabled = false;
+  }
+});
+
 $("#customer-new-invoice").addEventListener("click", async (event) => {
   const publicId = activeCustomer?.customer?.public_id;
   if (!publicId) return;
@@ -10312,10 +11625,29 @@ $("#note-form").addEventListener("submit", async (event) => {
   }
 });
 
+/*
+ * Nu - ikke om en time. En handling, der allerede er sket, registreres paa
+ * det tidspunkt, den skete; defaultActionDateTimeLocal() er til det, der skal
+ * ske senere.
+ */
+function nowDateTimeLocal() {
+  const date = new Date();
+  date.setSeconds(0, 0);
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 16);
+}
+
+/* Datofeltet foelger afkrydsningen, saa man ikke skal rette den i haanden. */
+function syncActionDateToMode(dateField, doneBox) {
+  if (!dateField || !doneBox) return;
+  dateField.value = doneBox.checked ? nowDateTimeLocal() : defaultActionDateTimeLocal();
+}
+
 function resetLeadActionEditor() {
   const editor = $("#lead-action-editor");
   if (!editor) return;
   $("#lead-action-type").value = "followup";
+  $("#lead-action-done").checked = false;
   $("#lead-action-date").value = defaultActionDateTimeLocal();
   $("#lead-action-note").value = "";
   $("#lead-action-error").hidden = true;
@@ -10325,11 +11657,16 @@ function resetLeadActionEditor() {
 $("#lead-add-action").addEventListener("click", () => {
   const editor = $("#lead-action-editor");
   $("#lead-action-type").value = "followup";
+  $("#lead-action-done").checked = false;
   $("#lead-action-date").value = defaultActionDateTimeLocal();
   $("#lead-action-note").value = "";
   $("#lead-action-error").hidden = true;
   editor.hidden = false;
   $("#lead-action-type").focus();
+});
+
+$("#lead-action-done").addEventListener("change", () => {
+  syncActionDateToMode($("#lead-action-date"), $("#lead-action-done"));
 });
 
 $("#lead-action-cancel").addEventListener("click", resetLeadActionEditor);
@@ -10352,6 +11689,7 @@ $("#lead-action-create").addEventListener("click", async () => {
       body: JSON.stringify({
         action_type: $("#lead-action-type").value,
         scheduled_at: scheduledAt,
+        completed: $("#lead-action-done").checked,
         note: $("#lead-action-note").value.trim(),
       }),
     });
@@ -10944,6 +12282,19 @@ $("#quote-lifecycle-actions").addEventListener("click", async (event) => {
       await loadQuotes();
       fillQuote(activeQuote);
       return;
+    }
+    if (action === "cancelled") {
+      /*
+       * Der spoerges, fordi den ikke kan fortrydes: et annulleret tilbud
+       * kan ikke saettes tilbage til sendt. Fortrudt annullering loeses med
+       * "Kopiér til kladde", som laver et nyt tilbud med det hele i.
+       */
+      const navn = activeQuote.quote_number || activeQuote.title || "";
+      const spoergsmaal = localeText(
+        `Cancel quote ${navn}? It stays as history, but counts nowhere - not as won, lost or expired. This cannot be undone.`,
+        `Annullér tilbud ${navn}? Det bliver stående som historik, men tæller ingen steder - hverken som vundet, tabt eller udløbet. Det kan ikke fortrydes.`,
+      );
+      if (!window.confirm(spoergsmaal)) return;
     }
     activeQuote = await request(`/quotes/${activeQuote.public_id}/transition`, {
       method: "POST",
@@ -11654,6 +13005,14 @@ initThemeToggle();
  * ------------------------------------------------------------------ */
 
 const ACCESS_CONSULTANT_VIEWS = [
+  /*
+   * Hovedsiden og rapporten kom til 27-11-2026. Begge ruter afviste
+   * tidligere en tildelt bruger helt; nu svarer de med hendes egne tal, og
+   * saa skal menupunktet vaere der. En aaben rute uden en vej hen til sig er
+   * ikke en funktion.
+   */
+  "home",
+  "reports",
   "leads",
   "quotes",
   "customers",
