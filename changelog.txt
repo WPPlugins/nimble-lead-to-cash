@@ -1,3 +1,13 @@
+= 1.49.0 =
+* **An invoice can be attached to its job after it has been finalised.** An
+  invoice raised from the customer rather than from the job could never be
+  linked afterwards: the field was locked along with the amounts the moment
+  the invoice left draft. The job then went on showing no economy for work
+  that had been paid for, and so did the reports. "Linked job" now stays open
+  on finalised, sent and paid invoices, and saves on its own. The job must
+  belong to the same customer as the invoice; the amounts, the lines and the
+  invoice document are untouched, and the change is written to the audit log.
+
 = 1.48.1 =
 * **Fixed: the job dialog would not open, and the customer figures were
   blank.** The customer screen counted jobs using a name that was never

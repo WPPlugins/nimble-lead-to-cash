@@ -101,6 +101,17 @@ final class InvoiceController {
 			)
 		);
 
+		// Which job the invoice belongs to, as distinct from what it says.
+		register_rest_route(
+			'nimble-ltc/v1',
+			'/invoices/(?P<id>[a-f0-9\-]{36})/job',
+			array(
+				'methods'             => 'PATCH',
+				'callback'            => array( $this, 'updateLinkedJob' ),
+				'permission_callback' => array( $this, 'canWrite' ),
+			)
+		);
+
 		register_rest_route(
 			'nimble-ltc/v1',
 			'/invoices/(?P<id>[a-f0-9\-]{36})/reopen',
@@ -326,6 +337,33 @@ final class InvoiceController {
 			return new WP_Error(
 				'nimble_ltc_invoice_recipient_email_failed',
 				in_array( $message, $safeMessages, true ) ? $message : 'The recipient email address could not be updated.',
+				array( 'status' => 400 )
+			);
+		}
+	}
+
+	public function updateLinkedJob( WP_REST_Request $request ): WP_REST_Response|WP_Error {
+		try {
+			$user    = $this->sessions->currentUser();
+			$params  = (array) $request->get_json_params();
+			$invoice = $this->invoices->updateLinkedJob(
+				(string) $request['id'],
+				(string) ( $params['job_id'] ?? '' ),
+				(int) $user?->ID
+			);
+			return $invoice === array()
+				? new WP_Error( 'nimble_ltc_invoice_not_found', 'The invoice was not found.', array( 'status' => 404 ) )
+				: new WP_REST_Response( $invoice );
+		} catch ( Throwable $exception ) {
+			$message      = $exception->getMessage();
+			$safeMessages = array(
+				'A draft invoice is edited through its own form.',
+				'The selected job does not belong to this customer.',
+				'The job link could not be updated.',
+			);
+			return new WP_Error(
+				'nimble_ltc_invoice_job_link_failed',
+				in_array( $message, $safeMessages, true ) ? $message : 'The job link could not be updated.',
 				array( 'status' => 400 )
 			);
 		}

@@ -9404,6 +9404,22 @@ function setInvoiceEditable(editable, invoice = null) {
     }
   }
 
+  // Which job the invoice belongs to is bookkeeping about the invoice, not
+  // part of what it says, so it stays open after finalisation. An invoice
+  // raised from the customer instead of from the job could otherwise never
+  // be attached afterwards, and the job went on showing no economy for work
+  // that had been paid for.
+  const jobField = form.elements.job_id;
+  if (jobField && ["finalized", "sent", "paid"].includes(String(invoice?.status || ""))) {
+    jobField.disabled = false;
+    if (!jobField.dataset.jobLinkWired) {
+      jobField.dataset.jobLinkWired = "1";
+      jobField.addEventListener("change", () => {
+        persistLinkedJob();
+      });
+    }
+  }
+
   $("#add-invoice-line").hidden = !editable;
   $("#add-invoice-text-line").hidden = !editable;
   document.querySelectorAll(".remove-line").forEach((button) => {
@@ -10116,6 +10132,43 @@ async function persistRecipientEmail() {
     // Put the saved address back, so the field never shows something the
     // invoice does not carry.
     if (form.elements.customer_email) form.elements.customer_email.value = current;
+    if (error) {
+      error.textContent = exception.message;
+      error.hidden = false;
+    }
+    return activeInvoice;
+  }
+}
+
+async function persistLinkedJob() {
+  if (!activeInvoice?.public_id) return activeInvoice;
+  if (!["finalized", "sent", "paid"].includes(String(activeInvoice.status || ""))) return activeInvoice;
+
+  const form = $("#invoice-form");
+  const next = String(form.elements.job_id?.value || "");
+  const current = String(
+    activeInvoice.job_id || activeInvoice.origin?.job_public_id || "",
+  );
+  if (next === current) return activeInvoice;
+
+  const error = $("#invoice-error");
+  try {
+    const updated = await request(
+      `/invoices/${encodeURIComponent(activeInvoice.public_id)}/job`,
+      { method: "PATCH", body: JSON.stringify({ job_id: next }), feedback: false },
+    );
+    fillInvoice(updated);
+    if (error) error.hidden = true;
+    // The job's economy, and the completed list's invoice count, are read
+    // from the invoices linked to the job, so both lists behind the dialog
+    // are now out of date.
+    loadJobs().catch(() => {});
+    loadCompleted().catch(() => {});
+    return updated;
+  } catch (exception) {
+    // Put the saved job back, so the field never shows a link the invoice
+    // does not carry.
+    if (form.elements.job_id) form.elements.job_id.value = current;
     if (error) {
       error.textContent = exception.message;
       error.hidden = false;

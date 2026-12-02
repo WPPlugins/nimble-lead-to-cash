@@ -825,6 +825,89 @@ final class InvoiceRepository {
 		return $this->getByPublicId( $publicId );
 	}
 
+	/**
+	 * Link a finalised invoice to a job, or clear the link.
+	 *
+	 * Which job an invoice belongs to is bookkeeping about the invoice, not
+	 * something the invoice says: the amount, the lines and the snapshot are
+	 * untouched here. Without this, an invoice that was raised from the
+	 * customer rather than from the job could never be attached afterwards,
+	 * and the job kept showing no economy for work that had been paid for -
+	 * a hole in the figures that nothing in the app could close.
+	 *
+	 * The job must belong to the same customer as the invoice. That is the
+	 * one rule worth keeping: a link across customers would move money to a
+	 * job that never earned it.
+	 */
+	public function updateLinkedJob( string $publicId, string $jobPublicId, int $userId ): array {
+		global $wpdb;
+
+		$table    = $wpdb->prefix . 'nimble_ltc_invoices';
+		$existing = $wpdb->get_row(
+			$wpdb->prepare( 'SELECT * FROM %i WHERE public_id = %s AND company_id = 1 LIMIT 1', $table, $publicId ),
+			ARRAY_A
+		);
+		if ( ! is_array( $existing ) ) {
+			return array();
+		}
+
+		$status = $this->normalizeStatus( (string) ( $existing['status'] ?? 'draft' ) );
+		if ( ! in_array( $status, array( 'finalized', 'sent', 'paid' ), true ) ) {
+			throw new RuntimeException( 'A draft invoice is edited through its own form.' );
+		}
+
+		$jobPublicId = sanitize_text_field( $jobPublicId );
+		$next        = $jobPublicId === ''
+			? null
+			: $this->relatedJobId( $jobPublicId, (int) $existing['contact_id'] );
+		$before      = (int) ( $existing['job_id'] ?? 0 ) ?: null;
+		if ( $before === $next ) {
+			return $this->getByPublicId( $publicId );
+		}
+
+		$result = $wpdb->update(
+			$table,
+			array(
+				'job_id'     => $next,
+				'updated_at' => current_time( 'mysql', true ),
+			),
+			array( 'id' => (int) $existing['id'] ),
+			array( '%d', '%s' ),
+			array( '%d' )
+		);
+		if ( $result === false ) {
+			throw new RuntimeException( 'The job link could not be updated.' );
+		}
+
+		/* The log holds the public ids, not the row ids: a reader of the audit
+		   trail can look the job up, and the entry survives a restore. */
+		$this->events->add(
+			'invoice',
+			(int) $existing['id'],
+			'invoice_job_linked',
+			array(
+				'from' => $this->jobPublicIdById( $before ),
+				'to'   => $next === null ? '' : $jobPublicId,
+			),
+			$userId
+		);
+
+		return $this->getByPublicId( $publicId );
+	}
+
+	private function jobPublicIdById( ?int $jobId ): string {
+		if ( $jobId === null || $jobId < 1 ) {
+			return '';
+		}
+		global $wpdb;
+		return (string) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT public_id FROM {$wpdb->prefix}nimble_ltc_jobs WHERE id = %d AND company_id = 1 LIMIT 1",
+				$jobId
+			)
+		);
+	}
+
 	public function updateElectronicDeliveryMetadata( string $publicId, array $metadata, int $userId ): array {
 		global $wpdb;
 
