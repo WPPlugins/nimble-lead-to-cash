@@ -6763,8 +6763,8 @@ function renderCustomerStats() {
     (sum, customer) => sum + Number(customer.outstanding_ex_vat_minor ?? customer.outstanding_minor ?? 0),
     0,
   );
-  const activeRelationships = customers.reduce(
-    (sum, customer) => sum + Number(customer.open_lead_count || 0),
+  const totalJobs = customers.reduce(
+    (sum, customer) => sum + Number(customer.job_count || 0),
     0,
   );
   const invoicedCustomers = customers.filter(

@@ -4,7 +4,7 @@ Tags: crm, leads, sales pipeline, customers, enquiries
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.48.0
+Stable tag: 1.48.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -188,6 +188,13 @@ Lead to Cash does not contact NimblePlugins. Backups sent to a destination conta
 16. First run: a short setup that asks only for the choices needed from day one.
 
 == Changelog ==
+
+= 1.48.1 =
+* **Fixed: the job dialog would not open, and the customer figures were
+  blank.** The customer screen counted jobs using a name that was never
+  declared, so the whole customer load failed with a script error. Opening a
+  job waits for that load, so the job dialog stayed shut with nothing on
+  screen to say why. Both work again.
 
 = 1.48.0 =
 * **The money charts have a value axis on the left.** 0, 50k, 100k, 150k,

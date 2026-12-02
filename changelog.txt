@@ -1,3 +1,10 @@
+= 1.48.1 =
+* **Fixed: the job dialog would not open, and the customer figures were
+  blank.** The customer screen counted jobs using a name that was never
+  declared, so the whole customer load failed with a script error. Opening a
+  job waits for that load, so the job dialog stayed shut with nothing on
+  screen to say why. Both work again.
+
 = 1.48.0 =
 * **The money charts have a value axis on the left.** 0, 50k, 100k, 150k,
   200k - the step is picked so it is a figure you can read without counting,
