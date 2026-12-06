@@ -77,8 +77,9 @@ final class QuoteRepository {
 				'created_by'      => max( 0, $userId ),
 				'created_at'      => $now,
 				'updated_at'      => $now,
+				'quote_number'    => $this->manualNumber( (string) ( $input['quote_number'] ?? '' ) ),
 			),
-			array( '%s', '%d', '%d', '%d', '%s', '%s', '%d', '%d', '%d', '%s', '%s', '%d', '%s', '%s' )
+			array( '%s', '%d', '%d', '%d', '%s', '%s', '%d', '%d', '%d', '%s', '%s', '%d', '%s', '%s', '%s' )
 		);
 		if ( $ok === false ) {
 			throw new RuntimeException( 'The quote draft could not be created.' );
@@ -111,20 +112,31 @@ final class QuoteRepository {
 		$old      = $this->crypto->decryptArray( (string) $row['snapshot_cipher'] );
 		$snapshot = $this->sanitizeSnapshot( array_merge( $old, $input, array( 'customer' => $this->customer( $contactId ) ) ) );
 		$totals   = $this->totals( $snapshot['lines'] );
+		$fields  = array(
+			'contact_id'      => $contactId,
+			'lead_id'         => $leadId ?: null,
+			'subtotal_minor'  => $totals['subtotal'],
+			'vat_minor'       => $totals['vat'],
+			'total_minor'     => $totals['total'],
+			'snapshot_cipher' => $this->crypto->encryptArray( $snapshot ),
+			'valid_until'     => $snapshot['valid_until'] ?: null,
+			'updated_at'      => current_time( 'mysql', true ),
+		);
+		$formats = array( '%d', '%d', '%d', '%d', '%d', '%s', '%s', '%s' );
+		/*
+		 * Kun naar feltet er sendt med. En opdatering, der ikke naevner
+		 * nummeret, maa ikke rydde det - saa ville et tilbud, der blev rettet
+		 * fra et sted uden feltet, tabe det nummer, nogen selv har skrevet.
+		 */
+		if ( array_key_exists( 'quote_number', $input ) ) {
+			$fields['quote_number'] = $this->manualNumber( (string) $input['quote_number'], (int) $row['id'] );
+			$formats[]              = '%s';
+		}
 		$updated = $wpdb->update(
 			$wpdb->prefix . 'nimble_ltc_quotes',
-			array(
-				'contact_id'      => $contactId,
-				'lead_id'         => $leadId ?: null,
-				'subtotal_minor'  => $totals['subtotal'],
-				'vat_minor'       => $totals['vat'],
-				'total_minor'     => $totals['total'],
-				'snapshot_cipher' => $this->crypto->encryptArray( $snapshot ),
-				'valid_until'     => $snapshot['valid_until'] ?: null,
-				'updated_at'      => current_time( 'mysql', true ),
-			),
+			$fields,
 			array( 'id' => (int) $row['id'] ),
-			array( '%d', '%d', '%d', '%d', '%d', '%s', '%s', '%s' ),
+			$formats,
 			array( '%d' )
 		);
 		if ( $updated === false ) {
@@ -194,6 +206,84 @@ final class QuoteRepository {
 		}
 	}
 
+	/**
+	 * Datoen, kunden sagde ja - sat i haanden, efter afsendelsen.
+	 *
+	 * transition() stempler dagen i dag, fordi den koerer i det oejeblik nogen
+	 * trykker paa knappen. Men svaret kom som regel dagen foer, eller ugen foer,
+	 * og det er DEN dato, der gaelder, naar sagen skal goeres op bagefter. Uden
+	 * et sted at rette den staar afgoerelsen med den dag, nogen fik ryddet op i
+	 * listen - og saa er tallet pr. maaned forkert.
+	 *
+	 * Kun paa et tilbud, der ER afgjort. En kladde har ingen afgoerelse at
+	 * datere, og et sendt tilbud uden svar har det heller ikke.
+	 *
+	 * Datoen forlader aldrig huset. Den staar i sin egen kolonne og hverken i
+	 * oejebliksbilledet eller i brevet, saa hverken tilbudsmailen eller
+	 * tilbuds-PDF'en kan komme til at tage den med.
+	 *
+	 * @return array<string,mixed>
+	 */
+	public function setDecidedAt( string $publicId, string $decidedAt, int $userId ): array {
+		global $wpdb;
+		$row = $this->raw( $publicId );
+		if ( $row === array() ) {
+			return array();
+		}
+		$status = array( 'accepted' => 'won', 'rejected' => 'lost' )[ (string) $row['status'] ] ?? (string) $row['status'];
+		$field  = array(
+			'won'     => 'accepted_at',
+			'lost'    => 'rejected_at',
+			'expired' => 'expired_at',
+		)[ $status ] ?? '';
+		if ( $field === '' ) {
+			throw new RuntimeException( 'Only a quote that has been answered can have its decision date set.' );
+		}
+
+		$stamp = self::stamp( $decidedAt );
+		if ( $stamp === '' ) {
+			throw new RuntimeException( 'A decision date is required.' );
+		}
+		$sentAt = (string) ( $row['sent_at'] ?? '' );
+		if ( $sentAt !== '' && $stamp < $sentAt ) {
+			throw new RuntimeException( 'The quote cannot have been answered before it was sent.' );
+		}
+		$now = current_time( 'mysql', true );
+		if ( $stamp > $now ) {
+			throw new RuntimeException( 'The quote cannot have been answered in the future.' );
+		}
+
+		$before  = (string) ( $row[ $field ] ?? '' );
+		$updated = $wpdb->update(
+			$wpdb->prefix . 'nimble_ltc_quotes',
+			array(
+				$field       => $stamp,
+				'updated_at' => $now,
+			),
+			array( 'id' => (int) $row['id'] ),
+			array( '%s', '%s' ),
+			array( '%d' )
+		);
+		if ( $updated === false ) {
+			throw new RuntimeException( 'The decision date could not be saved.' );
+		}
+
+		$this->events->add(
+			'quote',
+			(int) $row['id'],
+			'quote.decided_at_set',
+			array(
+				'status' => $status,
+				'field'  => $field,
+				'from'   => $before,
+				'to'     => $stamp,
+			),
+			$userId
+		);
+
+		return $this->getByInternalalId( (int) $row['id'] );
+	}
+
 	public function transition( string $publicId, string $target, int $userId ): array {
 		global $wpdb;
 		$row = $this->raw( $publicId );
@@ -254,7 +344,11 @@ final class QuoteRepository {
 			$snapshot = $this->crypto->decryptArray( (string) $row['snapshot_cipher'] );
 			$this->validateFinal( $snapshot, (int) $row['total_minor'] );
 			$snapshot['issuer']       = $this->settings->invoiceSnapshot();
-			$update['quote_number']   = trim( (string) ( $row['quote_number'] ?? '' ) ) !== '' ? (string) $row['quote_number'] : $this->nextNumber();
+			$egetNummer               = trim( (string) ( $row['quote_number'] ?? '' ) ) === '';
+			$update['quote_number']   = $egetNummer ? $this->nextNumber() : (string) $row['quote_number'];
+			if ( $egetNummer ) {
+				$snapshot['number_from_house'] = true;
+			}
 			$update['snapshot_cipher'] = $this->crypto->encryptArray( $snapshot );
 			$formats[]                = '%s';
 			$formats[]                = '%s';
@@ -340,6 +434,163 @@ final class QuoteRepository {
 		return $this->getByInternalalId( (int) $row['id'] );
 	}
 
+	/**
+	 * Et tilbud, der blev sendt uden for huset, skrevet ind bagefter.
+	 *
+	 * Der findes år af tilbud, som er skrevet i Word og sendt fra Outlook.
+	 * De er lige så virkelige som dem, Lead to Cash selv har sendt - kunden
+	 * har brevet liggende - men de har aldrig haft en række her. Så står
+	 * tilbudssiden tom, vinderprocenten er forkert, og dokumentationen til en
+	 * kunde kan ikke vise det tilbud, sagen bygger på.
+	 *
+	 * Det her er vejen ind for dem, og kun for dem.
+	 *
+	 * **Der sendes ingenting.** Den almindelige vej til "sendt" går gennem
+	 * QuoteMailer, som mailer kunden. At køre et år gammelt tilbud gennem den
+	 * ville sende hele arkivet ud til folk, der for længst har fået det.
+	 *
+	 * **Datoerne er brevets egne**, ikke dagen i dag. Et tilbud, der står som
+	 * sendt den dag det blev skrevet ind, kan ikke efterses mod kundens egen
+	 * postkasse - og så er det ikke dokumentation, men en påstand.
+	 *
+	 * **Henvendelsen og kontakten røres ikke.** transition() flytter sagen til
+	 * vundet og kontakten til kunde, fordi det dér er tilbuddet, der afgør
+	 * det. Her er det omvendt: sagen blev vundet dengang, og dens egen dato
+	 * står allerede rigtigt. At sætte den igen ville skrive dagen i dag oven i
+	 * en afgørelse, der ligger måneder tilbage.
+	 *
+	 * Kun en kladde kan skrives bagud. Et tilbud, huset selv har sendt, har en
+	 * historik, og den må ikke kunne overskrives herfra.
+	 *
+	 * @param array{status:string,sent_at:string,decided_at?:string,quote_number?:string,source?:string} $data
+	 * @return array<string,mixed>
+	 */
+	public function backfill( string $publicId, array $data, int $userId ): array {
+		global $wpdb;
+		$row = $this->raw( $publicId );
+		if ( $row === array() ) {
+			return array();
+		}
+		if ( (string) $row['status'] !== 'draft' ) {
+			throw new RuntimeException( 'Only a draft can be written back in time.' );
+		}
+
+		$status = (string) ( $data['status'] ?? '' );
+		$status = array( 'accepted' => 'won', 'rejected' => 'lost' )[ $status ] ?? $status;
+		if ( ! in_array( $status, array( 'sent', 'won', 'lost', 'expired' ), true ) ) {
+			throw new RuntimeException( 'A backfilled quote must end as sent, won, lost or expired.' );
+		}
+
+		$sentAt = self::stamp( (string) ( $data['sent_at'] ?? '' ) );
+		if ( $sentAt === '' ) {
+			throw new RuntimeException( 'The date the quote went out is required.' );
+		}
+		$now = current_time( 'mysql', true );
+		if ( $sentAt > $now ) {
+			throw new RuntimeException( 'A quote cannot have been sent in the future.' );
+		}
+
+		/*
+		 * Afgørelsen kan ikke ligge før brevet.
+		 *
+		 * Står den tom på et vundet tilbud, bruges afsendelsesdagen. Det er
+		 * ikke et gæt på hvornår kunden svarede - det er det tidligste, det
+		 * kan have været, og det siges i hændelsen.
+		 */
+		$decidedAt = self::stamp( (string) ( $data['decided_at'] ?? '' ) );
+		if ( $decidedAt !== '' && $decidedAt < $sentAt ) {
+			throw new RuntimeException( 'The quote cannot have been answered before it was sent.' );
+		}
+		if ( $decidedAt === '' ) {
+			$decidedAt = $sentAt;
+		}
+
+		$snapshot = $this->crypto->decryptArray( (string) $row['snapshot_cipher'] );
+		$this->validateFinal( $snapshot, (int) $row['total_minor'] );
+		$snapshot['issuer']      = $this->settings->invoiceSnapshot();
+		$snapshot['backfilled']  = true;
+		/*
+		 * Hvor brevet kom fra, gemt på tilbuddet selv.
+		 *
+		 * Uden den linje kan ingen senere se, om en række er skrevet af et
+		 * rigtigt brev eller tastet efter hukommelsen.
+		 */
+		$snapshot['backfill_source'] = mb_substr( trim( (string) ( $data['source'] ?? '' ) ), 0, 400 );
+
+		$number = trim( (string) ( $data['quote_number'] ?? '' ) );
+		if ( $number === '' ) {
+			$number                        = $this->nextNumber();
+			$snapshot['number_from_house'] = true;
+		}
+
+		$update = array(
+			'status'          => $status,
+			'quote_number'    => $number,
+			'sent_at'         => $sentAt,
+			'snapshot_cipher' => $this->crypto->encryptArray( $snapshot ),
+			'updated_at'      => $now,
+		);
+		$field = array(
+			'won'     => 'accepted_at',
+			'lost'    => 'rejected_at',
+			'expired' => 'expired_at',
+		)[ $status ] ?? '';
+		if ( $field !== '' ) {
+			$update[ $field ] = $decidedAt;
+		}
+
+		// Samme grund som i transition(): nummeret er MAX+1 på en unik kolonne.
+		$egetNummer = trim( (string) ( $data['quote_number'] ?? '' ) ) !== '';
+		$attempts   = $egetNummer ? 1 : 4;
+		$updated    = false;
+		for ( $attempt = 0; $attempt < $attempts; ++$attempt ) {
+			if ( ! $egetNummer && $attempt > 0 ) {
+				$update['quote_number'] = $this->nextNumber();
+			}
+			$updated = $wpdb->update(
+				$wpdb->prefix . 'nimble_ltc_quotes',
+				$update,
+				array( 'id' => (int) $row['id'] )
+			);
+			if ( $updated !== false ) {
+				break;
+			}
+		}
+		if ( $updated === false ) {
+			throw new RuntimeException( 'The quote could not be written back in time.' );
+		}
+
+		$this->events->add(
+			'quote',
+			(int) $row['id'],
+			'quote.backfilled',
+			array(
+				'status'       => $status,
+				'sent_at'      => $sentAt,
+				'decided_at'   => $field !== '' ? $decidedAt : '',
+				'decided_from' => ( trim( (string) ( $data['decided_at'] ?? '' ) ) === '' && $field !== '' ) ? 'sent_at' : 'given',
+				'quote_number' => (string) $update['quote_number'],
+				'source'       => (string) $snapshot['backfill_source'],
+			),
+			$userId
+		);
+
+		return $this->getByInternalalId( (int) $row['id'] );
+	}
+
+	/** En dato eller et tidspunkt som MySQL-stempel. Tom streng, når den ikke kan læses. */
+	private static function stamp( string $value ): string {
+		$value = trim( $value );
+		if ( $value === '' ) {
+			return '';
+		}
+		if ( preg_match( '/^\d{4}-\d{2}-\d{2}$/', $value ) === 1 ) {
+			$value .= ' 12:00:00';
+		}
+		$time = strtotime( $value );
+		return $time === false ? '' : gmdate( 'Y-m-d H:i:s', $time );
+	}
+
 	/** @return array<string,mixed> */
 	public function duplicate( string $publicId, int $userId, bool $revision = false ): array {
 		global $wpdb;
@@ -392,8 +643,19 @@ final class QuoteRepository {
 		$snap = $this->crypto->decryptArray( (string) $row['snapshot_cipher'] );
 		if ( $row['status'] === 'draft' ) {
 			$this->validateFinal( $snap, (int) $row['total_minor'] );
-			$number         = $this->nextNumber();
+			/*
+			 * Et nummer, nogen selv har skrevet, bliver staaende. Her blev
+			 * det hidtil skrevet over af husets eget ved afsendelsen.
+			 *
+			 * Hvem der satte det, skrives med: tilbagerulningen nedenfor
+			 * rydder kun et nummer, huset selv har taget fra koeen.
+			 */
+			$egetNummer     = trim( (string) ( $row['quote_number'] ?? '' ) ) === '';
+			$number         = $egetNummer ? $this->nextNumber() : (string) $row['quote_number'];
 			$snap['issuer'] = $this->settings->invoiceSnapshot();
+			if ( $egetNummer ) {
+				$snap['number_from_house'] = true;
+			}
 			$now            = current_time( 'mysql', true );
 			$wpdb->update(
 				$wpdb->prefix . 'nimble_ltc_quotes',
@@ -444,15 +706,24 @@ final class QuoteRepository {
 		if ( $row === array() || $row['status'] !== 'draft' ) {
 			return;
 		}
-		$snap = $this->crypto->decryptArray( (string) $row['snapshot_cipher'] );
-		unset( $snap['issuer'] );
+		$snap      = $this->crypto->decryptArray( (string) $row['snapshot_cipher'] );
+		$husetsEget = ! empty( $snap['number_from_house'] );
+		unset( $snap['issuer'], $snap['number_from_house'] );
+		/*
+		 * Kun husets eget nummer gaar tilbage i koeen. Et nummer, nogen selv
+		 * har skrevet i feltet, bliver staaende - det er ikke afsendelsens at
+		 * rydde, og det skal staa der naar man proever igen.
+		 */
+		$felter  = array(
+			'snapshot_cipher' => $this->crypto->encryptArray( $snap ),
+			'updated_at'      => current_time( 'mysql', true ),
+		);
+		if ( $husetsEget ) {
+			$felter['quote_number'] = null;
+		}
 		$wpdb->update(
 			$wpdb->prefix . 'nimble_ltc_quotes',
-			array(
-				'quote_number'    => null,
-				'snapshot_cipher' => $this->crypto->encryptArray( $snap ),
-				'updated_at'      => current_time( 'mysql', true ),
-			),
+			$felter,
 			array( 'id' => (int) $row['id'] )
 		);
 	}
@@ -667,9 +938,15 @@ final class QuoteRepository {
 			'total'    => $s + $v,
 		); }
 	private function validateFinal( array $s, int $total ): void {
-		if ( trim( (string) ( $s['title'] ?? '' ) ) === '' ) {
-			throw new RuntimeException( 'The title is required.' );
-		}
+		/*
+		 * Titlen er ikke krævet.
+		 *
+		 * Den var det både i feltet og her, og det holdt et tilbud tilbage,
+		 * der ikke manglede andet: når tilbuddet ER de vedhæftede filer, står
+		 * sagen i filen, og titlen er en gentagelse af noget, kunden allerede
+		 * kan læse. Tilbudsnummeret er det, der identificerer tilbuddet -
+		 * i listen, i emnefeltet og over for kunden - og det er der altid.
+		 */
 		/*
 		 * Et tilbud, der ER de vedhæftede filer, har ingen linjer.
 		 *
@@ -689,6 +966,40 @@ final class QuoteRepository {
 		} if ( $this->settings->missingForSending() !== array() ) {
 			throw new RuntimeException( 'Company settings are not ready for delivery.' );
 		} }
+	/**
+	 * Tilbudsnummeret, naar nogen selv skriver det.
+	 *
+	 * Nummeret blev altid tildelt af huset ved afsendelsen, og det duer, saa
+	 * laenge tilbuddet foedes her. Det goer det ikke altid: et tilbud kan
+	 * vaere skrevet og nummereret et andet sted, og saa skal det staa med
+	 * sit eget nummer - ogsaa i mailens emnefelt, som henter {quote_number}.
+	 *
+	 * Tomt felt betyder stadig "lad huset om det": nummeret tildeles saa ved
+	 * afsendelsen som hidtil. Kolonnen er unik, saa en dublet ville ellers
+	 * fejle nede i databasen med en besked, ingen kan bruge til noget.
+	 */
+	private function manualNumber( string $raw, int $ownId = 0 ): ?string {
+		global $wpdb;
+		$number = trim( sanitize_text_field( $raw ) );
+		if ( $number === '' ) {
+			return null;
+		}
+		if ( strlen( $number ) > 60 ) {
+			throw new RuntimeException( 'The quote number may not exceed 60 characters.' );
+		}
+		$taken = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM {$wpdb->prefix}nimble_ltc_quotes WHERE quote_number = %s AND id <> %d",
+				$number,
+				$ownId
+			)
+		);
+		if ( $taken > 0 ) {
+			throw new RuntimeException( 'That quote number is already used by another quote.' );
+		}
+		return $number;
+	}
+
 	private function nextNumber(): string {
 		global $wpdb;
 		$year   = gmdate( 'Y' );

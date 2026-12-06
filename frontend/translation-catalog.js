@@ -210,6 +210,7 @@ wp.i18n.__("High", "nimble-lead-to-cash");
 wp.i18n.__("How was your experience with us?", "nimble-lead-to-cash");
 wp.i18n.__("In progress", "nimble-lead-to-cash");
 wp.i18n.__("Insights", "nimble-lead-to-cash");
+wp.i18n.__("incl. VAT", "nimble-lead-to-cash");
 wp.i18n.__("Inspection", "nimble-lead-to-cash");
 wp.i18n.__("Inspection scheduled", "nimble-lead-to-cash");
 wp.i18n.__("Install app", "nimble-lead-to-cash");
@@ -313,6 +314,7 @@ wp.i18n.__(
 );
 wp.i18n.__("No data in this period.", "nimble-lead-to-cash");
 wp.i18n.__("No documents.", "nimble-lead-to-cash");
+wp.i18n.__("Upload document", "nimble-lead-to-cash");
 wp.i18n.__("Uploading document…", "nimble-lead-to-cash");
 wp.i18n.__("Document uploaded.", "nimble-lead-to-cash");
 wp.i18n.__("The document could not be uploaded.", "nimble-lead-to-cash");

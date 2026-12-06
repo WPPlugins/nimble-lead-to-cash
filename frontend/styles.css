@@ -95,7 +95,7 @@ form{display:grid;gap:1rem}
 .attention-list{display:grid;gap:10px;margin-top:16px}.attention-item{display:grid;grid-template-columns:42px 1fr;align-items:center;gap:12px;padding:13px;border:1px solid var(--border);border-radius:12px;background:#fbfcfd}.attention-number{width:42px;height:42px;display:grid;place-items:center;border-radius:11px;background:#eef2f7;font-weight:850}.attention-item.is-danger .attention-number{background:#fff0ef;color:var(--danger)}.attention-item.is-warning .attention-number{background:#fff5e7;color:var(--warning)}.attention-item strong,.attention-item span{display:block}.attention-item span{color:var(--muted);font-size:.76rem;margin-top:3px}
 
 /* Lists and tables */
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}.stat{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px}.stat strong{display:block;font-size:1.7rem;margin-top:4px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}.stat{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px}.stat strong{display:block;font-size:1.7rem;margin-top:4px}
 table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:14px 16px;border-bottom:1px solid var(--border);vertical-align:top}th{color:var(--muted);font-size:.78rem;text-transform:uppercase;letter-spacing:.04em}.table-card{overflow-x:auto}.table-card table{min-width:760px}.dashboard-table table{min-width:520px}.lead-row,.invoice-row{cursor:pointer}.lead-row:hover,.lead-row:focus,.invoice-row:hover,.invoice-row:focus{background:#fafbfc;outline:none}.badge{display:inline-block;border-radius:999px;padding:.3rem .6rem;background:#eef1f5;font-size:.78rem;font-weight:750;white-space:nowrap}.empty{padding:32px;text-align:center;color:var(--muted)}
 
 /* Placeholder pages */
@@ -1639,6 +1639,50 @@ html[data-ltc-theme="dark"] .notification-dismiss{background:none;box-shadow:non
 .duplicate-customer-dialog .dialog-body{display:grid;gap:10px}
 .duplicate-customer-dialog #duplicate-customer-message{margin:0;font-weight:700}
 .duplicate-customer-dialog footer{flex-wrap:wrap;gap:10px}
+
+/* Upload-knappen paa tilbuddet. Den var en lille kantet "Upload" ved siden af
+   overskriften, og den kunne overses - paa et tilbud, der ER de vedhaeftede
+   filer, er det den vigtigste knap i dialogen. Nu er den husets egen blaa
+   knap med hele ordet paa.
+
+   Ingen pil foran. Den stod her som CSS-escapen for et opadpegende tegn og
+   blev laest som et styretegn paa vejen ned i filen, saa der stod en tofu og
+   to cifre foran teksten. Et ikon, der kan gaa galt i oversaettelsen, goer
+   ikke knappen mere tydelig. */
+.quote-upload {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  white-space: nowrap;
+}
+
+/* En label er selv et gitter med to raekker - overskrift og felt - og den
+   straekker sig over hele gitterraekkens hoejde. Kundefeltet har to
+   kontroller under hinanden og saetter raekken hoej, og saa blev titlen ved
+   siden af traukket ned fra sin egen overskrift og gjort hoejere end alle de
+   andre felter. Felterne begynder foroven, hver for sig. */
+#quote-form .grid > label {
+  align-content: start;
+}
+
+/* Afstand mellem blokkene i tilbudsdialogen.
+   Felterne staar i flere gitre efter hinanden - og "Ansvarlig" staar alene i
+   sit eget, fordi resten af det gitter kun hoerer til tilbud med dokument.
+   To gitre efter hinanden har ingen afstand: maalt stod det ene og sluttede
+   praecis der, hvor det naeste begyndte, saa overskriften "Ansvarlig" sad
+   klemt op ad feltet ovenover. Det samme gjaldt "Besked til kunden" og
+   dokumentafsnittet.
+   Reglen gaelder blokkene, ikke de enkelte felter, saa et nyt afsnit i
+   dialogen har afstanden med fra starten. Skjulte blokke fylder ingenting og
+   laegger derfor ingen afstand ind. */
+#quote-form .invoice-dialog-body > * + * {
+  margin-top: 20px;
+}
+/* Typevaelgeren havde sin egen afstand nedenunder. Den ville laegge sig oven
+   i den nye og give dobbelt luft netop der. */
+#quote-form .quote-kind {
+  margin-bottom: 0;
+}
 
 /* Terms of trade: upload button, current file name and the remove link on one
    row, wrapping on a narrow screen rather than pushing the card wide. */

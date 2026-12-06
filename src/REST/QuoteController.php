@@ -58,6 +58,23 @@ final class QuoteController {
 				)
 			);
 		}
+		/*
+		 * Afgoerelsesdatoen rettes for sig.
+		 *
+		 * Den hoerer ikke under PATCH, for den vej er lukket for alt andet end
+		 * kladder, og et afgjort tilbud er netop ikke en kladde. Og den hoerer
+		 * ikke under transition, for status skifter ikke: det er den samme
+		 * afgoerelse, der faar sin rigtige dato.
+		 */
+		register_rest_route(
+			'nimble-ltc/v1',
+			'/quotes/(?P<id>[a-f0-9-]{36})/decided-at',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( $this, 'decidedAt' ),
+				'permission_callback' => array( $this, 'canWrite' ),
+			)
+		);
 		register_rest_route(
 			'nimble-ltc/v1',
 			'/quotes/documents/temporary',
@@ -130,6 +147,9 @@ final class QuoteController {
 	public function transition( WP_REST_Request $r ): WP_REST_Response|WP_Error {
 		$p = (array) $r->get_json_params();
 		return $this->run( fn()=>$this->quotes->transition( (string) $r['id'], sanitize_key( (string) ( $p['status'] ?? '' ) ), (int) $this->sessions->currentUser()?->ID ) );}
+	public function decidedAt( WP_REST_Request $r ): WP_REST_Response|WP_Error {
+		$p = (array) $r->get_json_params();
+		return $this->run( fn()=>$this->quotes->setDecidedAt( (string) $r['id'], (string) ( $p['decided_at'] ?? '' ), (int) $this->sessions->currentUser()?->ID ) );}
 	public function duplicate( WP_REST_Request $r ): WP_REST_Response|WP_Error {
 		return $this->run( fn()=>$this->quotes->duplicate( (string) $r['id'], (int) $this->sessions->currentUser()?->ID, false ), 201 );}
 	public function revision( WP_REST_Request $r ): WP_REST_Response|WP_Error {
@@ -158,7 +178,7 @@ final class QuoteController {
 			$v = $fn();
 			return $v === array() ? new WP_Error( 'not_found', 'The quote was not found.', array( 'status' => 404 ) ) : new WP_REST_Response( $v, $status );
 		} catch ( Throwable $e ) {
-			$safe = array( 'The customer was not found.', 'The selected enquiry does not belong to this customer.', 'The quote draft could not be updated.', 'Only quote drafts can be edited.', 'Documents can only be changed on a draft.', 'The quote status cannot be changed that way.', 'The quote status could not be updated.', 'The quote cannot be sent in this status.', 'The title is required.', 'The quote must have at least one line and a positive total.', 'The customer name is required.', 'Company settings are not ready for delivery.', 'The recipient email address is invalid.', 'The email subject and message are required.', 'The email could not be handed to the WordPress mail system.', 'The document may not exceed 10 MB.', 'The file type is not allowed.', 'The file type and extension do not match.', 'The upload was not received correctly.', 'The temporary upload could not be found.', 'The temporary upload could not be attached.', 'The temporary upload could not be registered.', 'A quote line is invalid.', 'The date is invalid.' );
+			$safe = array( 'The customer was not found.', 'The selected enquiry does not belong to this customer.', 'The quote draft could not be updated.', 'Only quote drafts can be edited.', 'Documents can only be changed on a draft.', 'The quote status cannot be changed that way.', 'The quote status could not be updated.', 'The quote cannot be sent in this status.', 'The quote number may not exceed 60 characters.', 'That quote number is already used by another quote.', 'The quote must have at least one line and a positive total.', 'The customer name is required.', 'Company settings are not ready for delivery.', 'The recipient email address is invalid.', 'The email subject and message are required.', 'The email could not be handed to the WordPress mail system.', 'The document may not exceed 10 MB.', 'The file type is not allowed.', 'The file type and extension do not match.', 'The upload was not received correctly.', 'The temporary upload could not be found.', 'The temporary upload could not be attached.', 'The temporary upload could not be registered.', 'A quote line is invalid.', 'The date is invalid.' );
 			return new WP_Error( 'nimble_ltc_quote_error', in_array( $e->getMessage(), $safe, true ) ? $e->getMessage() : 'The action could not be completed.', array( 'status' => 409 ) );}}
 	public function canRead(): bool|WP_Error {
 		$u = $this->sessions->currentUser();

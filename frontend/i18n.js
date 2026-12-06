@@ -1016,6 +1016,7 @@
     unread: "ulæst",
     "unread plural": "ulæste",
     "Valid until": "Gyldig til",
+    "incl. VAT": "inkl. moms",
     Value: "Værdi",
     VAT: "Moms",
     "View all": "Se alle",

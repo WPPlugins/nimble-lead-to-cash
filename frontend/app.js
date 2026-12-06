@@ -1465,13 +1465,15 @@ async function loadCompleted() {
   }
 }
 function renderCompleted() {
-  const search = ($("#completed-search")?.value || "").trim().toLowerCase();
+  const search = ($("#completed-search")?.value || "").trim();
   const from = $("#completed-from")?.value || "";
   const to = $("#completed-to")?.value || "";
+  if (search) sikrKundeopslag(renderCompleted);
   const visible = completedItems.filter((item) => {
     const day = String(item.completed_at || "").slice(0, 10);
-    const haystack = `${item.number || ""} ${item.title || ""} ${item.customer_name || ""}`.toLowerCase();
-    return (!search || haystack.includes(search)) && (!from || day >= from) && (!to || day <= to);
+    if ((from && day < from) || (to && day > to)) return false;
+    const kunde = kundeKontakt(item.customer_id, item.customer_name);
+    return soegTraef(search, [item.number, item.title, item.customer_name, ...kunde.tekst], kunde.numre);
   });
   const linkedInvoices = completedItems.reduce((sum, item) => sum + Number(item.invoice_count || 0), 0);
   const jobsWithInvoices = completedItems.filter((item) => Number(item.invoice_count || 0) > 0).length;
@@ -3027,17 +3029,159 @@ const GLOBAL_SEARCH_SECTIONS = [
 const GLOBAL_SEARCH_RESULT_LIMIT = 8;
 let globalSearchDataLoaded = false;
 
-function globalSearchHaystack(parts) {
-  return parts.filter(Boolean).join(" ").toLowerCase();
+/*
+ * Et telefonnummer laeses op med mellemrum og skrives ned uden - eller
+ * omvendt. Sammenlignede vi tegn for tegn, fandt "11 22 33 44" ikke
+ * "11223344", og de tre kunder, der selv har mellemrum eller landekode i
+ * nummeret, kunne slet ikke findes paa deres bare cifre.
+ *
+ * Landekoden hoerer med til det samme nummer: +45 11 22 33 44 og 11223344
+ * er én kunde, saa de to foerste cifre skraelles af et dansk ti-cifret
+ * nummer. Resten af verden har numre af andre laengder og roeres ikke.
+ */
+function kunCifre(vaerdi) {
+  const cifre = String(vaerdi || "").replace(/[^0-9]/g, "");
+  return cifre.length === 10 && cifre.startsWith("45") ? cifre.slice(2) : cifre;
+}
+
+/*
+ * Mindst fire cifre, foer vi overhovedet proever. Ellers ville en soegning
+ * paa "22" traekke hver eneste kunde med et toetal i nummeret med op, og
+ * listen ville sige mere om tilfaeldigheder end om noget, man ledte efter.
+ */
+function telefonTraef(needleCifre, ...numre) {
+  if (!needleCifre) return false;
+  return numre.some((nummer) => {
+    const cifre = kunCifre(nummer);
+    return cifre !== "" && cifre.includes(needleCifre);
+  });
+}
+
+/*
+ * Mindst fire cifre, foer der soeges paa tal. Ellers ville "22" traekke hver
+ * eneste kunde med et toetal i nummeret med op, og listen ville sige mere om
+ * tilfaeldigheder end om noget, man ledte efter.
+ */
+function cifernaal(soegetekst) {
+  const cifre = kunCifre(soegetekst);
+  return cifre.length >= 4 ? cifre : "";
+}
+
+/*
+ * Det samme ord, skrevet som folk skriver det.
+ *
+ * "Soeren", "Søren" og "Soren" er den samme mand, og "Rene" er "René". Begge
+ * former laves af baade det, der staar i kartoteket, og det der tastes, og et
+ * traef i én af dem er et traef. Det koster fire sammenligninger pr. ord og
+ * sparer den, der soeger, for at huske hvordan navnet blev stavet den dag.
+ */
+function soegFormer(vaerdi) {
+  const grund = String(vaerdi ?? "").toLowerCase();
+  /* aa/oe/ae foerst. NFD skraeller ellers ringen af aa og goer den til et
+     bart a, laenge foer vi naar at spoerge, om den skulle have vaeret aa -
+     og saa fandt "oestergaard" ikke "Østergård". */
+  return [
+    grund.replace(/æ/g, "ae").replace(/ø/g, "oe").replace(/å/g, "aa"),
+    grund.replace(/æ/g, "a").replace(/ø/g, "o").replace(/å/g, "a"),
+  ].map((tekst) =>
+    tekst
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/\s+/g, " ")
+      .trim(),
+  );
+}
+
+/*
+ * Soegereglen, som hvert eneste soegefelt bruger.
+ *
+ * Felterne havde hver sin regel foer, skrevet paa hvert sit tidspunkt, og de
+ * kunne noget forskelligt: ét fandt et telefonnummer, et andet gjorde ikke,
+ * og et tredje kraevede at ordene stod i samme raekkefoelge som i rubrikken.
+ * Det er ikke til at gennemskue udefra - man kan ikke se paa et soegefelt,
+ * hvad det kan - saa reglen staar ét sted og gaelder dem alle.
+ *
+ * Tre ting:
+ *  - Ordene maa staa i vilkaarlig raekkefoelge. "milling frank" finder det
+ *    samme som "frank milling", og hvert ord skal passe et sted.
+ *  - Hele teksten proeves foerst som ét telefonnummer, saa "25 11 65 04"
+ *    ikke bliver til fire ord, der hver for sig er for korte til at taelle.
+ *  - Et ord med fire cifre eller mere proeves ogsaa mod numrene, saa man kan
+ *    skrive navn og nummer i samme soegning.
+ */
+function soegTraef(soegetekst, felter, numre = []) {
+  const raa = String(soegetekst ?? "").trim();
+  if (raa === "") return true;
+  /*
+   * Hele teksten som ét nummer, saa "11 22 33 44" ikke bliver til fire ord,
+   * der hver for sig er for korte til at taelle. Kun naar der ikke staar
+   * bogstaver i: ellers blev "jensen 3344" fundet paa nummeret alene, og
+   * navnet, man skrev for at indsnaevre, betoed ingenting.
+   */
+  if (/^[0-9+\-() .]+$/.test(raa) && telefonTraef(cifernaal(raa), ...numre)) return true;
+  const hoestak = soegFormer(felter.filter(Boolean).join(" "));
+  return raa
+    .split(/\s+/)
+    .filter(Boolean)
+    .every(
+      (ord) =>
+        soegFormer(ord).some((form) => form !== "" && hoestak.some((h) => h.includes(form))) ||
+        telefonTraef(cifernaal(ord), ...numre),
+    );
+}
+
+/*
+ * Kundens kontaktoplysninger til en liste, der kun kender kunden ved id
+ * eller navn.
+ *
+ * En opgave, et tilbud og en afsluttet sag baerer kundens navn, ikke
+ * nummeret. Uden opslaget her kunne man finde kunden paa telefonnummeret paa
+ * Kunder og ikke paa Opgaver, og et soegefelt, der kan noget andet end
+ * naboen, er der ingen der kan regne ud.
+ */
+function kundeKontakt(kundeId, kundeNavn) {
+  const kunde =
+    (kundeId && customers.find((k) => k.public_id === kundeId)) ||
+    (kundeNavn && customers.find((k) => String(k.name || "") === String(kundeNavn))) ||
+    null;
+  if (!kunde) return { tekst: [], numre: [] };
+  return {
+    tekst: [kunde.name, kunde.company_name, kunde.email, kunde.work_address],
+    numre: [kunde.phone, kunde.Phone],
+  };
+}
+
+/*
+ * Kartoteket hentes, hvis det ikke er hentet.
+ *
+ * Man kan gaa direkte til Opgaver uden at have aabnet Kunder, og saa er
+ * kundelisten tom og opslaget ovenfor finder ingenting. Det hentes én gang,
+ * og listen tegnes igen, naar det er inde. Proeves kun én gang, saa en konto
+ * uden kunder ikke henter forgaeves ved hvert tastetryk.
+ */
+let kundeopslagProevet = false;
+function sikrKundeopslag(gentegn) {
+  if (kundeopslagProevet || customers.length) return;
+  kundeopslagProevet = true;
+  loadCustomers()
+    .then(() => gentegn())
+    .catch(() => {});
 }
 
 function collectGlobalSearchResults(query) {
-  const needle = String(query || "").trim().toLowerCase();
+  const needle = String(query || "").trim();
   const byType = { leads: [], quotes: [], customers: [], jobs: [], invoices: [], completed: [] };
   if (!needle) return byType;
 
   leads.forEach((lead) => {
-    if (!globalSearchHaystack([lead.subject, lead.contact?.name, lead.contact?.email, lead.contact?.phone, lead.contact?.work_address]).includes(needle)) return;
+    if (
+      !soegTraef(
+        needle,
+        [lead.subject, lead.contact?.name, lead.contact?.email, lead.contact?.phone, lead.contact?.work_address, labelForStatus(lead.status)],
+        [lead.contact?.phone, lead.contact?.Phone],
+      )
+    )
+      return;
     byType.leads.push({
       id: lead.public_id,
       title: lead.subject || localeText("Untitled enquiry", "Unavngivet henvendelse"),
@@ -3046,7 +3190,8 @@ function collectGlobalSearchResults(query) {
   });
 
   quotes.forEach((quote) => {
-    if (!globalSearchHaystack([quote.quote_number, quote.title, quote.customer?.name]).includes(needle)) return;
+    const kunde = kundeKontakt(quote.customer_id, quote.customer?.name);
+    if (!soegTraef(needle, [quote.quote_number, quote.title, quote.customer?.name, ...kunde.tekst], kunde.numre)) return;
     byType.quotes.push({
       id: quote.public_id,
       title: quote.quote_number || quote.title || localeText("Untitled quote", "Unavngivet tilbud"),
@@ -3055,7 +3200,14 @@ function collectGlobalSearchResults(query) {
   });
 
   customers.forEach((customer) => {
-    if (!globalSearchHaystack([customer.name, customer.company_name, customer.contact_person, customer.cvr, customer.email, customer.phone, customer.work_address, customer.billing_address]).includes(needle)) return;
+    if (
+      !soegTraef(
+        needle,
+        [customer.name, customer.company_name, customer.contact_person, customer.cvr, customer.email, customer.phone, customer.work_address, customer.billing_address],
+        [customer.phone, customer.Phone],
+      )
+    )
+      return;
     byType.customers.push({
       id: customer.public_id,
       title: customer.name || localeText("Unnamed customer", "Unavngiven kunde"),
@@ -3064,7 +3216,8 @@ function collectGlobalSearchResults(query) {
   });
 
   jobs.forEach((job) => {
-    if (!globalSearchHaystack([job.job_number, job.title, job.customer_name]).includes(needle)) return;
+    const kunde = kundeKontakt(job.customer_id, job.customer_name);
+    if (!soegTraef(needle, [job.job_number, job.title, job.customer_name, job.address, ...kunde.tekst], kunde.numre)) return;
     byType.jobs.push({
       id: job.public_id,
       title: job.title || job.job_number || localeText("Untitled job", "Unavngiven opgave"),
@@ -3073,7 +3226,8 @@ function collectGlobalSearchResults(query) {
   });
 
   invoices.forEach((invoice) => {
-    if (!globalSearchHaystack([invoice.invoice_number, invoice.customer?.name]).includes(needle)) return;
+    const kunde = kundeKontakt(invoice.customer_id, invoice.customer?.name);
+    if (!soegTraef(needle, [invoice.invoice_number, invoice.customer?.name, ...kunde.tekst], kunde.numre)) return;
     byType.invoices.push({
       id: invoice.public_id,
       title: invoice.invoice_number || localeText("Draft invoice", "Fakturakladde"),
@@ -3082,7 +3236,8 @@ function collectGlobalSearchResults(query) {
   });
 
   completedItems.forEach((item) => {
-    if (!globalSearchHaystack([item.number, item.title, item.customer_name]).includes(needle)) return;
+    const kunde = kundeKontakt(item.customer_id, item.customer_name);
+    if (!soegTraef(needle, [item.number, item.title, item.customer_name, ...kunde.tekst], kunde.numre)) return;
     byType.completed.push({
       id: item.public_id,
       title: item.title || item.number || localeText("Completed job", "Afsluttet opgave"),
@@ -3186,24 +3341,46 @@ const jobPriority = {
   high: "High",
   urgent: "Urgent",
 };
+/*
+ * En lukket opgave er ikke arbejde, der ligger foran dig.
+ *
+ * Samme skel som henvendelsernes "Aktive": det er statussen, der afgoer om
+ * sagen er ude af verden, ikke om nogen har arkiveret den.
+ */
+const LUKKEDE_OPGAVESTATUSSER = ["completed", "cancelled"];
+
 function filteredJobs() {
-  const q = ($("#job-search")?.value || "").toLowerCase(),
-    status = $("#job-status-filter")?.value || "all",
+  const q = ($("#job-search")?.value || "").trim(),
+    status = $("#job-status-filter")?.value || "active",
     user = $("#job-user-filter")?.value || "all";
   /*
    * "All" means all.
    *
    * It used to exclude completed jobs, so the list contradicted its own filter
    * and the only way to see a finished job was the separate Completed view.
-   * The default selection is Planned, which is the list you act on; All is
-   * there for when you want the whole picture.
+   * All is there for when you want the whole picture.
+   *
+   * Standarden er Aktive, ikke Planlagt. Med Planlagt forsvandt opgaven i det
+   * sekund, man satte den i gang: JOB-00046 blev gemt som "I gang" og var
+   * derefter vaek fra listen, selv om den var det stykke arbejde, der faktisk
+   * var i gang. Filtret sagde det ikke, for man laeser ikke en rullemenu, man
+   * ikke selv har roert. Aktive er de tre aabne statusser under ét, saa en
+   * opgave foerst forlader listen, naar den er afsluttet eller annulleret.
    */
-  return jobs.filter(
-    (j) =>
-      (status === "all" || j.status === status) &&
-      (user === "all" || (j.responsible_user_ids || [j.assigned_user_id]).map(String).includes(user)) &&
-      `${j.job_number} ${j.customer_name} ${j.title}`.toLowerCase().includes(q),
-  );
+  if (q) sikrKundeopslag(renderJobs);
+  return jobs.filter((j) => {
+    if (
+      status !== "all" &&
+      (status === "active"
+        ? LUKKEDE_OPGAVESTATUSSER.includes(String(j.status || ""))
+        : j.status !== status)
+    )
+      return false;
+    if (user !== "all" && !(j.responsible_user_ids || [j.assigned_user_id]).map(String).includes(user))
+      return false;
+    const kunde = kundeKontakt(j.customer_id, j.customer_name);
+    return soegTraef(q, [j.job_number, j.customer_name, j.title, j.address, ...kunde.tekst], kunde.numre);
+  });
 }
 
 /**
@@ -3429,6 +3606,42 @@ async function openJob(job = null, presetCustomerId = "") {
   }
   const selectedCustomerId = job?.customer_id || presetCustomerId;
   if (selectedCustomerId) f.elements.customer_id.value = selectedCustomerId;
+
+  /*
+   * Arbejdsadressen foelger med fra kundekortet.
+   *
+   * Adressen staar allerede paa kunden - den er paakraevet dér - og den var
+   * alligevel noget, man skulle over paa Kunder for at hente og taste ind i
+   * haanden. Det kostede en adresse uden linjeskift ("Vejnavn 124000
+   * Holbaek") og en opgave uden adresse, hver gang nogen glemte turen.
+   *
+   * Den arves kun, naar feltet er tomt, eller naar det staar med praecis den
+   * adresse, vi selv satte ind. Har man skrevet sin egen - et andet sted paa
+   * matriklen, en genbo - bliver den staaende, ogsaa hvis kunden skiftes.
+   */
+  const arvetAdresse = (customerId) => {
+    const kunde = customers.find((c) => c.public_id === customerId);
+    /* Feltet er én linje. Kundens adresse har linjeskift mellem vej og by, og
+       de ville ellers blive klistret sammen til "Vejnavn 124000". */
+    return String(kunde?.work_address || "")
+      .split(/[\r\n]+/)
+      .map((linje) => linje.trim())
+      /* En vej, der selv ender paa komma, skal ikke have et til. */
+      .map((linje) => (linje.endsWith(",") ? linje.slice(0, -1).trim() : linje))
+      .filter(Boolean)
+      .join(", ");
+  };
+  let arvetSat = "";
+  const saetArvetAdresse = () => {
+    const felt = f.elements.work_address;
+    if (!felt) return;
+    const egen = felt.value.trim();
+    if (egen && egen !== arvetSat) return;
+    const adresse = arvetAdresse(f.elements.customer_id.value);
+    felt.value = adresse;
+    arvetSat = adresse;
+  };
+  saetArvetAdresse();
   f.elements.due_at.value = inputDateTime(job?.due_at || "");
   refreshDateClearButtons();
 
@@ -3473,6 +3686,7 @@ async function openJob(job = null, presetCustomerId = "") {
   };
   f.elements.customer_id.onchange = () => {
     refreshRelations();
+    saetArvetAdresse();
     updateCreateInvoiceState();
   };
   f.elements.title.oninput = updateCreateInvoiceState;
@@ -3814,16 +4028,37 @@ async function loadQuotes() {
 }
 
 function filteredQuotes() {
-  const search = String($("#quote-search")?.value || "").toLowerCase();
+  const search = String($("#quote-search")?.value || "").trim();
   const filter = $("#quote-status-filter")?.value || "all";
-  return quotes.filter(
-    (q) =>
-      (filter === "all" || q.status === filter) &&
-      [q.quote_number, q.title, q.customer?.name]
-        .join(" ")
-        .toLowerCase()
-        .includes(search),
-  );
+  if (search) sikrKundeopslag(renderQuotes);
+  return quotes.filter((q) => {
+    if (filter !== "all" && q.status !== filter) return false;
+    const kunde = kundeKontakt(q.customer_id, q.customer?.name);
+    return soegTraef(search, [q.quote_number, q.title, q.customer?.name, ...kunde.tekst], kunde.numre);
+  });
+}
+
+/**
+ * Belobet i tilbudslisten: det uden moms stort, det med moms smaat.
+ *
+ * Ekskl. moms er det tal, forretningen bliver gjort op i - summen under
+ * tabellen og rapporten regner begge i det - saa det er det, der skal kunne
+ * laeses paa en telefon uden at zoome. Men kunden faar en pris med moms, og
+ * det er den, han ringer om, saa den skal staa der ogsaa.
+ *
+ * Den lille linje kommer kun, naar der er forskel. Et tilbud uden moms, og
+ * et gammelt tilbud der blev skrevet, for subtotalen blev gemt, ville ellers
+ * faa det samme tal to gange - og i det sidste tilfaelde med "inkl. moms"
+ * under et belob, ingen ved om er med eller uden.
+ */
+function quoteTotalCell(q) {
+  const udenMoms = q.subtotal_minor ?? q.total_minor;
+  const medMoms = Number(q.total_minor ?? 0);
+  const visMedMoms = q.subtotal_minor != null && medMoms !== Number(q.subtotal_minor);
+  const lille = visMedMoms
+    ? `<br><span class="muted small">${escapeHtml(formatMoney(medMoms))} ${escapeHtml(localeText("incl. VAT", "inkl. moms"))}</span>`
+    : "";
+  return `<td class="num">${escapeHtml(formatMoney(udenMoms))}${lille}</td>`;
 }
 
 function renderQuotes() {
@@ -3832,7 +4067,7 @@ function renderQuotes() {
   $("#quote-rows").innerHTML = visible
     .map(
       (q) =>
-        `<tr data-quote-id="${escapeHtml(q.public_id)}"><td><strong>${escapeHtml(q.quote_number || "Draft")}</strong><br><span class="muted small">${escapeHtml(q.title || "Untitled")}</span></td><td>${escapeHtml(q.customer?.name || "")}</td><td><span class="status status-${escapeHtml(q.status)}">${escapeHtml(labelForQuoteStatus(q.status))}</span></td><td>${escapeHtml(formatDateTime(q.created_at))}</td><td>${escapeHtml(q.valid_until || "—")}</td><td>${escapeHtml(q.responsible || "—")}</td><td class="num">${escapeHtml(formatMoney(q.total_minor))}</td></tr>`,
+        `<tr data-quote-id="${escapeHtml(q.public_id)}"><td><strong>${escapeHtml(q.quote_number || "Draft")}</strong><br><span class="muted small">${escapeHtml(q.title || "Untitled")}</span></td><td>${escapeHtml(q.customer?.name || "")}</td><td><span class="status status-${escapeHtml(q.status)}">${escapeHtml(labelForQuoteStatus(q.status))}</span></td><td>${escapeHtml(formatDateTime(q.created_at))}</td><td>${escapeHtml(q.valid_until || "—")}</td><td>${escapeHtml(q.responsible || "—")}</td>${quoteTotalCell(q)}</tr>`,
     )
     .join("");
   $("#quote-empty").hidden = visible.length > 0;
@@ -3843,7 +4078,7 @@ function renderQuotes() {
     ]),
   );
   $("#quote-stats").innerHTML =
-    `<div><strong>${counts.draft}</strong><span>Drafts</span></div><div><strong>${counts.sent}</strong><span>Sent</span></div><div><strong>${counts.won}</strong><span>Won</span></div><div><strong>${formatMoney(quotes.reduce((n, quote) => n + Number(quote.subtotal_minor || 0), 0))}</strong><span>${escapeHtml(localeText("Total value (excl. VAT)", "Samlet værdi (ekskl. moms)"))}</span></div>`;
+    `<div class="stat"><span class="muted">Drafts</span><strong>${counts.draft}</strong></div><div class="stat"><span class="muted">Sent</span><strong>${counts.sent}</strong></div><div class="stat"><span class="muted">Won</span><strong>${counts.won}</strong></div><div class="stat"><span class="muted">${escapeHtml(localeText("Total value (excl. VAT)", "Samlet værdi (ekskl. moms)"))}</span><strong>${formatMoney(quotes.reduce((n, quote) => n + Number(quote.subtotal_minor || 0), 0))}</strong></div>`;
   $("#quote-rows")
     .querySelectorAll("tr")
     .forEach((tr) =>
@@ -5342,7 +5577,14 @@ function renderStats(serverStats = {}, expectedTotal = leads.length) {
       fallbackCounts[status] += 1;
   });
   const serverTotal = Object.entries(serverStats)
-    .filter(([key]) => key !== "open_total_minor")
+    /*
+     * Beloeb taelles ikke med i totalen.
+     *
+     * Summen her er en kontrol: giver serverens taellere det samme antal
+     * som listen, daekker de alle henvendelser og kan bruges. Et beloeb i
+     * den sum ville goere dem uenige hver eneste gang.
+     */
+    .filter(([key]) => !key.endsWith("_minor"))
     .reduce((sum, [, value]) => sum + (Number(value) || 0), 0);
   const useServerStats = serverTotal === expectedTotal;
   const count = (status) =>
@@ -5374,10 +5616,57 @@ function renderStats(serverStats = {}, expectedTotal = leads.length) {
       },
     };
   };
+  /*
+   * Hvad de sendte tilbud er anslaaet til.
+   *
+   * Taelleren ved siden af siger hvor mange der er ude; den siger ikke om det
+   * er ti smaa eller ti store. Beloebet kommer fra serveren, der kan laegge
+   * alle sammen - ogsaa dem listen ikke naaede at hente - og ellers fra de
+   * indlaeste, praecis som taellerne. Raekkerne baerer hver sit beloeb, saa
+   * modalen selv kan sige fra, hvis de ikke giver tallet.
+   */
+  const tilbudsRaekker = leads
+    .filter((lead) => (normalizeStatus(lead.status) || "new") === "quote_sent")
+    .map((lead) => ({
+      ...leadStatRow(lead),
+      /*
+       * Et tomt estimat er ikke nul kroner.
+       *
+       * "0,00 kr." laeses som en sag, der ikke er noget vaerd. Det, der er
+       * sket, er at ingen har sat et tal: prisen blev givet som et spaend,
+       * eller den staar kun i brevet til kunden. Summen oeverst er uberoert
+       * - nul lagt til er stadig nul - men raekken siger nu hvad der mangler.
+       */
+      value:
+        Number(lead.estimated_value_minor || 0) > 0
+          ? formatMoney(Number(lead.estimated_value_minor || 0))
+          : localeText("Not set", "Ikke sat"),
+      minor: Number(lead.estimated_value_minor || 0),
+    }));
+  const tilbudsVaerdi = useServerStats
+    ? Number(serverStats.quote_sent_value_minor || 0)
+    : tilbudsRaekker.reduce((sum, row) => sum + row.minor, 0);
+  const vaerdiLabel = localeText("Estimated quote value", "Estimeret tilbudsv\u00e6rdi");
   renderStatCards("#stats", "leads", [
     kort("New", "new"),
     kort("Awaiting customer", "awaiting_customer"),
     kort("Quote sent", "quote_sent"),
+    {
+      label: vaerdiLabel,
+      value: formatMoney(tilbudsVaerdi),
+      detail: {
+        eyebrow: localeText("Enquiries", "Henvendelser"),
+        label: vaerdiLabel,
+        value: formatMoney(tilbudsVaerdi),
+        note: statRowsNote(kilde, tilbudsRaekker.length, tilbudsRaekker),
+        totalMinor: tilbudsVaerdi,
+        rows: tilbudsRaekker,
+        emptyText: localeText(
+          "No quote is out.",
+          "Der er ingen tilbud ude.",
+        ),
+      },
+    },
     kort("Won", "won"),
   ]);
 }
@@ -6047,9 +6336,7 @@ function filterTalFor(vaelgere, filtrer) {
 }
 
 function filteredLeads() {
-  const search = String($("#lead-search")?.value || "")
-    .trim()
-    .toLowerCase();
+  const search = String($("#lead-search")?.value || "").trim();
   const statusFilter = String($("#lead-status-filter")?.value || "active");
   const sourceFilter = String($("#lead-source-filter")?.value || "all");
   /*
@@ -6079,18 +6366,28 @@ function filteredLeads() {
       return false;
     if (!search) return true;
     const contact = lead.contact || {};
-    return [
-      contact.name,
-      contact.email,
-      contact.phone,
-      contact.work_address,
-      lead.subject,
-      lead.description,
-      labelForSource(lead.source),
-    ].some((value) =>
-      String(value || "")
-        .toLowerCase()
-        .includes(search),
+    /*
+     * Nummeret stod i raekken og kunne ikke findes. To ting spaerrede:
+     * sammenligningen var tegn for tegn, saa et nummer med mellemrum eller
+     * landekode aldrig matchede de bare cifre, man taster - og Pro soegte i
+     * Phone med stort P, som serveren ikke leverer, mens Free havde phone med
+     * lille. Begge stavemaader staar med nu, saa ingen af udgaverne afhaenger
+     * af hvilken serveren sender.
+     */
+    return soegTraef(
+      search,
+      [
+        contact.name,
+        contact.email,
+        contact.phone,
+        contact.Phone,
+        contact.work_address,
+        lead.subject,
+        lead.description,
+        labelForSource(lead.source),
+        labelForStatus(lead.status),
+      ],
+      [contact.phone, contact.Phone],
     );
   });
 }
@@ -6993,9 +7290,7 @@ function labelForEngagement(customer) {
 }
 
 function filteredCustomers() {
-  const search = String($("#customer-search")?.value || "")
-    .trim()
-    .toLowerCase();
+  const search = String($("#customer-search")?.value || "").trim();
   const statusFilter = String($("#customer-engagement-filter")?.value || "active");
 
   return customers.filter((customer) => {
@@ -7005,17 +7300,22 @@ function filteredCustomers() {
         : "active";
     if (statusFilter !== "all" && engagementStatus !== statusFilter) return false;
     if (!search) return true;
-
-    return [
-      customer.name,
-      customer.email,
-      customer.phone,
-      customer.work_address,
-      customer.billing_address,
-    ].some((value) =>
-      String(value || "")
-        .toLowerCase()
-        .includes(search),
+    /* Samme regel som alle de andre felter: ordene i vilkaarlig raekkefoelge,
+       og nummeret paa cifrene uanset hvordan det er skrevet. */
+    return soegTraef(
+      search,
+      [
+        customer.name,
+        customer.company_name,
+        customer.contact_person,
+        customer.cvr,
+        customer.email,
+        customer.phone,
+        customer.Phone,
+        customer.work_address,
+        customer.billing_address,
+      ],
+      [customer.phone, customer.Phone],
     );
   });
 }
@@ -8617,6 +8917,7 @@ function quotePayload(form) {
     customer_id: form.elements.customer_id.value,
     lead_id: form.elements.lead_id.value,
     title: form.elements.title.value,
+    quote_number: form.elements.quote_number?.value || "",
     quote_date: form.elements.quote_date.value,
     valid_until: form.elements.valid_until.value,
     ...readContactFields(form),
@@ -8837,6 +9138,7 @@ function fillQuote(q = null, presetCustomerId = "", presetLeadId = "") {
   if (!q) applyDefaultCountry(form);
   [
     "title",
+    "quote_number",
     "quote_date",
     "valid_until",
     "introduction",
@@ -9060,7 +9362,13 @@ async function openQuote(id = null, presetCustomerId = "", presetLeadId = "") {
   $("#quote-status").textContent = "Loading…";
   $("#quote-dialog").showModal();
   try {
-    if (presetCustomerId && customers.length === 0) await loadCustomers();
+    /*
+     * Kartoteket blev kun hentet, naar en kunde var valgt paa forhaand.
+     * Startede man et tilbud fra Tilbudssiden, stod vaelgeren derfor med
+     * henvendelseskontakterne alene, og en kunde uden aaben henvendelse var
+     * slet ikke med.
+     */
+    if (customers.length === 0) await loadCustomers();
     const needsTemplateDefaults = !id && !quoteTemplateDefaults;
     const [quote] = await Promise.all([
       id ? request(`/quotes/${id}`) : Promise.resolve(null),
@@ -13045,6 +13353,45 @@ document.addEventListener("click", (event) => {
 });
 
 neutraliseAddressFormSubmission();
+
+/*
+ * Telefonfeltet tager kun cifre.
+ *
+ * Nummeret blev skrevet ind, som det blev laest op: "11 22 33 44", "+45 60
+ * 21 31 65", "1122-3344". Tre af de 43 kunder staar saadan i dag, og de kan
+ * ikke findes paa deres bare cifre af noget, der sammenligner tekst - heller
+ * ikke af et andet system, der faar nummeret med ud.
+ *
+ * Det er renset her i feltet og ikke foerst ved gem, saa man kan se, hvad der
+ * bliver gemt, mens man skriver. Markoeren bliver, hvor den var: ellers
+ * hopper den til enden, hver gang man retter et ciffer midt i nummeret.
+ */
+function haandhaevTelefonCifre() {
+  document.querySelectorAll('input[name="phone"]').forEach((felt) => {
+    if (felt.dataset.kunCifre === "1") return;
+    felt.dataset.kunCifre = "1";
+    felt.setAttribute("inputmode", "tel");
+    /* Et foranstillet + er ikke tegnsaetning: serveren laeser det for at se,
+       om nummeret er udenlandsk, foer det sendes til SMS-porten. */
+    const saml = (tekst) =>
+      (tekst.startsWith("+") ? "+" : "") + tekst.replace(/[^0-9]/g, "");
+    felt.addEventListener("input", () => {
+      const rent = saml(felt.value);
+      if (rent === felt.value) return;
+      const foer = felt.selectionStart === null ? felt.value.length : felt.selectionStart;
+      const bagud = foer - saml(felt.value.slice(0, foer)).length;
+      felt.value = rent;
+      const pos = Math.max(0, foer - bagud);
+      try {
+        felt.setSelectionRange(pos, pos);
+      } catch (fejl) {
+        /* Ikke alle felttyper kan flytte markoeren. Teksten er renset, og det
+           er det vigtige. */
+      }
+    });
+  });
+}
+haandhaevTelefonCifre();
 initTermsDocument();
 clearAddressFieldsOnClose();
 initThemeToggle();

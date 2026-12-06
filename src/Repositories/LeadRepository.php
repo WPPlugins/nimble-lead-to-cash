@@ -97,6 +97,37 @@ final class LeadRepository {
 		return $synonyms[ $medium ] ?? $medium;
 	}
 
+	/**
+	 * Teksten, renset for det der ikke kan laeses - og kun det.
+	 *
+	 * `sanitize_text_field()` og `sanitize_textarea_field()` kalder
+	 * `wp_check_invalid_utf8()` UDEN strip-flaget, og den returnerer en TOM
+	 * streng, saa snart bare een byte i teksten ikke er gyldig UTF-8. Den
+	 * reparerer ikke; den kasserer alt. En henvendelse 5. december 2026 stod
+	 * derfor helt uden besked i appen, mens hele teksten laa hos afsenderen.
+	 *
+	 * Her saettes flaget, foer der saniteres. Et ulaeseligt tegn falder bort,
+	 * og saetningerne omkring det bliver staaende. Det er forskellen paa at
+	 * miste et tegn og at miste kundens aerinde.
+	 */
+	public static function keptText( string $raw ): string {
+		if ( ! function_exists( 'wp_check_invalid_utf8' ) ) {
+			return $raw;
+		}
+		$repaired = wp_check_invalid_utf8( $raw, true );
+		if ( $repaired === $raw ) {
+			return $raw;
+		}
+
+		/*
+		 * Kernen saetter U+FFFD ind, hvor en byte ikke kunne laeses. Det tegn
+		 * er ikke kundens; det er et spor af fejlen. Det fjernes, saa
+		 * saetningen staar som den var ment - men kun naar der faktisk er
+		 * repareret, saa et tegn nogen selv har skrevet, bliver staaende.
+		 */
+		return str_replace( "\u{FFFD}", '', $repaired );
+	}
+
 	public static function normalizeSource( mixed $raw ): string {
 		$source = sanitize_key( (string) ( $raw ?? '' ) );
 
@@ -390,9 +421,9 @@ final class LeadRepository {
 				'next_action_at'     => null,
 				'details_cipher'     => $this->crypto->encryptArray(
 					array(
-						'subject'               => sanitize_text_field( (string) ( $data['subject'] ?? 'New enquiry' ) ),
-						'description'           => sanitize_textarea_field( (string) ( $data['description'] ?? '' ) ),
-						'internal_note'         => sanitize_textarea_field( (string) ( $data['internal_note'] ?? '' ) ),
+						'subject'               => sanitize_text_field( self::keptText( (string) ( $data['subject'] ?? 'New enquiry' ) ) ),
+						'description'           => sanitize_textarea_field( self::keptText( (string) ( $data['description'] ?? '' ) ) ),
+						'internal_note'         => sanitize_textarea_field( self::keptText( (string) ( $data['internal_note'] ?? '' ) ) ),
 						'intent'                => sanitize_key( (string) ( $data['intent'] ?? '' ) ),
 						'source_page'           => esc_url_raw( (string) ( $data['source_page'] ?? '' ) ),
 						'form_name'             => sanitize_text_field( (string) ( $data['form_name'] ?? '' ) ),
@@ -511,8 +542,40 @@ final class LeadRepository {
 			'total'    => $total,
 			'page'     => $page,
 			'per_page' => $perPage,
-			'stats'    => $this->statusCounts( $archivedOnly ),
+			'stats'    => $this->statusCounts( $archivedOnly ) + array(
+				'quote_sent_value_minor' => $this->quoteSentValueMinor( $archivedOnly ),
+			),
 		);
+	}
+
+	/**
+	 * What the quotes already out are projected to be worth, added up.
+	 *
+	 * The estimate lives in details_cipher, so SQL cannot add it: each row has
+	 * to be decrypted. That is why this asks only for the enquiries the figure
+	 * is about - the ones at quote_sent - and not for the whole table.
+	 *
+	 * The key ends in _minor on purpose. renderStats() adds the other entries
+	 * up to decide whether the server's counts and the loaded list agree about
+	 * the total, and an amount in that sum would make them disagree every
+	 * time; it skips the _minor keys for exactly that reason.
+	 */
+	private function quoteSentValueMinor( bool $archivedOnly = false ): int {
+		global $wpdb;
+
+		$archivedClause = $archivedOnly ? 'archived_at IS NOT NULL' : 'archived_at IS NULL';
+		$rows           = $wpdb->get_col(
+			"SELECT details_cipher FROM {$wpdb->prefix}nimble_ltc_leads
+             WHERE company_id = 1 AND status = 'quote_sent' AND {$archivedClause}" . AccessScope::clauseFor( 'leads' )
+		);
+
+		$total = 0;
+		foreach ( is_array( $rows ) ? $rows : array() as $cipher ) {
+			$details = $this->crypto->decryptArray( (string) $cipher );
+			$total  += max( 0, (int) ( $details['estimated_value_minor'] ?? 0 ) );
+		}
+
+		return $total;
 	}
 
 	/** @return array<string,int> */
@@ -741,9 +804,10 @@ final class LeadRepository {
 				if ( ! array_key_exists( $field, $changes ) ) {
 					continue;
 				}
+				$raw   = self::keptText( (string) $changes[ $field ] );
 				$value = $field === 'subject'
-					? sanitize_text_field( (string) $changes[ $field ] )
-					: sanitize_textarea_field( (string) $changes[ $field ] );
+					? sanitize_text_field( $raw )
+					: sanitize_textarea_field( $raw );
 				if ( ( $details[ $field ] ?? '' ) !== $value ) {
 					$details[ $field ] = $value;
 					$changedFields[]   = $field;

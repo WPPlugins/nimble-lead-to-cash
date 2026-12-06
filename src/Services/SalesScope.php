@@ -32,10 +32,14 @@ use NimblePlugins\LeadToCash\Repositories\LeadRepository;
  *
  * Four things decide it, and they do not say the same thing:
  *
- * 1. nimble_ltc_non_sales_mediums - never a sale. The add-on that took the
- *    enquiry knows it was not one: an invoice question, a supplier, a message
- *    the answering machine itself filed as "ikke-salg". No status a person can
- *    pick turns that into an opportunity.
+ * 1. nimble_ltc_non_sales_mediums - not a sale, unless a person decided it.
+ *    The add-on that took the enquiry knows it was not one: an invoice
+ *    question, a supplier, a message the answering machine itself filed as
+ *    "ikke-salg". But a lost case is a lost case. Somebody looked at it and
+ *    said we did not get this work, and that outweighs a machine's guess
+ *    about the medium. So 'won' and 'lost' count; everything in between is
+ *    still only the guess. "This was never a customer" has its own status,
+ *    'not_relevant', and that one is out for good - see 3.
  * 2. nimble_ltc_unqualified_mediums - not a sale *yet*. A machine took it and
  *    guessed at what it was about, and a guess is not good enough for a
  *    conversion rate. It stays out while the enquiry is untouched - status
@@ -91,7 +95,19 @@ final class SalesScope {
 
 		$never = self::mediums( 'nimble_ltc_non_sales_mediums' );
 		if ( $never !== array() ) {
-			$parts[] = " AND ( {$prefix}medium IS NULL OR {$prefix}medium NOT IN ( " . self::sqlList( $never ) . ' ) )';
+			/*
+			 * Out - unless a person has decided it. A lost case is a lost
+			 * case: somebody looked at the enquiry and said we did not get
+			 * this work, and no guess an answering machine made about the
+			 * medium outweighs that. 'not_relevant' is the status for "this
+			 * was never a customer", and it is already excluded above.
+			 *
+			 * Only 'won' and 'lost' count as decided. Everything in between
+			 * is still the machine's guess about what the call was about.
+			 */
+			$parts[] = " AND ( {$prefix}medium IS NULL"
+				. " OR {$prefix}medium NOT IN ( " . self::sqlList( $never ) . ' )'
+				. " OR {$prefix}status IN ( 'won', 'lost' ) )";
 		}
 
 		$unqualified = self::mediums( 'nimble_ltc_unqualified_mediums' );

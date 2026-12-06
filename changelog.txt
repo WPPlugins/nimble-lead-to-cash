@@ -1,3 +1,141 @@
+= 1.51.6 =
+* **One broken character no longer costs the whole message.** WordPress's own
+  text cleaners throw away the entire string - not the unreadable byte, the
+  string - the moment the text is not valid UTF-8, and the subject, the
+  description and the internal note all went through them. On 5 December 2026
+  an enquiry therefore stood in the app with no message at all, while the full
+  text sat untouched in the form plugin's own log. The text is now repaired
+  before it is cleaned, so it loses at most the bytes nobody could read
+  anyway.
+* A text that was never broken passes through unchanged, emoji included. Emoji
+  are valid UTF-8 and were never the problem in themselves.
+
+= 1.51.0 =
+* **A quote that was sent from outside the app can be recorded afterwards.**
+  Years of quotes were written in a word processor and sent from a mail
+  client, so the quote page stood empty and the win rate was worked out on
+  nothing. A quote can now be written in after the fact with its own dates,
+  its own number and its own outcome - sent, won, lost or expired - without a
+  mail going anywhere: the customer has had the letter for months. The
+  enquiry and the customer are left exactly as they stand, because they
+  already say how the case ended, and the quote records where the letter came
+  from, so nobody later has to guess whether a row was typed from memory.
+* **The letter the customer received can be attached as it is.** A document
+  can now be filed on a quote from bytes rather than from a browser upload,
+  which is what it takes to attach a PDF out of an archive. A quote redrawn
+  from lines somebody typed is not the same letter, and in a dispute that is
+  the difference that matters.
+
+= 1.50.10 =
+* **A lost case is a lost case.** An intake medium an add-on has marked as
+  not-a-sale is left out of the sales figures - but once a person has set the
+  enquiry to won or lost, it counts again. Somebody looked at it and said how
+  it ended, and that outweighs a machine's guess about what the call was
+  about. "This was never a customer" still has its own status and is still
+  left out for good. Before, the list could say 14 lost and the report 13.
+* **An empty estimate no longer reads as nought kroner.** In the list behind
+  "Estimated quote value" an enquiry with no estimate showed "0.00", which
+  reads as work that is worth nothing. It now says "Not set". The total is
+  untouched.
+
+= 1.50.9 =
+* **The figures above the quote list are cards again.** The four counters were
+  plain text in a row because the markup never carried the class the rest of
+  the app uses for them, so they read as a sentence instead of as figures.
+  The Pro figures are in Lead to Cash Pro 1.53.9.
+
+= 1.50.8 =
+* **The enquiry page shows what the quotes out there are worth.** The card
+  next to "Quote sent" counted them; it did not say whether they were ten
+  small ones or ten large. A fifth card now adds up the estimated value of
+  every enquiry at that status, and opening it lists them one by one with
+  their own figure, so the parts can be checked against the total. The amount
+  comes from the server, which can add up the enquiries the list did not
+  load, and falls back to the loaded ones exactly as the counters do.
+
+= 1.50.7 =
+* **Even spacing between the blocks in the quote dialog.** The fields stand
+  in several grids one after another - and "Owner" stands alone in its own,
+  because the rest of that grid only belongs to a quote with a document. Two
+  grids in a row have no spacing between them: measured, one ended at exactly
+  the pixel where the next began, so the "Owner" heading sat flush against
+  the field above it. The same went for "Message to the customer" and the
+  documents section. The rule now applies to the blocks rather than to
+  individual fields, so a new section in the dialog has the spacing from the
+  start.
+
+= 1.50.6 =
+* **More air above "Message to the customer".** It stands outside the grid
+  above it, so there was no grid gap between the last field up there and this
+  heading: the two sat flush against each other, and the heading might as
+  well have belonged to the field above.
+
+= 1.50.5 =
+* **The quote title field sat below its own heading.** A label is itself a
+  grid of two rows, heading and field, and it stretches over the whole height
+  of the row it is in. The customer field beside it holds two controls and
+  made the row tall, so the title field was pulled down and made taller than
+  every other field. It only appeared now, because the field that used to
+  stand there was the linked enquiry, which is hidden.
+* **The upload button had an arrow that was not an arrow.** It was written as
+  the CSS escape for an upward-pointing character and was read as a control
+  character on its way into the file, so the button carried a replacement box
+  and two digits in front of the text. The arrow is gone; the button is still
+  the primary one with the full word on it.
+
+= 1.50.4 =
+* **The quote title is no longer required.** It was required by the field and
+  again by the final check before sending, and that held back a quote that
+  was missing nothing else: when the quote IS the attached files, the matter
+  is stated in the file, and the title repeats something the customer can
+  already read. The quote number is what identifies a quote - in the list, in
+  the email subject and to the customer - and that is always there.
+* **The quote number can be typed by hand.** It was always assigned by the
+  house at the moment of sending, which works as long as the quote is born
+  here. A quote written and numbered somewhere else now keeps its own number,
+  and that number is what the email subject picks up. Leave the field empty
+  and it is still assigned on sending, as before. A number already used by
+  another quote is refused with a message that says so, and a hand-typed
+  number is left alone if the send fails - only a number the house took from
+  the queue goes back into it.
+* **The upload button on the quote is the primary button.** It was a small
+  outlined "Upload" beside the heading, and it could be missed - on a quote
+  where the file IS the quote, it is the most important button in the dialog.
+* **"Linked enquiry" was shown twice in the same row.** The label is gone;
+  the quote is still tied to the enquiry, which is what moves the enquiry on
+  to quote drafting.
+
+= 1.50.3 =
+* **The job list opens on Active, not Planned.** A job vanished from the
+  screen the moment it was started: the list only showed Planned, and the
+  filter never said so, because nobody reads a dropdown they have not
+  touched. Active is the three open statuses together, so a job leaves the
+  list when it is completed or cancelled, not when work begins on it.
+* **The work address is required on the customer, and carried to the job.**
+  It stands above phone and email on the customer card, because it is the
+  field everything else is built on, and a new job on that customer is
+  created with it already filled in. An address typed on the job itself is
+  left alone, also when the customer is changed.
+* **A telephone number is stored as digits, and found as digits.** The
+  numbers were written the way they are read aloud, so the search field
+  compared "11 22 33 44" against 11223344 and found nothing - and the three
+  customers who had a space or a country code in the field could not be found
+  on their bare digits at all. The field now takes digits only, the search
+  compares digits against digits from four of them upwards, and the numbers
+  already stored are read back joined without anything having to migrate
+  them. A leading + survives, because it is what tells a foreign number from
+  a Danish one.
+* **Every search field now works the same way.** They had a rule each,
+  written at different times, and they could do different things: one found
+  a telephone number, another did not, and a third wanted the words in the
+  same order as the heading. You cannot tell by looking at a search box what
+  it can do, so there is one rule now, and every field uses it. The words may
+  come in any order, so "milling frank" finds what "frank milling" finds.
+  Spelling is forgiving: "soeren", "soren" and "Søren" are the same man, and
+  so are "Rene" and "René". A telephone number is found on its digits however
+  it was written - including on the job, quote and completed lists, which
+  carry the customer's name but not the number, and now look it up.
+
 = 1.49.0 =
 * **An invoice can be attached to its job after it has been finalised.** An
   invoice raised from the customer rather than from the job could never be

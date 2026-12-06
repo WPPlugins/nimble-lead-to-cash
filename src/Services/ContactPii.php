@@ -85,7 +85,7 @@ final class ContactPii {
 			'cvr'            => $type === self::TYPE_COMPANY ? $vatNumber : '',
 			'contact_person' => $type === self::TYPE_COMPANY ? $contactPerson : '',
 			'email'          => sanitize_email( (string) ( $data['email'] ?? '' ) ),
-			'phone'          => sanitize_text_field( (string) ( $data['phone'] ?? '' ) ),
+			'phone'          => self::joinPhoneDigits( (string) ( $data['phone'] ?? '' ) ),
 			'sms_consent'    => self::normalizeSmsConsent( $data['sms_consent'] ?? null ),
 			'sms_consent_at' => sanitize_text_field( (string) ( $data['sms_consent_at'] ?? '' ) ),
 		);
@@ -144,6 +144,42 @@ final class ContactPii {
 		return in_array( $value, array( self::SMS_CONSENT_NONE, self::SMS_CONSENT_TRANSACTIONAL, self::SMS_CONSENT_ALL ), true )
 			? $value
 			: self::SMS_CONSENT_NONE;
+	}
+
+	/**
+	 * The telephone number as one run of digits.
+	 *
+	 * The numbers were written the way they are read aloud: "60 21 31 65",
+	 * "6021-3165", "+45 60 21 31 65". Three of the 43 contacts on the first
+	 * account stand that way, and nothing that compares text can find them
+	 * from the bare digits - neither the search field nor another system the
+	 * number is handed to.
+	 *
+	 * normalizePhone() below says it deliberately does not write the number
+	 * back, because rewriting somebody's own spelling on an unrelated save is
+	 * a change nobody asked for. That was right until the owner asked for it:
+	 * the field now takes digits only, and the spelling is no longer the
+	 * customer's to keep. Normalising here rather than in a migration means
+	 * the stored numbers read as joined digits from the first page load,
+	 * because every read passes through this class too.
+	 *
+	 * A leading + survives. It is not punctuation: normalizePhone() reads it
+	 * to tell a foreign number from a Danish one, and without it a Dutch
+	 * number would be read as a national one and never reach the gateway.
+	 */
+	private static function joinPhoneDigits( string $raw ): string {
+		$trimmed = trim( sanitize_text_field( $raw ) );
+		if ( $trimmed === '' ) {
+			return '';
+		}
+
+		$international = str_starts_with( $trimmed, '+' );
+		$digits        = (string) preg_replace( '/[^0-9]/', '', $trimmed );
+		if ( $digits === '' ) {
+			return '';
+		}
+
+		return ( $international ? '+' : '' ) . $digits;
 	}
 
 	/**

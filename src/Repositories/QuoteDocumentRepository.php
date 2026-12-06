@@ -19,6 +19,15 @@ final class QuoteDocumentRepository {
 		'application/vnd.ms-excel' => 'xls',
 		'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => 'xlsx',
 		'text/plain'               => 'txt',
+		/*
+		 * Raa mail, saa kundens eget svar kan haenge paa tilbuddet.
+		 *
+		 * Et tilbud, der blev accepteret i en mail, har sit bevis i den mail
+		 * og ingen andre steder. Ligger den kun paa henvendelsen, kan den,
+		 * der aabner tilbuddet, ikke se at den findes. .eml beholder
+		 * afsender, dato og Message-ID - en kopi i brevteksten gor ikke.
+		 */
+		'message/rfc822'           => 'eml',
 	);
 
 	public function __construct( private readonly QuoteRepository $quotes ) {}
@@ -206,6 +215,77 @@ final class QuoteDocumentRepository {
 		if ( $ok === false ) {
 			wp_delete_file( $target );
 			throw new RuntimeException( 'The document could not be registered.' );}
+		$items = $this->list( $quotePublicId );
+		return end( $items ) ?: array();
+	}
+
+	/**
+	 * Et tilbudsbrev, der ikke kom gennem en formular.
+	 *
+	 * upload() kræver en rigtig HTTP-upload - is_uploaded_file() - og det er
+	 * rigtigt dér: filen kommer fra en browser, og intet andet må kunne lægge
+	 * sig i den mappe. Men et gammelt tilbud ligger i arkivet som bytes, og
+	 * det skal kunne hæftes på den række, der skrives bagud.
+	 *
+	 * Samme kontrol af type og størrelse, kun uden kravet om en upload. Og
+	 * uden kravet om kladde: rækken er allerede sat til vundet, når brevet
+	 * kommer på.
+	 *
+	 * @return array<string,mixed>
+	 */
+	/**
+	 * @param bool $includeOnSend Om filen skal med, naar tilbuddet sendes.
+	 *                            Falsk for kundens eget svar: det er bevis,
+	 *                            ikke noget han skal have retur. Skal kunne
+	 *                            saettes her, fordi setIncluded() kun tager
+	 *                            kladder - og en raekke skrevet bagud er
+	 *                            laast, saa snart den er vundet.
+	 */
+	public function storeBytes( string $quotePublicId, string $bytes, string $filename, int $userId, bool $includeOnSend = true ): array {
+		global $wpdb;
+		$quoteId = $this->quotes->internalId( $quotePublicId );
+		if ( $quoteId < 1 ) {
+			throw new RuntimeException( 'The quote was not found.' );
+		}
+		$size = strlen( $bytes );
+		if ( $size < 1 || $size > self::MAX_SIZE ) {
+			throw new RuntimeException( 'The document may not exceed 10 MB.' );
+		}
+		$mime = ( new \finfo( FILEINFO_MIME_TYPE ) )->buffer( $bytes );
+		if ( ! is_string( $mime ) || ! isset( self::TYPES[ $mime ] ) ) {
+			throw new RuntimeException( 'The file type is not allowed.' );
+		}
+		$name = sanitize_file_name( $filename );
+		if ( $name === '' ) {
+			$name = 'tilbud.' . self::TYPES[ $mime ];
+		}
+
+		$dir     = $this->directory();
+		$storage = wp_generate_uuid4() . '.' . self::TYPES[ $mime ];
+		$target  = $dir . '/' . $storage;
+		if ( file_put_contents( $target, $bytes, LOCK_EX ) === false ) {
+			throw new RuntimeException( 'The document could not be saved.' );
+		}
+
+		$ok = $wpdb->insert(
+			$wpdb->prefix . 'nimble_ltc_quote_documents',
+			array(
+				'public_id'       => wp_generate_uuid4(),
+				'company_id'      => 1,
+				'quote_id'        => $quoteId,
+				'filename'        => mb_substr( $name, 0, 190 ),
+				'storage_name'    => $storage,
+				'mime_type'       => $mime,
+				'size_bytes'      => $size,
+				'include_on_send' => $includeOnSend ? 1 : 0,
+				'uploaded_by'     => $userId,
+				'created_at'      => current_time( 'mysql', true ),
+			)
+		);
+		if ( $ok === false ) {
+			wp_delete_file( $target );
+			throw new RuntimeException( 'The document could not be registered.' );
+		}
 		$items = $this->list( $quotePublicId );
 		return end( $items ) ?: array();
 	}
